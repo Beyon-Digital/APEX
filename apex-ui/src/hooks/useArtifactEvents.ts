@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { ACTIVITY_EVENT, ARTIFACT_EVENT } from '../lib/mockMl';
+import { ACTIVITY_EVENT, ARTIFACT_EVENT } from '../lib/artifactEvents';
 import { useArtifactStore } from '../stores/artifactStore';
 import type { ArtifactEventDto } from '../lib/types';
 

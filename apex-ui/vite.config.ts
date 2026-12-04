@@ -14,6 +14,13 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    // Maps are for debugging a build by hand; shipping them added about 18 MB.
+    sourcemap: Boolean(process.env.APEX_SOURCEMAP),
+    rollupOptions: {
+      treeshake: {
+        // The browser mock is only reachable in development, so drop it unless something uses it.
+        moduleSideEffects: (id: string) => !/\/lib\/mock(Ml|Ledger)\.ts$/.test(id),
+      },
+    },
   },
 });

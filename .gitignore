@@ -23,3 +23,5 @@ logs/
 models/
 strategies/
 notebooks/
+# The live settings file: the app writes to it and it can hold a database password.
+config/apex.toml

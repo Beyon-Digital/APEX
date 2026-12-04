@@ -62,22 +62,24 @@ const automationText = (a: AutomationDto): string =>
   JSON.stringify(Object.fromEntries(Object.entries(a).filter(([k]) => !['last_run_at', 'last_result', 'orders_today'].includes(k))), null, 2);
 const notebookText = (n: NotebookDocumentDto): string => JSON.stringify({ title: n.title, path: n.path, cells: n.cells }, null, 2);
 // Files that already exist when the app starts are registered as version 1 (the real app does this on startup).
-for (const f of mockStrategyFiles) ledgerPut('strategy', f.path, f.content, 'system', 'Existing file registered');
-for (const n of mockNotebooks) ledgerPut('notebook', n.path, notebookText(n), 'system', 'Existing file registered');
-registerLedgerApplier('strategy', (path, text) => {
+if (import.meta.env.DEV) {
+  for (const f of mockStrategyFiles) ledgerPut('strategy', f.path, f.content, 'system', 'Existing file registered');
+  for (const n of mockNotebooks) ledgerPut('notebook', n.path, notebookText(n), 'system', 'Existing file registered');
+}
+if (import.meta.env.DEV) registerLedgerApplier('strategy', (path, text) => {
   const name = path.split('/').pop() ?? 'strategy.py';
   const next = { name, path, content: text };
   mockStrategyFiles = mockStrategyFiles.some((f) => f.path === path)
     ? mockStrategyFiles.map((f) => (f.path === path ? next : f))
     : [...mockStrategyFiles, next];
 });
-registerLedgerApplier('automation', (id, text) => {
+if (import.meta.env.DEV) registerLedgerApplier('automation', (id, text) => {
   const parsed = JSON.parse(text) as AutomationDto;
   const existing = mockAutomations.find((a) => a.id === id);
   const next: AutomationDto = { ...parsed, last_run_at: existing?.last_run_at ?? null, last_result: existing?.last_result ?? null, orders_today: existing?.orders_today ?? 0 };
   mockAutomations = existing ? mockAutomations.map((a) => (a.id === id ? next : a)) : [...mockAutomations, next];
 });
-registerLedgerApplier('notebook', (path, text) => {
+if (import.meta.env.DEV) registerLedgerApplier('notebook', (path, text) => {
   const parsed = JSON.parse(text) as NotebookDocumentDto;
   const next: NotebookDocumentDto = { ...parsed, updated_at: new Date().toISOString() };
   mockNotebooks = mockNotebooks.some((n) => n.path === path) ? mockNotebooks.map((n) => (n.path === path ? next : n)) : [...mockNotebooks, next];
@@ -292,7 +294,7 @@ function describeSettingsChange(before: AppSettingsDto, after: AppSettingsDto): 
   return changes;
 }
 // The settings file that exists when the app starts is version 1 (the real app registers it on startup).
-recordSettingsVersion(mockAppSettings, 'Existing file registered');
+if (import.meta.env.DEV) recordSettingsVersion(mockAppSettings, 'Existing file registered');
 
 // Alerts: the ledger keeps the rule JSON, one object per rule id.
 const alertRuleText = (rule: string): string => {
@@ -306,7 +308,7 @@ const describeAlert = (rule: string): string => {
     return `${body.symbol ?? ''} ${kind.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()}${body.threshold !== undefined ? ` ${body.threshold}` : ''}`.trim();
   } catch { return 'rule'; }
 };
-registerLedgerApplier('alert', (id, text) => {
+if (import.meta.env.DEV) registerLedgerApplier('alert', (id, text) => {
   const next: AlertRuleDto = { id, rule: JSON.stringify(JSON.parse(text)), enabled: true };
   mockAlertRules = mockAlertRules.some((r) => r.id === id) ? mockAlertRules.map((r) => (r.id === id ? next : r)) : [...mockAlertRules, next];
 });
@@ -474,7 +476,9 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
       throw error instanceof Error ? error : new Error(typeof error === 'string' ? error : String(error));
     }
   }
-  
+  // Everything below is the browser mock used by development and tests; production builds drop it.
+  if (!import.meta.env.DEV) throw new Error('APEX runs inside its desktop app; no backend is available here.');
+
   // Web-mode test hook: specs can opt in by defining `window.__ipcLog = []`.
   const ipcLog = (globalThis as { __ipcLog?: unknown }).__ipcLog;
   if (Array.isArray(ipcLog)) ipcLog.push({ cmd, args });
@@ -1414,7 +1418,7 @@ export async function setSymbolProvider(symbol: string, adapterId: string | null
 }
 
 // Web-mode test hook: lets a spec act "as the Copilot" and watch the open panels refresh.
-if (typeof window !== 'undefined') {
+if (import.meta.env.DEV && typeof window !== 'undefined') {
   const hooks = ((window as unknown as { __apexMock?: Record<string, unknown> }).__apexMock ??= {});
   // Make the next vault unlock fail (the failure is recorded as an ok=false activity entry). The passphrase "wrong-passphrase" also fails.
   hooks.failNextVaultUnlock = () => { failNextVaultUnlock = true; };
