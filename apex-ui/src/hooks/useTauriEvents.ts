@@ -17,11 +17,11 @@ const IS_TAURI = typeof window !== 'undefined' && '__TAURI__' in window;
 type UnlistenFn = () => void;
 
 /**
- * Subscribe to real-time quote updates from Tauri events.
+ * Subscribe to batched quotes from the desktop app.
  * Falls back to no-op in browser mode (useDataSync handles polling).
  */
 export function useQuoteStream() {
-  const updateQuote = useMarketStore((s) => s.updateQuote);
+  const updateQuotes = useMarketStore((s) => s.updateQuotes);
   const unlistenRef = useRef<UnlistenFn | null>(null);
 
   useEffect(() => {
@@ -32,9 +32,9 @@ export function useQuoteStream() {
     (async () => {
       try {
         const { listen } = await import('@tauri-apps/api/event');
-        const unlisten = await listen<QuoteDto>('quote-update', (event) => {
-          if (mounted && event.payload?.symbol) {
-            updateQuote(event.payload);
+        const unlisten = await listen<QuoteDto[]>('quotes-batch', (event) => {
+          if (mounted && Array.isArray(event.payload)) {
+            updateQuotes(event.payload.filter((quote) => quote?.symbol));
           }
         });
         unlistenRef.current = unlisten;
@@ -47,7 +47,7 @@ export function useQuoteStream() {
       mounted = false;
       unlistenRef.current?.();
     };
-  }, [updateQuote]);
+  }, [updateQuotes]);
 }
 
 /**

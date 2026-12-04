@@ -109,7 +109,8 @@ export const StatusStrip: React.FC = () => {
   const broker = useMemo(() => connections.find((c) => c.broker_id === activeBrokerId), [activeBrokerId, connections]);
   const live = broker?.mode === 'live';
   const risk = useRiskStore((s) => s.status);
-  const lastQuoteAt = useMarketStore((s) => s.lastQuoteAt);
+  // To the second: the strip does not need to redraw for every quote.
+  const lastQuoteAt = useMarketStore((s) => (s.lastQuoteAt === null ? null : Math.floor(s.lastQuoteAt / 1000) * 1000));
   const symbols = useMarketStore((s) => s.quotes.size);
   const setCommandTab = useWorkspaceStore((s) => s.setCommandTab);
   const running = useRunningCount();

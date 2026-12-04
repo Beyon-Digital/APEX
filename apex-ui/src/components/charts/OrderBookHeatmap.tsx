@@ -12,6 +12,8 @@ interface OrderBookHeatmapProps {
   asks: OrderBookLevel[];
   spread?: number;
   maxDepth?: number;
+  /** Decides how prices are written. */
+  symbol?: string;
 }
 
 /** Depth-chart colors derived from the active theme tokens. */
@@ -30,9 +32,6 @@ function heatmapColors(t: ChartTheme) {
 }
 type HeatmapColors = ReturnType<typeof heatmapColors>;
 
-const TARGET_FPS = 30;
-const FRAME_INTERVAL = 1000 / TARGET_FPS;
-
 function drawOrderBook(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -41,6 +40,7 @@ function drawOrderBook(
   asks: OrderBookLevel[],
   dpr: number,
   C: HeatmapColors,
+  symbol?: string,
 ): void {
   ctx.save();
   ctx.scale(dpr, dpr);
@@ -104,7 +104,7 @@ function drawOrderBook(
     const spreadVal = asks[0].price - bids[0].price;
     ctx.textAlign = 'center';
     ctx.fillStyle = C.textMuted;
-    ctx.fillText(`Spread: ${formatPrice(spreadVal)}`, midX, 14);
+    ctx.fillText(`Spread: ${formatPrice(spreadVal, symbol)}`, midX, 14);
   }
 
   // Draw bid side (left, from center going left)
@@ -140,7 +140,7 @@ function drawOrderBook(
   for (let i = 0; i < bids.length && i < maxLevels * bidStep; i += bidStep) {
     const rowY = padding.top + (i / Math.max(bids.length - 1, 1)) * chartH;
     ctx.textAlign = 'right';
-    ctx.fillText(formatPrice(bids[i].price), midX - 8, rowY + 3);
+    ctx.fillText(formatPrice(bids[i].price, symbol), midX - 8, rowY + 3);
   }
 
   const askMaxLevels = Math.min(asks.length, Math.floor(chartH / 14));
@@ -148,7 +148,7 @@ function drawOrderBook(
   for (let i = 0; i < asks.length && i < askMaxLevels * askStep; i += askStep) {
     const rowY = padding.top + (i / Math.max(asks.length - 1, 1)) * chartH;
     ctx.textAlign = 'left';
-    ctx.fillText(formatPrice(asks[i].price), midX + 8, rowY + 3);
+    ctx.fillText(formatPrice(asks[i].price, symbol), midX + 8, rowY + 3);
   }
 
   // Bottom summary
@@ -220,18 +220,18 @@ function drawSide(
 const OrderBookHeatmapInner: React.FC<OrderBookHeatmapProps> = ({
   bids,
   asks,
+  symbol,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const animFrameRef = useRef<number>(0);
-  const lastDrawRef = useRef<number>(0);
   const bidsRef = useRef(bids);
   const asksRef = useRef(asks);
-  // Recomputed every render — theme flips re-render via useThemeTick and the
-  // next animation frame picks the new palette up from the ref.
+  const symbolRef = useRef(symbol);
+  symbolRef.current = symbol;
+  // Recomputed every render; a theme change re-renders through useThemeTick and redraws below.
   const colorsRef = useRef<HeatmapColors>(heatmapColors(chartTheme()));
   colorsRef.current = heatmapColors(chartTheme());
-  useThemeTick();
+  const themeTick = useThemeTick();
 
   bidsRef.current = bids;
   asksRef.current = asks;
@@ -243,17 +243,11 @@ const OrderBookHeatmapInner: React.FC<OrderBookHeatmapProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    drawOrderBook(ctx, canvas.width, canvas.height, bidsRef.current, asksRef.current, window.devicePixelRatio || 1, colorsRef.current);
+    drawOrderBook(ctx, canvas.width, canvas.height, bidsRef.current, asksRef.current, window.devicePixelRatio || 1, colorsRef.current, symbolRef.current);
   }, []);
 
-  const animate = useCallback(() => {
-    const now = performance.now();
-    if (now - lastDrawRef.current >= FRAME_INTERVAL) {
-      draw();
-      lastDrawRef.current = now;
-    }
-    animFrameRef.current = requestAnimationFrame(animate);
-  }, [draw]);
+  // Draw when there is something new to draw: depth, instrument or theme.
+  useEffect(() => { draw(); }, [bids, asks, symbol, themeTick, draw]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -274,13 +268,8 @@ const OrderBookHeatmapInner: React.FC<OrderBookHeatmapProps> = ({
     const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(container);
 
-    animFrameRef.current = requestAnimationFrame(animate);
-
-    return () => {
-      resizeObserver.disconnect();
-      cancelAnimationFrame(animFrameRef.current);
-    };
-  }, [draw, animate]);
+    return () => resizeObserver.disconnect();
+  }, [draw]);
 
   return (
     <div className="flex flex-col h-full" data-testid="orderbook-heatmap">

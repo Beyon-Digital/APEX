@@ -7,6 +7,8 @@ import { useLiveStore } from '../stores/liveStore';
 import { getQuote, subscribeSymbols, unsubscribeSymbols, setSymbolProvider, getPositions, getOpenOrders, getRiskStatus, getAccountBalance, listBrokerConnections, getLiveStatus } from './tauri';
 
 const POLL_INTERVAL_MS = 3000;
+const PUSHED_QUOTES_REFRESH_MS = 30_000;
+const IS_TAURI = typeof window !== 'undefined' && '__TAURI__' in window;
 
 /** Index and macro symbols other panels (ticker tape, Market tab) keep streaming. */
 const SHARED_SYMBOLS = new Set(['^GSPC', '^IXIC', '^DJI', '^NSEI', 'BTC-USD', 'ETH-USD', 'GC=F', 'CL=F', 'EURUSD=X', 'USDINR=X']);
@@ -18,7 +20,7 @@ const SHARED_SYMBOLS = new Set(['^GSPC', '^IXIC', '^DJI', '^NSEI', 'BTC-USD', 'E
  */
 export function useDataSync() {
   const watchlist = useMarketStore((s) => s.watchlist);
-  const updateQuote = useMarketStore((s) => s.updateQuote);
+  const updateQuotes = useMarketStore((s) => s.updateQuotes);
   const setPositions = useOrderStore((s) => s.setPositions);
   const setOrders = useOrderStore((s) => s.setOrders);
   const setAccountBalance = useOrderStore((s) => s.setAccountBalance);
@@ -56,25 +58,25 @@ export function useDataSync() {
     }
   }, [watchlist]);
 
-  // Poll quotes
+  // Read quotes directly. The desktop app pushes changes as they happen, so there this only fills
+  // in what is not pushed (a closed market's last price); the browser build has nothing else.
   useEffect(() => {
+    let reading = false;
     const poll = async () => {
-      for (const symbol of watchlist) {
-        try {
-          const quote = await getQuote(symbol);
-          if (quote && quote.symbol) {
-            updateQuote(quote);
-          }
-        } catch {
-          // Quote not yet available — skip
-        }
+      if (reading) return;
+      reading = true;
+      try {
+        const results = await Promise.allSettled(watchlist.map((symbol) => getQuote(symbol)));
+        updateQuotes(results.flatMap((r) => (r.status === 'fulfilled' && r.value?.symbol ? [r.value] : [])));
+      } finally {
+        reading = false;
       }
     };
 
-    poll();
-    const id = setInterval(poll, POLL_INTERVAL_MS);
+    void poll();
+    const id = setInterval(() => void poll(), IS_TAURI ? PUSHED_QUOTES_REFRESH_MS : POLL_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [watchlist, updateQuote]);
+  }, [watchlist, updateQuotes]);
 
   // Re-apply pinned data feeds (the backend forgets them on restart).
   useEffect(() => {
