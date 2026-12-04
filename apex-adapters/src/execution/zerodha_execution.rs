@@ -1,7 +1,10 @@
 use anyhow::{anyhow, Result};
 use apex_core::{
     domain::models::*,
-    ports::{execution::ExecutionPort, market_data::AdapterHealth},
+    ports::{
+        execution::{ExecutionPort, OutcomeUnknown},
+        market_data::AdapterHealth,
+    },
 };
 use async_trait::async_trait;
 use reqwest::Method;
@@ -272,9 +275,7 @@ impl ExecutionPort for ZerodhaExecutionAdapter {
                         Ok(OrderId(id))
                     }
                     Ok(None) => Err(anyhow!("Zerodha did not place the order ({error})")),
-                    Err(_) => Err(anyhow!(
-                        "Order outcome unknown: {error}. Check Zerodha before sending it again."
-                    )),
+                    Err(_) => Err(OutcomeUnknown::new(error.to_string(), Some(tag)).into()),
                 };
             }
             Err(error) => return Err(error),
@@ -285,6 +286,14 @@ impl ExecutionPort for ZerodhaExecutionAdapter {
             .ok_or_else(|| anyhow!("Kite did not return an order_id"))?;
         info!("Placed order {id} with Zerodha");
         Ok(OrderId(id.to_string()))
+    }
+
+    async fn find_order_by_client_tag(&self, tag: &str) -> Result<Option<Order>> {
+        self.require_auth()?;
+        match self.find_order_by_tag(tag).await? {
+            Some(id) => self.get_order_status(&OrderId(id)).await.map(Some),
+            None => Ok(None),
+        }
     }
 
     async fn cancel_order(&self, order_id: &OrderId) -> Result<()> {
@@ -886,6 +895,43 @@ mod tests {
             text.contains("outcome unknown") && text.contains("before sending it again"),
             "{text}"
         );
+        let unknown = err
+            .downcast_ref::<OutcomeUnknown>()
+            .expect("typed, so the order manager does not record it as a rejection");
+        assert!(unknown.client_tag.as_deref().unwrap().starts_with("apexma"));
+    }
+
+    #[tokio::test]
+    async fn an_order_can_be_found_again_by_its_tag() {
+        let server = MockServer::start().await;
+        let row = json!({"order_id": "RECOVERED-1", "tag": "apexma123", "status": "OPEN",
+            "tradingsymbol": "INFY", "exchange": "NSE", "transaction_type": "BUY",
+            "order_type": "LIMIT", "quantity": 1, "price": 1500.0});
+        Mock::given(method("GET"))
+            .and(path("/orders"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"status": "success", "data": [row.clone()]})),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/orders/RECOVERED-1"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"status": "success", "data": [row]})),
+            )
+            .mount(&server)
+            .await;
+        let zerodha = adapter(&server);
+
+        let found = zerodha.find_order_by_client_tag("apexma123").await.unwrap();
+        assert_eq!(found.unwrap().id.0, "RECOVERED-1");
+        assert!(zerodha
+            .find_order_by_client_tag("nobody")
+            .await
+            .unwrap()
+            .is_none());
     }
 
     #[tokio::test]

@@ -56,6 +56,22 @@ impl LedgerOrderSink {
     }
 }
 
+/// Put a halt the risk engine decided on its own into the order trail. Best effort: trading is
+/// already stopped, so a failed write only logs.
+pub fn record_risk_halt(sink: &dyn OrderAuditSink, reason: &str) {
+    let result = sink.record(OrderAuditEvent {
+        order_id: String::new(),
+        broker_id: String::new(),
+        event: "risk_halt".into(),
+        actor: "system".into(),
+        source: None,
+        data: json!({ "reason": reason }),
+    });
+    if let Err(error) = result {
+        tracing::error!(%error, reason, "could not record the risk halt in the audit trail");
+    }
+}
+
 impl OrderAuditSink for LedgerOrderSink {
     fn record(&self, event: OrderAuditEvent) -> Result<(), String> {
         let ledger = self.ledger()?;
@@ -310,6 +326,21 @@ mod tests {
             .is_some());
         let _ = std::fs::remove_dir_all(dir);
         let _ = std::fs::remove_dir_all(own_dir);
+    }
+
+    #[test]
+    fn an_automatic_risk_halt_is_put_in_the_order_trail() {
+        let (ledger, dir) = temp_ledger();
+        let sink = LedgerOrderSink::with_ledger(ledger.clone());
+
+        record_risk_halt(&sink, "Max daily loss reached");
+
+        let events = query_order_events(&ledger, None, None, None);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].value["event"], "risk_halt");
+        assert_eq!(events[0].value["actor"], "system");
+        assert_eq!(events[0].value["data"]["reason"], "Max daily loss reached");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

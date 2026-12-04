@@ -50,7 +50,8 @@ pub struct OrderAuditEvent {
     pub broker_id: String,
     /// "submitted" | "risk_accepted" | "risk_rejected" | "broker_ack" | "status" | "fill" |
     /// "cancel_requested" | "cancelled" | "cancel_failed" | "modified" | "modify_failed" | "rejected" |
-    /// "kill_switch" | "live_armed" | "live_disarmed"
+    /// "outcome_unknown" | "outcome_resolved" | "kill_switch" | "risk_halt" | "live_armed" |
+    /// "live_disarmed"
     pub event: String,
     /// "user" | "copilot" | "automation" | "strategy" | "system" | "external" | "unattributed"
     pub actor: String,

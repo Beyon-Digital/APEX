@@ -87,6 +87,8 @@ impl AppConfig {
         apex_core::application::risk_engine::RiskConfig {
             max_daily_loss: self.risk.max_daily_loss,
             max_order_value: self.risk.max_order_value,
+            max_position_size: self.risk.max_position_size,
+            max_open_positions: self.risk.max_open_positions,
             ..defaults
         }
     }
@@ -318,6 +320,12 @@ pub struct RiskSection {
     pub max_daily_loss: f64,
     #[serde(default = "default_max_order_value")]
     pub max_order_value: f64,
+    /// Largest position per symbol in units. 0 or absent = no limit.
+    #[serde(default)]
+    pub max_position_size: f64,
+    /// Most symbols held at once per broker. 0 or absent = no limit.
+    #[serde(default)]
+    pub max_open_positions: usize,
 }
 
 impl Default for RiskSection {
@@ -325,6 +333,8 @@ impl Default for RiskSection {
         Self {
             max_daily_loss: default_max_daily_loss(),
             max_order_value: default_max_order_value(),
+            max_position_size: 0.0,
+            max_open_positions: 0,
         }
     }
 }
@@ -546,4 +556,25 @@ fn default_wal_mode() -> bool {
 
 fn default_pool_size() -> usize {
     4
+}
+
+#[cfg(test)]
+mod risk_limit_tests {
+    use super::*;
+
+    #[test]
+    fn every_risk_limit_in_the_file_reaches_the_engine() {
+        let mut config: AppConfig = toml::from_str(DEFAULT_CONFIG_TEMPLATE).unwrap();
+        config.risk = toml::from_str(
+            "max_daily_loss = 1000.0\nmax_order_value = 2000.0\nmax_position_size = 50.0\nmax_open_positions = 3\n",
+        )
+        .unwrap();
+
+        let risk = config.risk_config();
+
+        assert_eq!(risk.max_daily_loss, 1000.0);
+        assert_eq!(risk.max_order_value, 2000.0);
+        assert_eq!(risk.max_position_size, 50.0);
+        assert_eq!(risk.max_open_positions, 3);
+    }
 }

@@ -26,14 +26,15 @@ use apex_core::application::news_engine::{FeedType, NewsEngine, NewsFeed};
 use apex_core::application::order_trade_manager::{
     cancel_orphaned_paper_orders_audited, OrderTradeManager,
 };
-use apex_core::application::risk_engine::{RiskConfig, RiskEngine};
+use apex_core::application::risk_engine::{FileRiskStore, RiskConfig, RiskEngine};
 use apex_core::application::scanner::MarketScanner;
 use apex_core::bus::message_bus::{BusMessage, MessageBus, Topic};
 use apex_core::ports::market_data::MarketDataPort;
 use apex_core::ports::storage::StoragePort;
 
-use crate::order_audit::{AuditContext, OrderSource};
+use crate::order_audit::{record_risk_halt, AuditContext, OrderSource};
 use apex_core::ports::audit::OrderAuditEvent;
+use apex_core::ports::execution::OutcomeUnknown;
 
 /// How a live order was authorised.
 pub enum LiveAuth<'a> {
@@ -282,7 +283,16 @@ impl AppState {
         );
 
         let risk_config: RiskConfig = config.risk_config();
-        let risk = Arc::new(RiskEngine::new(risk_config));
+        // The halt and the day's P&L are kept on disk, so a restart cannot clear a daily stop.
+        let risk = Arc::new(RiskEngine::with_store(
+            risk_config,
+            Arc::new(FileRiskStore::new(
+                runtime_paths.data_dir().join("risk_state.json"),
+            )),
+        ));
+        risk.set_halt_listener(Arc::new(|reason: &str| {
+            record_risk_halt(&crate::order_audit::LedgerOrderSink::global(), reason)
+        }));
 
         let mut aggregator_inner = MarketDataAggregator::new(bus.clone());
         aggregator_inner.set_storage(storage.storage.clone());
@@ -754,7 +764,10 @@ impl AppState {
                 Ok(id)
             }
             Err(error) => {
-                slot.refund();
+                // An order that may be live keeps its place in the day's budget.
+                if error.downcast_ref::<OutcomeUnknown>().is_none() {
+                    slot.refund();
+                }
                 Err(error.to_string())
             }
         }

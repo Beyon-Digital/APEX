@@ -4,11 +4,47 @@ use async_trait::async_trait;
 
 use super::market_data::AdapterHealth;
 
+/// A placement whose result is not known: the order may or may not be working at the broker
+/// (timeout, dropped connection, server error, unreadable reply). It is not a rejection, and the
+/// order must not be sent again until the broker has been asked.
+#[derive(Debug, Clone)]
+pub struct OutcomeUnknown {
+    pub reason: String,
+    /// The tag the order was sent with, when the broker can be searched by it.
+    pub client_tag: Option<String>,
+}
+
+impl OutcomeUnknown {
+    pub fn new(reason: impl Into<String>, client_tag: Option<String>) -> Self {
+        Self {
+            reason: reason.into(),
+            client_tag,
+        }
+    }
+}
+
+impl std::fmt::Display for OutcomeUnknown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Order outcome unknown: {}. It may be live; check the broker before sending it again.",
+            self.reason
+        )
+    }
+}
+
+impl std::error::Error for OutcomeUnknown {}
+
 /// Port trait for order execution (broker adapters)
 #[async_trait]
 pub trait ExecutionPort: Send + Sync {
-    /// Place a new order
+    /// Place a new order. Return [`OutcomeUnknown`] when the order may have been accepted.
     async fn place_order(&self, order: &NewOrderRequest) -> Result<OrderId>;
+    /// Find an order by the tag it was sent with, to settle an [`OutcomeUnknown`]. `None` means
+    /// not found (or not searchable), never "it was not placed".
+    async fn find_order_by_client_tag(&self, _tag: &str) -> Result<Option<Order>> {
+        Ok(None)
+    }
     /// Cancel an existing order
     async fn cancel_order(&self, order_id: &OrderId) -> Result<()>;
     /// Modify an existing order
