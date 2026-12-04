@@ -71,3 +71,22 @@ test.describe('Status strip', () => {
     await expect(page.getByTestId('tab-automations')).toHaveAttribute('aria-current', 'page');
   });
 });
+
+test.describe('Status strip at 1280px', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('a halt on a live account shows its whole reason, clear of the Kill button', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForLoadState('networkidle');
+    await page.getByTestId('order-broker-select').selectOption('zerodha');
+    await page.getByTestId('kill-switch').click();
+    const reason = page.getByTestId('risk-state').locator('span');
+    await expect(reason).toHaveText('Halted by the kill switch');
+    expect(await reason.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    const kill = (await page.getByTestId('kill-switch').boundingBox())!;
+    const state = (await page.getByTestId('risk-state').boundingBox())!;
+    expect(state.x).toBeGreaterThanOrEqual(kill.x + kill.width);
+    await expect(page.getByTestId('risk-reset')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('notifications-open')).toBeInViewport({ ratio: 1 });
+  });
+});

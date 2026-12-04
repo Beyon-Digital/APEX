@@ -75,7 +75,7 @@ export const LiveControls: React.FC = () => {
   }, [stopEverything]);
 
   return (
-    <div className="flex min-w-0 items-center gap-2" data-testid="live-controls">
+    <div className="flex shrink-0 items-center gap-2" data-testid="live-controls">
       <Button
         size="compact"
         variant={status.armed ? 'destructive' : 'secondary'}

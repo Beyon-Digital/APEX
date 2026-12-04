@@ -129,11 +129,12 @@ export const StatusStrip: React.FC = () => {
       </span>
       <LiveControls />
       <RiskState />
-      <span className="hidden shrink-0 items-center gap-1 lg:flex">
+      {/* A halt needs the room for its reason, so the figures give way on narrower windows. */}
+      <span className={cn('hidden shrink-0 items-center gap-1', risk.is_halted ? '2xl:flex' : 'lg:flex')}>
         <span className="text-text-3">Session P&L:</span>
         <PnlValue value={risk.session_pnl} className="text-xs" />
       </span>
-      <span className="hidden shrink-0 text-text-3 xl:inline">Max Loss: {formatPrice(risk.max_daily_loss)}</span>
+      <span className={cn('hidden shrink-0 text-text-3', risk.is_halted ? '2xl:inline' : 'xl:inline')}>Max Loss: {formatPrice(risk.max_daily_loss)}</span>
       <div className="ml-auto flex shrink-0 items-center gap-3">
         <span className="flex items-center gap-1" data-testid="feed-status" title={`${symbols} symbols streaming`}>
           <Radio size={16} strokeWidth={1.5} aria-hidden="true" className={fresh ? 'text-success' : 'text-text-3'} />
