@@ -259,6 +259,10 @@ base_url = "https://openrouter.ai/api/v1"
 # Max tokens per completion.
 max_tokens = 1024
 
+# Ask before any Copilot action that changes something. While this is on, the
+# chat's Agent mode behaves like Review.
+require_approval = true
+
 # ── Appearance ───────────────────────────────────────────────────────
 
 [appearance]

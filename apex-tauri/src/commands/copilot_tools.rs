@@ -460,12 +460,56 @@ fn stop_strategy(args: &Value) -> Result<Value, String> {
 /// The id of the Copilot turn that is running ("" when the caller sent none). Orders the Copilot
 /// places or changes carry it, so every trade traces to the turn that produced it.
 pub fn current_turn(state: &AppState) -> String {
+    if let Ok(turn) = TURN.try_with(|turn| turn.clone()) {
+        return turn;
+    }
     state
         .copilot_turn
         .lock()
         .ok()
         .and_then(|t| t.clone())
         .unwrap_or_default()
+}
+
+tokio::task_local! {
+    /// The user turn being served by the running task. Chats run side by side, so this, not the
+    /// last turn started, says whose approvals and cached results apply.
+    pub static TURN: String;
+}
+
+/// Turns whose approvals and cached results are kept; older ones are forgotten.
+const REMEMBERED_TURNS: usize = 20;
+
+/// `key` as it belongs to one user turn.
+pub fn turn_key(turn: &str, key: String) -> String {
+    if turn.is_empty() {
+        key
+    } else {
+        format!("{key}@@{turn}")
+    }
+}
+
+/// Note that `turn` is being served, and forget the approvals of turns long past.
+pub fn begin_turn(state: &AppState, turn: &str) {
+    *state.copilot_turn.lock().unwrap() = Some(turn.to_string());
+    let mut recent = state.copilot_recent_turns.lock().unwrap();
+    recent.retain(|t| t != turn);
+    recent.push_back(turn.to_string());
+    while recent.len() > REMEMBERED_TURNS {
+        if let Some(old) = recent.pop_front() {
+            let suffix = format!("@@{old}");
+            state
+                .copilot_approvals
+                .lock()
+                .unwrap()
+                .retain(|k| !k.ends_with(&suffix));
+            state
+                .copilot_tool_cache
+                .lock()
+                .unwrap()
+                .retain(|k, _| !k.ends_with(&suffix));
+        }
+    }
 }
 
 async fn modify_order(args: &Value, state: &AppState) -> Result<Value, String> {

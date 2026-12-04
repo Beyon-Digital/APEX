@@ -87,6 +87,8 @@ pub struct AppState {
     /// Id of the copilot turn whose approvals and tool results are cached. A new
     /// user message gets a new id, which clears both.
     pub copilot_turn: std::sync::Mutex<Option<String>>,
+    /// Recent copilot turns, oldest first, whose approvals are still held.
+    pub copilot_recent_turns: std::sync::Mutex<std::collections::VecDeque<String>>,
     /// ChatGPT sign-in state (pending flow, refresh lock).
     pub chatgpt: crate::chatgpt_auth::Runtime,
     /// Serializes changes to the live adapters (apply, reset, lock) so a lock can
@@ -483,6 +485,7 @@ impl AppState {
             automations_paused: std::sync::atomic::AtomicBool::new(false),
             app: std::sync::OnceLock::new(),
             copilot_turn: std::sync::Mutex::new(None),
+            copilot_recent_turns: std::sync::Mutex::new(Default::default()),
             chatgpt: crate::chatgpt_auth::Runtime::default(),
             broker_change_lock: tokio::sync::Mutex::new(()),
             copilot_trusted_files: std::sync::Mutex::new(HashMap::new()),
@@ -669,7 +672,8 @@ impl AppState {
     ) -> AuditContext {
         let source = source
             .or_else(|| {
-                let turn = self.copilot_turn.lock().ok().and_then(|t| t.clone());
+                let turn = Some(crate::commands::copilot_tools::current_turn(self))
+                    .filter(|turn| !turn.is_empty());
                 crate::order_audit::source_from_tag(
                     crate::ledger::global(),
                     order.tag.as_deref(),
