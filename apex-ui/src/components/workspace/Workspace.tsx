@@ -28,6 +28,8 @@ import { BacktestPanel } from '../strategy/BacktestPanel';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { addAlert, clearBrokerSession, getAlertRules, getAppSettings, listBrokerConnections, removeAlert, saveAppSettings, setBrokerSession, subscribeSymbols, zerodhaLogin } from '../../lib/tauri';
 import { applyAppearance } from '../../lib/appearance';
+import { AREAS } from './areas';
+import { Sidebar } from './Sidebar';
 import { DeletedObjects } from '../audit/DeletedObjects';
 import { VersionHistory } from '../audit/VersionHistory';
 import type { AlertRuleDto, AppSettingsDto, AppSettingsUpdateDto, BrokerConnectionDto, LlmProviderWriteDto } from '../../lib/types';
@@ -55,24 +57,6 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; hint: string }[] = [
   { id: 'general', label: 'General', hint: 'Look and storage' },
 ];
 
-const CENTER_TABS: { id: CenterTab; label: string }[] = [
-  { id: 'chart', label: 'Chart' },
-  { id: 'market', label: 'Market' },
-  { id: 'strategy', label: 'Strategy IDE' },
-  { id: 'backtest', label: 'Backtest' },
-  { id: 'blotter', label: 'Blotter' },
-  { id: 'book', label: 'Book' },
-  { id: 'news', label: 'News' },
-  { id: 'scanner', label: 'Scanner' },
-  { id: 'graph', label: 'Graph' },
-  { id: 'analytics', label: 'Analytics' },
-  { id: 'ml', label: 'ML Workbench' },
-  { id: 'data', label: 'Stored Data' },
-  { id: 'automations', label: 'Automations' },
-  { id: 'notebook', label: 'Notebook' },
-  { id: 'activity', label: 'Activity' },
-  { id: 'health', label: 'Health' },
-];
 
 const SETTINGS_LABELS: Record<string, string> = {
   paper: 'Paper Trading',
@@ -201,7 +185,8 @@ export const Workspace: React.FC = () => {
   const [saveConfirmation, setSaveConfirmation] = useState(false);
   const [loadConfirmation, setLoadConfirmation] = useState(false);
   const [centerTab, setCenterTab] = useState<CenterTab>('chart');
-  const researchView = centerTab === 'strategy' || centerTab === 'backtest';
+  // The Build sections take the whole canvas: no watchlist or positions beside them.
+  const researchView = centerTab === 'strategy' || centerTab === 'backtest' || centerTab === 'ml';
   const [strategyOpened, setStrategyOpened] = useState(false);
   useEffect(() => { if (centerTab === 'strategy') setStrategyOpened(true); }, [centerTab]);
   const [brokerTokens, setBrokerTokens] = useState<Record<string, string>>({});
@@ -500,43 +485,6 @@ export const Workspace: React.FC = () => {
 
   return (
     <div className="flex flex-col h-full">
-      {/* Toolbar */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--border-color)] bg-surface-1">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowSaveDialog(true)}
-            className="px-3 py-1 text-xs bg-surface-2 hover:bg-surface-3 border border-[var(--border-color)] rounded"
-            data-testid="workspace-save-layout"
-          >
-            Save Layout
-          </button>
-          <button
-            onClick={() => setShowLoadDialog(true)}
-            className="px-3 py-1 text-xs bg-surface-2 hover:bg-surface-3 border border-[var(--border-color)] rounded"
-            data-testid="workspace-load-layout"
-          >
-            Load Layout
-          </button>
-          <button
-            onClick={() => setShowSettings(true)}
-            className="px-3 py-1 text-xs bg-surface-2 hover:bg-surface-3 border border-[var(--border-color)] rounded"
-            data-testid="open-settings"
-          >
-            Settings
-          </button>
-        </div>
-        {saveConfirmation && (
-          <span className="text-xs text-success" data-testid="layout-save-confirmation">
-            Layout saved successfully
-          </span>
-        )}
-        {loadConfirmation && (
-          <span className="text-xs text-success" data-testid="layout-load-confirmation">
-            Layout loaded successfully
-          </span>
-        )}
-      </div>
-
       {/* Save Layout Dialog */}
       {showSaveDialog && (
         <div className="absolute inset-0 bg-scrim/50 flex items-center justify-center z-50">
@@ -1272,48 +1220,25 @@ export const Workspace: React.FC = () => {
         </div>
       )}
 
-      <nav aria-label="Workspace sections" className="flex shrink-0 gap-1 whitespace-nowrap border-b border-[var(--border-color)] bg-surface-1 px-2 py-1">
-        {/* Only the sections scroll, so the Copilot and view buttons stay in reach on narrow windows. */}
-        <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
-        {CENTER_TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => selectTab(tab.id)}
-            aria-current={centerTab === tab.id ? 'page' : undefined}
-            data-testid={`tab-${tab.id}`}
-            className={`shrink-0 rounded px-3 py-1.5 text-xs transition-colors ${
-              centerTab === tab.id
-                ? 'bg-accent/15 text-accent shadow-[inset_0_-2px_0_0_var(--color-accent)]'
-                : 'text-text-muted hover:bg-surface-2 hover:text-text-primary'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-        </div>
-        <button
-          type="button"
-          onClick={toggleCopilot}
-          aria-pressed={copilotShown}
-          title={copilotShown ? 'Hide the Copilot (Ctrl+Shift+A)' : 'Show the Copilot (Ctrl+Shift+A)'}
-          data-testid="copilot-launch"
-          className={`shrink-0 border px-3 py-1.5 text-xs font-medium ${copilotShown ? 'border-accent bg-accent/25 text-accent' : 'border-accent/60 bg-accent/10 text-accent hover:bg-accent/20'}`}
-        >
-          ✦ Copilot{copilotShown ? ' ●' : ''}
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode(viewMode === 'tiles' ? 'focus' : 'tiles')}
-          aria-pressed={viewMode === 'tiles'}
-          title={viewMode === 'tiles' ? 'Switch to single-panel focus view' : 'Switch to tiled multi-panel view'}
-          data-testid="view-mode-toggle"
-          className="shrink-0 border border-[var(--border-color)] px-3 py-1.5 text-xs text-text-secondary hover:border-accent hover:text-accent"
-        >
-          {viewMode === 'tiles' ? 'Tiles ▦' : 'Focus ▭'}
-        </button>
-      </nav>
-
+      <div className="flex min-h-0 flex-1">
+      <Sidebar
+        current={centerTab}
+        onSelect={selectTab}
+        copilotShown={copilotShown}
+        onToggleCopilot={toggleCopilot}
+        tiled={viewMode === 'tiles'}
+        onToggleView={() => setViewMode(viewMode === 'tiles' ? 'focus' : 'tiles')}
+        onSaveLayout={() => setShowSaveDialog(true)}
+        onLoadLayout={() => setShowLoadDialog(true)}
+        onSettings={() => setShowSettings(true)}
+        notice={
+          <>
+            {saveConfirmation && <p className="px-2 py-1 text-xs text-success" data-testid="layout-save-confirmation">Layout saved successfully</p>}
+            {loadConfirmation && <p className="px-2 py-1 text-xs text-success" data-testid="layout-load-confirmation">Layout loaded successfully</p>}
+          </>
+        }
+      />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {viewMode === 'tiles' && <TiledWorkspace renderPanel={renderPanel} selectedSymbol={selectedSymbol} />}
 
       {/* Main Workspace Grid (focus mode) */}
@@ -1330,7 +1255,7 @@ export const Workspace: React.FC = () => {
           <div className={centerTab === 'strategy' ? 'flex flex-1 min-h-0 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden' : 'hidden'}>
             {(strategyOpened || centerTab === 'strategy') && <ErrorBoundary label="Strategy IDE"><React.Suspense fallback={<div className="p-4 text-xs text-text-muted">Loading strategy workspace…</div>}><StrategyIDE defaultSymbol={selectedSymbol} /></React.Suspense></ErrorBoundary>}
           </div>
-          <ErrorBoundary key={centerTab} label={CENTER_TABS.find((t) => t.id === centerTab)?.label ?? 'Panel'}>
+          <ErrorBoundary key={centerTab} label={AREAS.flatMap((area) => area.tabs).find((t) => t.id === centerTab)?.label ?? 'Panel'}>
           {centerTab === 'chart' ? (
             <div className="flex-1 min-h-0 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden">
               <CandleChart symbol={selectedSymbol} />
@@ -1400,7 +1325,7 @@ export const Workspace: React.FC = () => {
         {/* Right: order ticket beside the chart, then positions and alerts */}
         <div className={`${researchView ? 'hidden' : 'col-span-3 flex'} min-h-0 flex-col gap-1`}>
           {centerTab === 'chart' && (
-            <div className="h-[min(24rem,55%)] shrink-0 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden">
+            <div className="h-[min(26rem,60%)] shrink-0 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden">
               <OrderEntry defaultSymbol={selectedSymbol} />
             </div>
           )}
@@ -1415,6 +1340,8 @@ export const Workspace: React.FC = () => {
       {copilotSideOpen && <ErrorBoundary label="Copilot"><CopilotSidePanel /></ErrorBoundary>}
       </div>
       )}
+      </div>
+      </div>
     </div>
   );
 };
