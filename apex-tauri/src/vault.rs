@@ -171,7 +171,9 @@ impl Vault {
             let mapped = stmt
                 .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
                 .map_err(|e| e.to_string())?;
-            mapped.collect::<Result<_, _>>().map_err(|e| e.to_string())?
+            mapped
+                .collect::<Result<_, _>>()
+                .map_err(|e| e.to_string())?
         };
         for (adapter_id, field, s_nonce, s_ct) in rows {
             let aad = secret_aad(&adapter_id, &field);
@@ -208,7 +210,9 @@ impl Vault {
 
     fn with_key<T>(&self, f: impl FnOnce(&[u8; 32]) -> Result<T, String>) -> Result<T, String> {
         let guard = self.key.read().expect("vault key lock poisoned");
-        let key = guard.as_ref().ok_or_else(|| "Vault is locked".to_string())?;
+        let key = guard
+            .as_ref()
+            .ok_or_else(|| "Vault is locked".to_string())?;
         f(key)
     }
 
@@ -223,7 +227,13 @@ impl Vault {
                 nonce = excluded.nonce,
                 ciphertext = excluded.ciphertext,
                 updated_at = excluded.updated_at",
-            params![adapter_id, field, nonce, ct, chrono::Utc::now().to_rfc3339()],
+            params![
+                adapter_id,
+                field,
+                nonce,
+                ct,
+                chrono::Utc::now().to_rfc3339()
+            ],
         )
         .map_err(|e| e.to_string())?;
         Ok(())
@@ -328,10 +338,16 @@ impl Vault {
     pub fn delete_adapter(&self, adapter_id: &str) -> Result<(), String> {
         let mut conn = self.conn.lock().expect("vault db lock poisoned");
         let tx = conn.transaction().map_err(|e| e.to_string())?;
-        tx.execute("DELETE FROM adapter_secrets WHERE adapter_id = ?1", params![adapter_id])
-            .map_err(|e| e.to_string())?;
-        tx.execute("DELETE FROM adapter_configs WHERE adapter_id = ?1", params![adapter_id])
-            .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM adapter_secrets WHERE adapter_id = ?1",
+            params![adapter_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM adapter_configs WHERE adapter_id = ?1",
+            params![adapter_id],
+        )
+        .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())
     }
 }
@@ -365,7 +381,13 @@ fn encrypt(key: &[u8; 32], aad: &[u8], plaintext: &[u8]) -> Result<(Vec<u8>, Vec
     let mut nonce = [0u8; NONCE_LEN];
     OsRng.fill_bytes(&mut nonce);
     let ct = cipher
-        .encrypt(XNonce::from_slice(&nonce), Payload { msg: plaintext, aad })
+        .encrypt(
+            XNonce::from_slice(&nonce),
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
         .map_err(|_| "Encryption failed".to_string())?;
     Ok((nonce.to_vec(), ct))
 }
@@ -381,7 +403,13 @@ fn decrypt(
     }
     let cipher = XChaCha20Poly1305::new(key.into());
     cipher
-        .decrypt(XNonce::from_slice(nonce), Payload { msg: ciphertext, aad })
+        .decrypt(
+            XNonce::from_slice(nonce),
+            Payload {
+                msg: ciphertext,
+                aad,
+            },
+        )
         .map(Zeroizing::new)
         .map_err(|_| "Decryption failed".to_string())
 }
@@ -398,18 +426,27 @@ mod tests {
         assert_eq!(v.status(), VaultStatus::Unlocked);
 
         v.set_secret("zerodha", "api_key", "abc123").unwrap();
-        assert_eq!(v.get_secret("zerodha", "api_key").unwrap().as_deref(), Some("abc123"));
+        assert_eq!(
+            v.get_secret("zerodha", "api_key").unwrap().as_deref(),
+            Some("abc123")
+        );
         assert_eq!(v.get_secret("zerodha", "missing").unwrap(), None);
 
         v.lock();
         assert_eq!(v.status(), VaultStatus::Locked);
         assert!(v.get_secret("zerodha", "api_key").is_err());
-        assert_eq!(v.secret_fields("zerodha").unwrap(), vec!["api_key".to_string()]);
+        assert_eq!(
+            v.secret_fields("zerodha").unwrap(),
+            vec!["api_key".to_string()]
+        );
 
         assert!(v.unlock("wrong passphrase").is_err());
         assert_eq!(v.status(), VaultStatus::Locked);
         v.unlock("correct horse").unwrap();
-        assert_eq!(v.get_secret("zerodha", "api_key").unwrap().as_deref(), Some("abc123"));
+        assert_eq!(
+            v.get_secret("zerodha", "api_key").unwrap().as_deref(),
+            Some("abc123")
+        );
     }
 
     #[test]
@@ -447,7 +484,8 @@ mod tests {
                 .query_row("SELECT ciphertext FROM adapter_secrets", [], |r| r.get(0))
                 .unwrap();
             ct[0] ^= 0xff;
-            conn.execute("UPDATE adapter_secrets SET ciphertext = ?1", params![ct]).unwrap();
+            conn.execute("UPDATE adapter_secrets SET ciphertext = ?1", params![ct])
+                .unwrap();
         }
         assert!(v.get_secret("groww", "api_key").is_err());
     }
@@ -457,19 +495,26 @@ mod tests {
         let v = Vault::open_in_memory().unwrap();
         v.init("old passphrase").unwrap();
         v.set_secret("zerodha", "api_secret", "s3cret").unwrap();
-        assert!(v.change_passphrase("wrong one!!", "new passphrase").is_err());
-        v.change_passphrase("old passphrase", "new passphrase").unwrap();
+        assert!(v
+            .change_passphrase("wrong one!!", "new passphrase")
+            .is_err());
+        v.change_passphrase("old passphrase", "new passphrase")
+            .unwrap();
         v.lock();
         assert!(v.unlock("old passphrase").is_err());
         v.unlock("new passphrase").unwrap();
-        assert_eq!(v.get_secret("zerodha", "api_secret").unwrap().as_deref(), Some("s3cret"));
+        assert_eq!(
+            v.get_secret("zerodha", "api_secret").unwrap().as_deref(),
+            Some("s3cret")
+        );
     }
 
     #[test]
     fn config_crud_and_delete_adapter() {
         let v = Vault::open_in_memory().unwrap();
         v.init("correct horse").unwrap();
-        v.set_config("zerodha", true, r#"{"redirect_url":"http://127.0.0.1"}"#).unwrap();
+        v.set_config("zerodha", true, r#"{"redirect_url":"http://127.0.0.1"}"#)
+            .unwrap();
         v.set_secret("zerodha", "api_key", "k").unwrap();
         let cfg = v.get_config("zerodha").unwrap().unwrap();
         assert!(cfg.enabled);

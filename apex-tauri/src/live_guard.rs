@@ -51,7 +51,10 @@ impl LiveTradingGuard {
         Self {
             armed: AtomicBool::new(false),
             limits,
-            counter: Mutex::new(DayCounter { date: Utc::now().date_naive(), orders: 0 }),
+            counter: Mutex::new(DayCounter {
+                date: Utc::now().date_naive(),
+                orders: 0,
+            }),
             confirmations: Mutex::new(HashMap::new()),
         }
     }
@@ -106,6 +109,25 @@ impl LiveTradingGuard {
         Ok(())
     }
 
+    /// Modifying a live order is gated like placing one: armed, and the new
+    /// quantity within the per-order cap.
+    pub fn check_modify(&self, new_quantity: Option<f64>) -> Result<(), String> {
+        if !self.is_armed() {
+            return Err(
+                "Live trading is not armed. Arm it before changing live orders.".to_string(),
+            );
+        }
+        if let Some(quantity) = new_quantity {
+            if quantity > self.limits.max_qty_per_order {
+                return Err(format!(
+                    "Quantity {quantity} exceeds the live per-order limit of {}",
+                    self.limits.max_qty_per_order
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Take one unit of today's order budget.
     pub fn reserve(&self) -> Result<OrderSlot<'_>, String> {
         let mut counter = self.counter.lock().unwrap();
@@ -117,7 +139,10 @@ impl LiveTradingGuard {
             ));
         }
         counter.orders += 1;
-        Ok(OrderSlot { guard: self, date: counter.date })
+        Ok(OrderSlot {
+            guard: self,
+            date: counter.date,
+        })
     }
 
     /// Identifies exactly what the user confirmed.
@@ -148,7 +173,10 @@ impl LiveTradingGuard {
         let id = uuid::Uuid::new_v4().to_string();
         let mut confirmations = self.confirmations.lock().unwrap();
         confirmations.retain(|_, (_, at)| at.elapsed() < CONFIRMATION_TTL);
-        confirmations.insert(id.clone(), (Self::fingerprint(broker_id, order), Instant::now()));
+        confirmations.insert(
+            id.clone(),
+            (Self::fingerprint(broker_id, order), Instant::now()),
+        );
         (id, CONFIRMATION_TTL.as_secs())
     }
 
@@ -192,7 +220,10 @@ mod tests {
     }
 
     fn guard(max_orders: u32, max_qty: f64) -> LiveTradingGuard {
-        LiveTradingGuard::new(LiveConfig { max_orders_per_day: max_orders, max_qty_per_order: max_qty })
+        LiveTradingGuard::new(LiveConfig {
+            max_orders_per_day: max_orders,
+            max_qty_per_order: max_qty,
+        })
     }
 
     #[test]
@@ -226,7 +257,9 @@ mod tests {
         let (id, _) = g.issue_confirmation("zerodha", &order(1.0));
         assert!(g.consume_confirmation(&id, "zerodha", &order(1.0)).is_ok());
         assert!(g.consume_confirmation(&id, "zerodha", &order(1.0)).is_err());
-        assert!(g.consume_confirmation("bogus", "zerodha", &order(1.0)).is_err());
+        assert!(g
+            .consume_confirmation("bogus", "zerodha", &order(1.0))
+            .is_err());
     }
 
     #[test]
@@ -236,5 +269,18 @@ mod tests {
         let (id, _) = g.issue_confirmation("zerodha", &order(1.0));
         g.set_armed(false);
         assert!(g.consume_confirmation(&id, "zerodha", &order(1.0)).is_err());
+    }
+
+    #[test]
+    fn modifying_needs_arming_and_respects_the_quantity_cap() {
+        let g = guard(5, 10.0);
+        assert!(g.check_modify(Some(5.0)).is_err(), "disarmed");
+        g.set_armed(true);
+        assert!(g.check_modify(Some(10.0)).is_ok());
+        assert!(g.check_modify(None).is_ok());
+        assert!(
+            g.check_modify(Some(1000.0)).is_err(),
+            "cannot inflate a small order past the cap"
+        );
     }
 }

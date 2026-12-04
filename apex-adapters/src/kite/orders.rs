@@ -51,7 +51,10 @@ fn num(v: &Value, key: &str) -> f64 {
 }
 
 fn text(v: &Value, key: &str) -> String {
-    v.get(key).and_then(|x| x.as_str()).unwrap_or_default().to_string()
+    v.get(key)
+        .and_then(|x| x.as_str())
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// Build an APEX order from one Kite order object.
@@ -64,7 +67,8 @@ pub fn order_from_json(v: &Value) -> Option<Order> {
     let price = num(v, "price");
     let trigger = num(v, "trigger_price");
     let created_at = parse_kite_time(&text(v, "order_timestamp")).unwrap_or_else(Utc::now);
-    let updated_at = parse_kite_time(&text(v, "exchange_update_timestamp")).unwrap_or_else(Utc::now);
+    let updated_at =
+        parse_kite_time(&text(v, "exchange_update_timestamp")).unwrap_or_else(Utc::now);
     let rejection_reason = (status == OrderStatus::Rejected).then(|| {
         let message = text(v, "status_message");
         if message.is_empty() {
@@ -77,8 +81,15 @@ pub fn order_from_json(v: &Value) -> Option<Order> {
 
     Some(Order {
         id: OrderId(id),
-        symbol: Symbol(to_apex_symbol(&text(v, "exchange"), &text(v, "tradingsymbol"))),
-        side: if text(v, "transaction_type") == "SELL" { OrderSide::Sell } else { OrderSide::Buy },
+        symbol: Symbol(to_apex_symbol(
+            &text(v, "exchange"),
+            &text(v, "tradingsymbol"),
+        )),
+        side: if text(v, "transaction_type") == "SELL" {
+            OrderSide::Sell
+        } else {
+            OrderSide::Buy
+        },
         order_type: map_order_type(&text(v, "order_type")),
         quantity,
         price: (price > 0.0).then_some(price),
@@ -89,7 +100,11 @@ pub fn order_from_json(v: &Value) -> Option<Order> {
         created_at,
         updated_at,
         broker_id: "zerodha".to_string(),
-        source: if tag.is_empty() { "api".to_string() } else { tag },
+        source: if tag.is_empty() {
+            "api".to_string()
+        } else {
+            tag
+        },
         rejection_reason: rejection_reason.filter(|r| !r.is_empty()),
     })
 }
@@ -105,8 +120,14 @@ mod tests {
         assert_eq!(map_status("OPEN", 0.0, 10.0), OrderStatus::Open);
         assert_eq!(map_status("OPEN", 4.0, 10.0), OrderStatus::PartiallyFilled);
         assert_eq!(map_status("TRIGGER PENDING", 0.0, 10.0), OrderStatus::Open);
-        assert_eq!(map_status("VALIDATION PENDING", 0.0, 10.0), OrderStatus::Pending);
-        assert_eq!(map_status("PUT ORDER REQ RECEIVED", 0.0, 10.0), OrderStatus::Pending);
+        assert_eq!(
+            map_status("VALIDATION PENDING", 0.0, 10.0),
+            OrderStatus::Pending
+        );
+        assert_eq!(
+            map_status("PUT ORDER REQ RECEIVED", 0.0, 10.0),
+            OrderStatus::Pending
+        );
         assert_eq!(map_status("CANCELLED", 0.0, 10.0), OrderStatus::Cancelled);
         assert_eq!(map_status("REJECTED", 0.0, 10.0), OrderStatus::Rejected);
     }
@@ -141,7 +162,10 @@ mod tests {
         .unwrap();
         assert_eq!(order.symbol.0, "RELIANCE.NS");
         assert_eq!(order.status, OrderStatus::Rejected);
-        assert_eq!(order.rejection_reason.as_deref(), Some("Insufficient funds"));
+        assert_eq!(
+            order.rejection_reason.as_deref(),
+            Some("Insufficient funds")
+        );
         assert_eq!(order.price, Some(1200.5));
         assert_eq!(order.stop_price, None);
         assert_eq!(order.source, "apex");

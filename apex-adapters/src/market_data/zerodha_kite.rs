@@ -42,7 +42,11 @@ impl ZerodhaKiteAdapter {
     /// Create an adapter on a session shared with the execution adapter.
     pub fn from_shared(session: Arc<KiteSession>, instruments: Arc<InstrumentMaster>) -> Self {
         let hub = TickerHub::new(session.clone(), instruments.clone());
-        Self { session, instruments, hub }
+        Self {
+            session,
+            instruments,
+            hub,
+        }
     }
 
     pub fn session(&self) -> &Arc<KiteSession> {
@@ -107,6 +111,11 @@ impl ZerodhaKiteAdapter {
 impl MarketDataPort for ZerodhaKiteAdapter {
     fn subscription_ready(&self) -> bool {
         self.is_authenticated()
+    }
+
+    /// Stop the KiteTicker task and forget the access token.
+    fn shutdown(&self) {
+        self.hub.shutdown();
     }
 
     fn supports_symbol(&self, symbol: &Symbol) -> bool {
@@ -200,7 +209,11 @@ impl MarketDataPort for ZerodhaKiteAdapter {
             .ok_or_else(|| anyhow!("Timeframe {timeframe:?} is not supported by Zerodha"))?;
         let instrument = self.resolve(symbol).await?;
         let ist = FixedOffset::east_opt(5 * 3600 + 1800).expect("valid offset");
-        let format_ist = |t: DateTime<Utc>| t.with_timezone(&ist).format("%Y-%m-%d %H:%M:%S").to_string();
+        let format_ist = |t: DateTime<Utc>| {
+            t.with_timezone(&ist)
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        };
 
         // Kite caps the window per request, so walk the range in chunks.
         let mut bars: Vec<OHLCV> = Vec::new();
@@ -215,10 +228,19 @@ impl MarketDataPort for ZerodhaKiteAdapter {
                     Bucket::Historical,
                 )
                 .await?;
-            for candle in data.get("candles").and_then(|c| c.as_array()).into_iter().flatten() {
+            for candle in data
+                .get("candles")
+                .and_then(|c| c.as_array())
+                .into_iter()
+                .flatten()
+            {
                 // [timestamp, open, high, low, close, volume]
-                let Some(fields) = candle.as_array().filter(|f| f.len() >= 6) else { continue };
-                let Some(time) = fields[0].as_str().and_then(parse_kite_time) else { continue };
+                let Some(fields) = candle.as_array().filter(|f| f.len() >= 6) else {
+                    continue;
+                };
+                let Some(time) = fields[0].as_str().and_then(parse_kite_time) else {
+                    continue;
+                };
                 bars.push(OHLCV {
                     time,
                     symbol: symbol.clone(),
@@ -234,7 +256,11 @@ impl MarketDataPort for ZerodhaKiteAdapter {
         }
         bars.sort_by_key(|b| b.time);
         bars.dedup_by_key(|b| b.time);
-        debug!("Fetched {} historical bars for {} from Zerodha", bars.len(), symbol.0);
+        debug!(
+            "Fetched {} historical bars for {} from Zerodha",
+            bars.len(),
+            symbol.0
+        );
         Ok(bars)
     }
 
@@ -275,9 +301,22 @@ mod tests {
 
     #[test]
     fn test_timeframe_mapping() {
-        assert_eq!(ZerodhaKiteAdapter::timeframe_to_interval(&Timeframe::M1), Some(("minute", 60)));
-        assert_eq!(ZerodhaKiteAdapter::timeframe_to_interval(&Timeframe::M5).unwrap().0, "5minute");
-        assert_eq!(ZerodhaKiteAdapter::timeframe_to_interval(&Timeframe::D1).unwrap().0, "day");
+        assert_eq!(
+            ZerodhaKiteAdapter::timeframe_to_interval(&Timeframe::M1),
+            Some(("minute", 60))
+        );
+        assert_eq!(
+            ZerodhaKiteAdapter::timeframe_to_interval(&Timeframe::M5)
+                .unwrap()
+                .0,
+            "5minute"
+        );
+        assert_eq!(
+            ZerodhaKiteAdapter::timeframe_to_interval(&Timeframe::D1)
+                .unwrap()
+                .0,
+            "day"
+        );
         assert!(ZerodhaKiteAdapter::timeframe_to_interval(&Timeframe::S1).is_none());
     }
 
@@ -308,7 +347,10 @@ mod tests {
             })))
             .mount(&server)
             .await;
-        let quote = adapter(&server).get_snapshot(&Symbol("RELIANCE.NS".into())).await.unwrap();
+        let quote = adapter(&server)
+            .get_snapshot(&Symbol("RELIANCE.NS".into()))
+            .await
+            .unwrap();
         assert_eq!(quote.bid, 1249.9);
         assert_eq!(quote.vwap, 1245.0);
         assert!((quote.change_pct - 1.626).abs() < 0.01);
@@ -330,7 +372,12 @@ mod tests {
             .await;
         let from = Utc::now() - Duration::days(5);
         let bars = adapter(&server)
-            .get_historical_ohlcv(&Symbol("RELIANCE.NS".into()), Timeframe::D1, from, Utc::now())
+            .get_historical_ohlcv(
+                &Symbol("RELIANCE.NS".into()),
+                Timeframe::D1,
+                from,
+                Utc::now(),
+            )
             .await
             .unwrap();
         assert_eq!(bars.len(), 2);
@@ -342,6 +389,9 @@ mod tests {
     async fn subscribe_rejects_unknown_symbols() {
         let server = MockServer::start().await;
         let adapter = adapter(&server);
-        assert!(adapter.subscribe(&[Symbol("NOPE.NS".into())]).await.is_err());
+        assert!(adapter
+            .subscribe(&[Symbol("NOPE.NS".into())])
+            .await
+            .is_err());
     }
 }

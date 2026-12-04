@@ -14,6 +14,8 @@ use apex_adapters::execution::coinbase::CoinbaseExecutionAdapter;
 use apex_adapters::execution::groww_execution::GrowwExecutionAdapter;
 use apex_adapters::execution::robinhood_execution::RobinhoodExecutionAdapter;
 use apex_adapters::execution::zerodha_execution::ZerodhaExecutionAdapter;
+use apex_adapters::kite::instruments::InstrumentMaster;
+use apex_adapters::kite::KiteSession;
 use apex_adapters::market_data::angel_one_market_data::AngelOneMarketDataAdapter;
 use apex_adapters::market_data::binance::BinanceAdapter;
 use apex_adapters::market_data::coinbase::CoinbaseAdapter;
@@ -21,8 +23,6 @@ use apex_adapters::market_data::groww_market_data::GrowwMarketDataAdapter;
 use apex_adapters::market_data::polymarket::PolymarketAdapter;
 use apex_adapters::market_data::robinhood_market_data::RobinhoodMarketDataAdapter;
 use apex_adapters::market_data::zerodha_kite::ZerodhaKiteAdapter;
-use apex_adapters::kite::instruments::InstrumentMaster;
-use apex_adapters::kite::KiteSession;
 use apex_core::ports::execution::ExecutionPort;
 use apex_core::ports::market_data::MarketDataPort;
 
@@ -47,7 +47,9 @@ pub(crate) fn session_token_field(broker_id: &str) -> Option<&'static str> {
 }
 
 /// Kite access tokens expire at 06:00 IST (00:30 UTC) the next morning.
-pub(crate) fn kite_token_expiry(now: chrono::DateTime<chrono::Utc>) -> chrono::DateTime<chrono::Utc> {
+pub(crate) fn kite_token_expiry(
+    now: chrono::DateTime<chrono::Utc>,
+) -> chrono::DateTime<chrono::Utc> {
     let today = now
         .date_naive()
         .and_hms_opt(0, 30, 0)
@@ -110,7 +112,11 @@ pub(crate) struct BuiltBroker {
 
 impl BuiltBroker {
     fn new(entry: BrokerRuntimeEntry) -> Self {
-        Self { entry, execution: None, market_data: None }
+        Self {
+            entry,
+            execution: None,
+            market_data: None,
+        }
     }
 }
 
@@ -126,10 +132,7 @@ pub(crate) fn paper_entry() -> BrokerRuntimeEntry {
     }
 }
 
-fn live_entry(
-    display_name: &'static str,
-    token_label: Option<&'static str>,
-) -> BrokerRuntimeEntry {
+fn live_entry(display_name: &'static str, token_label: Option<&'static str>) -> BrokerRuntimeEntry {
     BrokerRuntimeEntry {
         display_name,
         mode: "live",
@@ -169,12 +172,15 @@ pub(crate) fn build_broker(
                         built.entry.execution = Some(ExecutionHandle::Zerodha(execution));
                         built.entry.execution_available = true;
 
-                        let market_data = Arc::new(ZerodhaKiteAdapter::from_shared(session, instruments));
+                        let market_data =
+                            Arc::new(ZerodhaKiteAdapter::from_shared(session, instruments));
                         built.market_data = Some(market_data.clone());
                         built.entry.market_data = Some(MarketDataHandle::Zerodha(market_data));
                         built.entry.market_data_available = true;
                     }
-                    Err(err) => tracing::warn!(error = %err, "Failed to initialize Zerodha session"),
+                    Err(err) => {
+                        tracing::warn!(error = %err, "Failed to initialize Zerodha session")
+                    }
                 }
             }
             Ok(built)
@@ -192,7 +198,9 @@ pub(crate) fn build_broker(
                         built.entry.execution = Some(ExecutionHandle::AngelOne(adapter));
                         built.entry.execution_available = true;
                     }
-                    Err(err) => tracing::warn!(error = %err, "Failed to initialize Angel One execution adapter"),
+                    Err(err) => {
+                        tracing::warn!(error = %err, "Failed to initialize Angel One execution adapter")
+                    }
                 }
                 match AngelOneMarketDataAdapter::new(api_key, token) {
                     Ok(adapter) => {
@@ -201,7 +209,9 @@ pub(crate) fn build_broker(
                         built.entry.market_data = Some(MarketDataHandle::AngelOne(adapter));
                         built.entry.market_data_available = true;
                     }
-                    Err(err) => tracing::warn!(error = %err, "Failed to initialize Angel One market data adapter"),
+                    Err(err) => {
+                        tracing::warn!(error = %err, "Failed to initialize Angel One market data adapter")
+                    }
                 }
             }
             Ok(built)
@@ -217,7 +227,9 @@ pub(crate) fn build_broker(
                         built.entry.execution = Some(ExecutionHandle::Groww(adapter));
                         built.entry.execution_available = true;
                     }
-                    Err(err) => tracing::warn!(error = %err, "Failed to initialize Groww execution adapter"),
+                    Err(err) => {
+                        tracing::warn!(error = %err, "Failed to initialize Groww execution adapter")
+                    }
                 }
                 match GrowwMarketDataAdapter::new(api_key, token) {
                     Ok(adapter) => {
@@ -226,7 +238,9 @@ pub(crate) fn build_broker(
                         built.entry.market_data = Some(MarketDataHandle::Groww(adapter));
                         built.entry.market_data_available = true;
                     }
-                    Err(err) => tracing::warn!(error = %err, "Failed to initialize Groww market data adapter"),
+                    Err(err) => {
+                        tracing::warn!(error = %err, "Failed to initialize Groww market data adapter")
+                    }
                 }
             }
             Ok(built)
@@ -242,7 +256,9 @@ pub(crate) fn build_broker(
                         built.entry.execution = Some(ExecutionHandle::Robinhood(adapter));
                         built.entry.execution_available = true;
                     }
-                    Err(err) => tracing::warn!(error = %err, "Failed to initialize Robinhood execution adapter"),
+                    Err(err) => {
+                        tracing::warn!(error = %err, "Failed to initialize Robinhood execution adapter")
+                    }
                 }
             }
             // Market data only needs the (optional) access token.
@@ -253,7 +269,9 @@ pub(crate) fn build_broker(
                     built.entry.market_data = Some(MarketDataHandle::Robinhood(adapter));
                     built.entry.market_data_available = true;
                 }
-                Err(err) => tracing::warn!(error = %err, "Failed to initialize Robinhood market data adapter"),
+                Err(err) => {
+                    tracing::warn!(error = %err, "Failed to initialize Robinhood market data adapter")
+                }
             }
             Ok(built)
         }
@@ -285,7 +303,9 @@ pub(crate) fn build_broker(
                 creds.secret("api_secret"),
                 creds.secret("passphrase"),
             ) {
-                let adapter = Arc::new(CoinbaseExecutionAdapter::new(api_key, api_secret, passphrase));
+                let adapter = Arc::new(CoinbaseExecutionAdapter::new(
+                    api_key, api_secret, passphrase,
+                ));
                 built.execution = Some(adapter.clone());
                 built.entry.execution = Some(ExecutionHandle::Coinbase(adapter));
                 built.entry.execution_available = true;
@@ -513,10 +533,16 @@ impl BrokerRuntimeEntry {
             );
         }
 
-        if !self.execution_available && self.market_data_available && self.token_label == Some("API Key") {
+        if !self.execution_available
+            && self.market_data_available
+            && self.token_label == Some("API Key")
+        {
             return (
                 "ready".to_string(),
-                format!("{} public market data is enabled. Check Health for connection status.", self.display_name),
+                format!(
+                    "{} public market data is enabled. Check Health for connection status.",
+                    self.display_name
+                ),
             );
         }
 
@@ -590,7 +616,11 @@ impl BrokerRuntimeEntry {
         Ok(())
     }
 
-    pub(crate) fn to_dto(&self, broker_id: &str) -> crate::dto::BrokerConnectionDto {
+    pub(crate) fn to_dto(
+        &self,
+        broker_id: &str,
+        allow_live_shorting: bool,
+    ) -> crate::dto::BrokerConnectionDto {
         let (status, message) = self.status_and_message();
 
         crate::dto::BrokerConnectionDto {
@@ -604,6 +634,10 @@ impl BrokerRuntimeEntry {
             market_data_available: self.market_data_available,
             token_field_label: self.token_label.unwrap_or("").to_string(),
             message,
+            can_short: crate::commands::signal_policy::broker_can_short(
+                broker_id,
+                allow_live_shorting,
+            ),
         }
     }
 }
@@ -615,15 +649,21 @@ mod tests {
 
     #[test]
     fn kite_expiry_is_next_0600_ist() {
-        let before = chrono::Utc.with_ymd_and_hms(2026, 10, 30, 0, 10, 0).unwrap();
+        let before = chrono::Utc
+            .with_ymd_and_hms(2026, 10, 30, 0, 10, 0)
+            .unwrap();
         assert_eq!(
             kite_token_expiry(before),
-            chrono::Utc.with_ymd_and_hms(2026, 10, 30, 0, 30, 0).unwrap()
+            chrono::Utc
+                .with_ymd_and_hms(2026, 10, 30, 0, 30, 0)
+                .unwrap()
         );
         let after = chrono::Utc.with_ymd_and_hms(2026, 10, 30, 5, 0, 0).unwrap();
         assert_eq!(
             kite_token_expiry(after),
-            chrono::Utc.with_ymd_and_hms(2026, 10, 31, 0, 30, 0).unwrap()
+            chrono::Utc
+                .with_ymd_and_hms(2026, 10, 31, 0, 30, 0)
+                .unwrap()
         );
     }
 

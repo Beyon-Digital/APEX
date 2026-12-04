@@ -65,11 +65,13 @@ pub async fn place_order(
             .map_err(|e| format!("Could not subscribe to market data for paper order: {e}"))?;
     }
 
+    // Stated explicitly: a user-typed tag such as "copilot" must not pass for another origin.
     state
-        .guarded_submit(
+        .guarded_submit_with(
             new_order,
             &request.broker_id,
             LiveAuth::Manual(confirmation_id.as_deref()),
+            Some(crate::order_audit::manual_source()),
         )
         .await
         .map(|id| id.0)
@@ -84,10 +86,12 @@ pub async fn preview_order(
 ) -> Result<OrderPreviewDto, String> {
     let order = parse_order(&request)?;
     let live = request.broker_id != "paper";
-    let reference = order
-        .price
-        .or(order.stop_price)
-        .or_else(|| state.aggregator.get_cached_quote(&order.symbol.0).map(|q| q.last));
+    let reference = order.price.or(order.stop_price).or_else(|| {
+        state
+            .aggregator
+            .get_cached_quote(&order.symbol.0)
+            .map(|q| q.last)
+    });
     let estimated_value = reference.map(|price| price * order.quantity);
 
     let mut warnings = Vec::new();
@@ -112,12 +116,15 @@ pub async fn preview_order(
         }
     }
 
-    let (confirmation_id, expires_in_secs) = if live && warnings.iter().all(|w| w.starts_with("No live quote")) {
-        let (id, ttl) = state.live_guard.issue_confirmation(&request.broker_id, &order);
-        (Some(id), ttl)
-    } else {
-        (None, 0)
-    };
+    let (confirmation_id, expires_in_secs) =
+        if live && warnings.iter().all(|w| w.starts_with("No live quote")) {
+            let (id, ttl) = state
+                .live_guard
+                .issue_confirmation(&request.broker_id, &order);
+            (Some(id), ttl)
+        } else {
+            (None, 0)
+        };
 
     Ok(OrderPreviewDto {
         broker_id: request.broker_id,
@@ -139,9 +146,11 @@ pub async fn cancel_order(
     validation::validate_string_length(&order_id, "order_id")?;
     validation::validate_broker_id(&broker_id)?;
 
+    let ctx =
+        crate::order_audit::AuditContext::new("user", Some(crate::order_audit::manual_source()));
     state
         .otm
-        .cancel_order(&OrderId(order_id), &broker_id)
+        .cancel_order_with(&OrderId(order_id), &broker_id, ctx)
         .await
         .map_err(|e| e.to_string())
 }
@@ -169,8 +178,12 @@ pub async fn modify_order(
     };
 
     state
-        .otm
-        .modify_order(&OrderId(order_id), &broker_id, &params)
+        .guarded_modify_with(
+            &OrderId(order_id),
+            &broker_id,
+            &params,
+            Some(crate::order_audit::manual_source()),
+        )
         .await
         .map_err(|e| format!("Failed to modify order: {}", e))
 }
