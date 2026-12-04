@@ -248,7 +248,10 @@ pub async fn get_orders(
 
     // Prefer the newer in-memory lifecycle while the journal catches up.
     for open in state.otm.open_orders() {
-        if let Some(existing) = orders.iter_mut().find(|o| o.id == open.id) {
+        if let Some(existing) = orders
+            .iter_mut()
+            .find(|o| o.id == open.id && o.broker_id == open.broker_id)
+        {
             if open.updated_at >= existing.updated_at {
                 *existing = open;
             }
