@@ -66,6 +66,8 @@ export interface RiskStatusDto {
   session_pnl: number;
   is_halted: boolean;
   max_daily_loss: number;
+  /** Why trading is halted, when it is. */
+  halt_reason?: string | null;
 }
 
 export interface GeneralSettingsDto {

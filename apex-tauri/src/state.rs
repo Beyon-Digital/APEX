@@ -33,6 +33,7 @@ use apex_core::ports::market_data::MarketDataPort;
 use apex_core::ports::storage::StoragePort;
 
 use crate::order_audit::{record_risk_halt, AuditContext, OrderSource};
+use crate::quote_batches::{forward_quote_batches, QUOTE_BATCH_INTERVAL};
 use apex_core::ports::audit::OrderAuditEvent;
 use apex_core::ports::execution::OutcomeUnknown;
 
@@ -1083,18 +1084,17 @@ impl AppState {
 
         // Every forwarder survives falling behind the bus: the UI gets the newest state, and for
         // orders and positions the current snapshot is sent again.
-        // Forward quote updates
+        // Forward quotes in batches: at most twenty a second, newest per symbol.
         let rx = self.bus.subscribe(Topic::Quote("*".into()));
         let handle = app_handle.clone();
-        tokio::spawn(consume(
+        tokio::spawn(forward_quote_batches(
             rx,
-            "ui quotes",
-            move |msg| {
-                if let BusMessage::QuoteData(quote) = msg {
-                    let _ = handle.emit("quote-update", &crate::dto::QuoteDto::from(&quote));
-                }
+            QUOTE_BATCH_INTERVAL,
+            move |batch| {
+                let dtos: Vec<crate::dto::QuoteDto> =
+                    batch.iter().map(crate::dto::QuoteDto::from).collect();
+                let _ = handle.emit("quotes-batch", &dtos);
             },
-            |_| {},
         ));
 
         // Forward order updates

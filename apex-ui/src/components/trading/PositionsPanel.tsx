@@ -41,7 +41,7 @@ export const PositionsPanel: React.FC = () => {
                     {formatQuantity(pos.quantity)}
                   </td>
                   <td className="px-3 py-2 font-mono text-sm text-right" data-numeric>
-                    {formatPrice(pos.avg_price)}
+                    {formatPrice(pos.avg_price, pos.symbol)}
                   </td>
                   <td className="px-3 py-1.5 text-right">
                     <PnlValue value={pos.pnl} className="text-sm" />

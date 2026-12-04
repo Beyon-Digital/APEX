@@ -10,6 +10,7 @@ interface MarketState {
   providerPrefs: Record<string, string>;
   setProviderPref: (symbol: string, adapterId: string | null) => void;
   updateQuote: (quote: QuoteDto) => void;
+  updateQuotes: (quotes: QuoteDto[]) => void;
   setWatchlist: (symbols: string[]) => void;
   addToWatchlist: (symbol: string) => void;
   removeFromWatchlist: (symbol: string) => void;
@@ -33,20 +34,25 @@ export const useMarketStore = create<MarketState>()(
         });
       },
 
-      updateQuote: (quote: QuoteDto) => {
+      updateQuote: (quote: QuoteDto) => get().updateQuotes([quote]),
+
+      // One change to the store per batch, however many symbols it carries.
+      updateQuotes: (incoming: QuoteDto[]) => {
         set((state) => {
-          const time = Date.parse(quote.updated_at);
-          const previous = state.quotes.get(quote.symbol);
-          // A pinned feed is the user's explicit choice. A delayed feed's timestamps are older
-          // than the live quote it replaced, and ignoring them would freeze the row.
-          const pinned = Boolean(state.providerPrefs[quote.symbol]);
-          if (!pinned && previous && Number.isFinite(Date.parse(previous.updated_at)) && (!Number.isFinite(time) || time < Date.parse(previous.updated_at))) return state;
-          const newQuotes = new Map(state.quotes);
-          newQuotes.set(quote.symbol, quote);
-          const lastQuoteAt = Number.isFinite(time) && time <= Date.now() + 5_000
-            ? Math.max(state.lastQuoteAt ?? 0, time)
-            : state.lastQuoteAt;
-          return { quotes: newQuotes, lastQuoteAt };
+          let quotes: Map<string, QuoteDto> | null = null;
+          let lastQuoteAt = state.lastQuoteAt;
+          for (const quote of incoming) {
+            const time = Date.parse(quote.updated_at);
+            const previous = (quotes ?? state.quotes).get(quote.symbol);
+            // A pinned feed is the user's explicit choice. A delayed feed's timestamps are older
+            // than the live quote it replaced, and ignoring them would freeze the row.
+            const pinned = Boolean(state.providerPrefs[quote.symbol]);
+            if (!pinned && previous && Number.isFinite(Date.parse(previous.updated_at)) && (!Number.isFinite(time) || time < Date.parse(previous.updated_at))) continue;
+            quotes ??= new Map(state.quotes);
+            quotes.set(quote.symbol, quote);
+            if (Number.isFinite(time) && time <= Date.now() + 5_000) lastQuoteAt = Math.max(lastQuoteAt ?? 0, time);
+          }
+          return quotes ? { quotes, lastQuoteAt } : state;
         });
       },
 

@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useMarketStore } from '../../stores/marketStore';
+import { useShallow } from 'zustand/react/shallow';
 import { PnlValue } from '../common/PnlValue';
 import { formatPrice } from '../../lib/format';
 import { quoteAge } from '../../lib/quoteAge';
@@ -71,7 +72,7 @@ const WatchlistRow: React.FC<WatchlistRowProps> = React.memo(({ symbol, feed, on
     >
       <td className="px-1 py-1.5 font-mono text-xs font-medium whitespace-nowrap" onClick={() => onSelect(symbol)}>{symbol}</td>
       <td className={`px-1 py-1.5 font-mono text-xs text-right whitespace-nowrap ${flashClass}`} data-testid={`watchlist-price-${symbol}`} data-numeric onClick={() => onSelect(symbol)} title={quoteAge(quote.updated_at).title}>
-        {formatPrice(quote.last)}
+        {formatPrice(quote.last, symbol)}
         {quoteAge(quote.updated_at).stale && <span className="block text-[10px] text-text-muted">{quoteAge(quote.updated_at).label}</span>}
       </td>
       <td className="px-1 py-1.5 text-right whitespace-nowrap" onClick={() => onSelect(symbol)}>
@@ -96,6 +97,27 @@ const WatchlistRow: React.FC<WatchlistRowProps> = React.memo(({ symbol, feed, on
 
 WatchlistRow.displayName = 'WatchlistRow';
 
+const ignore = () => {};
+
+/** The watchlist in the order shown. Symbols without a quote go last when sorting. */
+function sortSymbols(watchlist: string[], quotes: Map<string, QuoteDto>, key: SortKey | null, ascending: boolean): string[] {
+  if (!key) return watchlist;
+  const dir = ascending ? 1 : -1;
+  const value = (symbol: string): [number, number | string] => {
+    const quote = quotes.get(symbol);
+    if (!quote) return [1, 0];
+    if (key === 'symbol') return [0, symbol];
+    return [0, key === 'last' ? quote.last : quote.change_pct];
+  };
+  return [...watchlist].sort((a, b) => {
+    const [aMissing, av] = value(a);
+    const [bMissing, bv] = value(b);
+    if (aMissing !== bMissing) return aMissing - bMissing;
+    if (typeof av === 'string' || typeof bv === 'string') return String(av).localeCompare(String(bv)) * dir;
+    return (av - bv) * dir;
+  });
+}
+
 interface WatchlistProps {
   onSelectSymbol?: (symbol: string) => void;
   selectedSymbol?: string;
@@ -103,7 +125,6 @@ interface WatchlistProps {
 
 export const Watchlist: React.FC<WatchlistProps> = ({ onSelectSymbol, selectedSymbol }) => {
   const watchlist = useMarketStore((s) => s.watchlist);
-  const quotes = useMarketStore((s) => s.quotes);
   const removeFromWatchlist = useMarketStore((s) => s.removeFromWatchlist);
   const [isAdding, setIsAdding] = useState(false);
   const [addStatus, setAddStatus] = useState<{ kind: 'idle' | 'checking' | 'error'; message?: string }>({ kind: 'idle' });
@@ -145,26 +166,9 @@ export const Watchlist: React.FC<WatchlistProps> = ({ onSelectSymbol, selectedSy
     }
   };
 
-  const sortedWatchlist = useMemo(() => {
-    if (!sortKey) return watchlist;
-    const dir = sortAsc ? 1 : -1;
-    const value = (symbol: string): [number, number | string] => {
-      const quote: QuoteDto | undefined = quotes.get(symbol);
-      if (!quote) return [1, 0];
-      if (sortKey === 'symbol') return [0, symbol];
-      if (sortKey === 'last') return [0, quote.last];
-      return [0, quote.change_pct];
-    };
-    return [...watchlist].sort((a, b) => {
-      const [aMissing, av] = value(a);
-      const [bMissing, bv] = value(b);
-      if (aMissing !== bMissing) return aMissing - bMissing;
-      if (typeof av === 'string' || typeof bv === 'string') {
-        return String(av).localeCompare(String(bv)) * dir;
-      }
-      return (av - bv) * dir;
-    });
-  }, [watchlist, quotes, sortKey, sortAsc]);
+  // Re-render only when the order changes, not on every quote: each row watches its own symbol.
+  const sortedWatchlist = useMarketStore(useShallow((s) => sortSymbols(s.watchlist, s.quotes, sortKey, sortAsc)));
+  const refreshFeeds = useCallback(() => void loadFeeds(), [loadFeeds]);
 
   const sortIndicator = (key: SortKey) =>
     sortKey === key ? (sortAsc ? ' ▲' : ' ▼') : '';
@@ -233,9 +237,9 @@ export const Watchlist: React.FC<WatchlistProps> = ({ onSelectSymbol, selectedSy
                 key={symbol}
                 symbol={symbol}
                 feed={feeds[symbol]}
-                onFeedChanged={() => void loadFeeds()}
+                onFeedChanged={refreshFeeds}
                 selected={symbol === selectedSymbol}
-                onSelect={onSelectSymbol ?? (() => {})}
+                onSelect={onSelectSymbol ?? ignore}
                 onRemove={removeFromWatchlist}
               />
             ))}

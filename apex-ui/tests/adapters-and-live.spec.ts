@@ -93,6 +93,7 @@ test.describe('Live trading safeguards', () => {
 
     // Arm, then the confirmation dialog appears and the order goes through.
     await page.getByTestId('live-arm-toggle').click();
+    await page.getByTestId('confirm-accept').click();
     await expect(page.getByTestId('live-arm-toggle')).toContainText('armed');
     await page.getByTestId('order-submit-button').click();
     await expect(page.getByTestId('order-confirm-dialog')).toBeVisible();
@@ -104,9 +105,10 @@ test.describe('Live trading safeguards', () => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');
     await page.getByTestId('live-arm-toggle').click();
+    await page.getByTestId('confirm-accept').click();
     await expect(page.getByTestId('live-arm-toggle')).toContainText('armed');
     await page.getByTestId('kill-switch').click();
-    await expect(page.getByTestId('live-message')).toContainText('Kill switch');
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Kill switch used' })).toBeVisible();
     await expect(page.getByTestId('live-arm-toggle')).toContainText('off');
   });
 });
@@ -198,6 +200,7 @@ test.describe('Live safeguards in the real layout', () => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');
     await page.getByTestId('live-arm-toggle').click();
+    await page.getByTestId('confirm-accept').click();
     await expect(page.getByTestId('live-arm-toggle')).toContainText('armed');
     await page.getByTestId('tab-strategy').click();
     const editor = page.getByTestId('strategy-editor');
@@ -207,7 +210,7 @@ test.describe('Live safeguards in the real layout', () => {
     // The editor binds Ctrl+Shift+K to "Delete Line" and swallows it before page-level
     // listeners run, so use the real Ctrl chord (not ControlOrMeta, which is Cmd on a Mac).
     await page.keyboard.press('Control+Shift+K');
-    await expect(page.getByTestId('live-message')).toContainText('Kill switch');
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Kill switch used' })).toBeVisible();
     await expect(page.getByTestId('live-arm-toggle')).toContainText('off');
     // Compare the text, not a count of rendered rows (the editor virtualizes rows).
     expect(await editor.locator('.view-lines').innerText()).toBe(textBefore);
@@ -224,6 +227,7 @@ test.describe('Live safeguards in the real layout', () => {
     await expect(page.getByTestId('broker-card-zerodha')).toContainText(/connected/i, { timeout: 5000 });
     await page.getByTestId('settings-close-x').click();
     await page.getByTestId('live-arm-toggle').click();
+    await page.getByTestId('confirm-accept').click();
     await page.getByTestId('order-broker-select').selectOption('zerodha');
     await page.getByTestId('order-symbol-input').fill('RELIANCE.NS');
     await page.getByTestId('order-quantity-input').fill('1');

@@ -7,6 +7,7 @@ mod dto;
 mod ledger;
 mod live_guard;
 mod order_audit;
+mod quote_batches;
 mod state;
 mod tracing_setup;
 mod validation;

@@ -224,7 +224,7 @@ export const ScannerPanel: React.FC = () => {
                 >
                   <td className="px-3 py-1.5 font-mono text-sm text-accent">{r.symbol}</td>
                   <td className="px-3 py-1.5 font-mono text-sm text-right" data-numeric>
-                    {formatPrice(r.last_price)}
+                    {formatPrice(r.last_price, r.symbol)}
                   </td>
                   <td className={`px-3 py-1.5 font-mono text-sm text-right ${r.change_pct >= 0 ? 'text-bull' : 'text-bear'}`} data-numeric>
                     {formatPct(r.change_pct)}

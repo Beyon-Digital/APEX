@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo } from 'react';
 import { useMarketStore } from '../../stores/marketStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useNewsStore } from '../../stores/newsStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { getQuote, subscribeSymbols } from '../../lib/tauri';
@@ -27,8 +28,10 @@ export const MARKET_OVERVIEW_SYMBOLS = INDEX_SYMBOLS;
 const REFRESH_MS = 30_000;
 
 export const MarketOverview: React.FC = () => {
-  const quotes = useMarketStore((s) => s.quotes);
   const watchlist = useMarketStore((s) => s.watchlist);
+  const shown = useMemo(() => [...new Set([...INDEX_SYMBOLS, ...watchlist])], [watchlist]);
+  const values = useMarketStore(useShallow((s) => shown.map((symbol) => s.quotes.get(symbol))));
+  const quotes = useMemo(() => new Map(shown.map((symbol, i) => [symbol, values[i]])), [shown, values]);
   const updateQuote = useMarketStore((s) => s.updateQuote);
   const newsItems = useNewsStore((s) => s.items);
   const setCommandSymbol = useWorkspaceStore((s) => s.setCommandSymbol);
@@ -87,7 +90,7 @@ export const MarketOverview: React.FC = () => {
                 {INDEX_LABELS[symbol] ?? symbol}
               </div>
               <div className="font-mono text-sm text-text-primary mt-1" data-numeric>
-                {quote ? formatPrice(quote.last) : '—'}
+                {quote ? formatPrice(quote.last, symbol) : '—'}
               </div>
               {quote && quoteAge(quote.updated_at).stale && <div className="text-[10px] text-text-muted" title={quoteAge(quote.updated_at).title}>{quoteAge(quote.updated_at).label}</div>}
               {quote && (
@@ -143,7 +146,7 @@ export const MarketOverview: React.FC = () => {
                 data-testid={`gainer-${symbol}`}
               >
                 <span className="font-mono font-medium">{symbol}</span>
-                <span className="font-mono text-text-secondary">{formatPrice(quote.last)}</span>
+                <span className="font-mono text-text-secondary">{formatPrice(quote.last, symbol)}</span>
                 <PnlValue value={quote.change_pct} type="percent" className="font-mono" />
               </button>
             ))
@@ -164,7 +167,7 @@ export const MarketOverview: React.FC = () => {
                 data-testid={`loser-${symbol}`}
               >
                 <span className="font-mono font-medium">{symbol}</span>
-                <span className="font-mono text-text-secondary">{formatPrice(quote.last)}</span>
+                <span className="font-mono text-text-secondary">{formatPrice(quote.last, symbol)}</span>
                 <PnlValue value={quote.change_pct} type="percent" className="font-mono" />
               </button>
             ))
