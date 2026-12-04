@@ -351,6 +351,18 @@ pub struct StorageConfig {
     pub wal_mode: bool,
     #[serde(default = "default_pool_size")]
     pub pool_size: usize,
+    /// Store every tick. Absent: only on a time-series database, since nothing reads them back
+    /// from SQLite and the table grows without limit.
+    #[serde(default)]
+    pub persist_ticks: Option<bool>,
+}
+
+impl StorageConfig {
+    /// Whether ticks are stored, given the backend actually in use (which differs from the
+    /// configured one after a fallback).
+    pub fn persists_ticks_on(&self, backend: &str) -> bool {
+        self.persist_ticks.unwrap_or(backend != "sqlite")
+    }
 }
 
 impl Default for StorageConfig {
@@ -361,6 +373,7 @@ impl Default for StorageConfig {
             postgres_url: None,
             wal_mode: default_wal_mode(),
             pool_size: default_pool_size(),
+            persist_ticks: None,
         }
     }
 }
@@ -576,5 +589,21 @@ mod risk_limit_tests {
         assert_eq!(risk.max_order_value, 2000.0);
         assert_eq!(risk.max_position_size, 50.0);
         assert_eq!(risk.max_open_positions, 3);
+    }
+}
+
+#[cfg(test)]
+mod tick_storage_tests {
+    use super::*;
+
+    #[test]
+    fn ticks_default_to_off_for_sqlite_and_on_for_a_time_series_database() {
+        let mut storage = StorageConfig::default();
+        assert!(!storage.persists_ticks_on("sqlite"));
+        assert!(storage.persists_ticks_on("timescale"));
+        storage.persist_ticks = Some(true);
+        assert!(storage.persists_ticks_on("sqlite"));
+        storage.persist_ticks = Some(false);
+        assert!(!storage.persists_ticks_on("timescale"));
     }
 }

@@ -296,6 +296,7 @@ impl AppState {
 
         let mut aggregator_inner = MarketDataAggregator::new(bus.clone());
         aggregator_inner.set_storage(storage.storage.clone());
+        aggregator_inner.set_persist_ticks(config.storage.persists_ticks_on(storage.backend));
         let otm_inner = OrderTradeManager::new(risk.clone(), bus.clone());
         // Every order state becomes an event in the hash-chained "orders" stream of the audit
         // ledger. A live order is refused when its first event cannot be written.

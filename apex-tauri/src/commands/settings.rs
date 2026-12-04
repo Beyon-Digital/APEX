@@ -267,6 +267,7 @@ fn validate_settings_request(request: &AppSettingsUpdateDto) -> anyhow::Result<(
         postgres_url: Some(request.storage.postgres_url.clone()),
         wal_mode: request.storage.wal_mode,
         pool_size: request.storage.pool_size,
+        persist_ticks: None,
     };
     let backend = storage.backend_kind()?;
 

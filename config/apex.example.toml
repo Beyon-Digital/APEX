@@ -175,6 +175,10 @@ wal_mode = true
 # Maximum number of database connections in the pool.
 pool_size = 4
 
+# Store every tick. Left unset, ticks are stored only on TimescaleDB: nothing
+# reads them back from SQLite and the table grows without limit.
+# persist_ticks = false
+
 # ── Graph Engine ─────────────────────────────────────────────────────
 
 [graph]
