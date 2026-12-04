@@ -28,7 +28,8 @@ import { BacktestPanel } from '../strategy/BacktestPanel';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { addAlert, clearBrokerSession, getAlertRules, getAppSettings, listBrokerConnections, removeAlert, saveAppSettings, setBrokerSession, subscribeSymbols, zerodhaLogin } from '../../lib/tauri';
 import { applyAppearance } from '../../lib/appearance';
-import { AREAS } from './areas';
+import { AREAS, areaOfTab } from './areas';
+import { withLayoutUndo } from '../../lib/layoutUndo';
 import { Sidebar } from './Sidebar';
 import { DeletedObjects } from '../audit/DeletedObjects';
 import { VersionHistory } from '../audit/VersionHistory';
@@ -184,7 +185,7 @@ export const Workspace: React.FC = () => {
   const [layoutName, setLayoutName] = useState('');
   const [saveConfirmation, setSaveConfirmation] = useState(false);
   const [loadConfirmation, setLoadConfirmation] = useState(false);
-  const [centerTab, setCenterTab] = useState<CenterTab>('chart');
+  const [centerTab, setCenterTab] = useState<CenterTab>(() => useWorkspaceStore.getState().lastTab);
   // The Build sections take the whole canvas: no watchlist or positions beside them.
   const researchView = centerTab === 'strategy' || centerTab === 'backtest' || centerTab === 'ml';
   const [strategyOpened, setStrategyOpened] = useState(false);
@@ -214,7 +215,12 @@ export const Workspace: React.FC = () => {
   // In tiles mode a tab opens (or highlights) its panel instead of replacing the view.
   const selectTab = useCallback((tab: CenterTab) => {
     setCenterTab(tab);
-    if (useWorkspaceStore.getState().viewMode === 'tiles') ensureTile(tab);
+    const store = useWorkspaceStore.getState();
+    store.setLastTab(tab);
+    // Each area keeps its own layout; switching first, so the panel is added where it belongs.
+    const area = areaOfTab(tab);
+    if (area) store.showArea(area);
+    if (store.viewMode === 'tiles') ensureTile(tab);
   }, [ensureTile]);
 
   const toggleCopilot = useWorkspaceStore((s) => s.toggleCopilot);
@@ -441,7 +447,7 @@ export const Workspace: React.FC = () => {
     }
     const savedTiles = layout?.config?.tiles;
     if (Array.isArray(savedTiles) && savedTiles.length > 0) {
-      setTiles(savedTiles as TileItem[]);
+      withLayoutUndo(`Layout “${name}” loaded`, () => setTiles(savedTiles as TileItem[]));
     }
     if (layout?.config?.viewMode === 'tiles' || layout?.config?.viewMode === 'focus') {
       setViewMode(layout.config.viewMode);

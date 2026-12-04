@@ -1,8 +1,10 @@
 import { Activity, ArrowLeftRight, Hammer, Play, Search, type LucideIcon } from 'lucide-react';
 import type { CenterTab } from './workspaceTabs';
 
+export type AreaId = 'trade' | 'research' | 'build' | 'run' | 'monitor';
+
 interface Area {
-  id: string;
+  id: AreaId;
   label: string;
   icon: LucideIcon;
   tabs: { id: CenterTab; label: string }[];
@@ -26,3 +28,8 @@ export const AREAS: Area[] = [
     { id: 'activity', label: 'Activity' }, { id: 'health', label: 'Health' },
   ] },
 ];
+
+/** The area a section lives in; `null` for panels that belong to no one area (watchlist, Copilot). */
+export function areaOfTab(tab: string): AreaId | null {
+  return AREAS.find((area) => area.tabs.some((t) => t.id === tab))?.id ?? null;
+}

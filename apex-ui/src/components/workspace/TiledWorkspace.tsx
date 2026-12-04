@@ -6,6 +6,7 @@ import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { withLayoutUndo } from '../../lib/layoutUndo';
 import {
   COLLAPSED_H,
   GRID_COLS,
@@ -239,7 +240,7 @@ export const TiledWorkspace: React.FC<TiledWorkspaceProps> = ({ renderPanel, sel
       <div className="flex shrink-0 items-center gap-1 border-b border-[var(--border-color)] bg-surface-1 px-2 py-0.5 text-[11px]">
         <span className="mr-1 uppercase tracking-wider text-text-muted">Layout</span>
         {Object.entries(PRESETS).map(([key, preset]) => (
-          <button key={key} type="button" onClick={() => applyPreset(key)} data-testid={`tiles-preset-${key}`}
+          <button key={key} type="button" onClick={() => withLayoutUndo(`${preset.label} layout applied`, () => applyPreset(key))} data-testid={`tiles-preset-${key}`}
             className="border border-[var(--border-color)] px-2 py-0.5 text-text-secondary hover:border-accent hover:text-accent">
             {preset.label}
           </button>
@@ -348,7 +349,7 @@ export const TiledWorkspace: React.FC<TiledWorkspaceProps> = ({ renderPanel, sel
                     <button type="button" className="tile-btn tile-close px-1 text-xs leading-none text-text-muted hover:text-bear"
                       aria-label={`Close ${title}`} data-testid={`tile-close-${t.i}`}
                       onDoubleClick={(e) => e.stopPropagation()}
-                      onClick={() => removeTile(t.i)}>
+                      onClick={() => withLayoutUndo(`${title} closed`, () => removeTile(t.i))}>
                       ✕
                     </button>
                   </div>

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
+  AREA_DEFAULTS,
   COLLAPSED_H,
   PANEL_DEFS,
   PRESETS,
@@ -10,6 +11,10 @@ import {
   type PanelId,
   type TileItem,
 } from '../components/workspace/panels';
+import type { AreaId } from '../components/workspace/areas';
+import { VALID_TABS, type CenterTab } from '../components/workspace/workspaceTabs';
+
+const AREA_IDS: AreaId[] = ['trade', 'research', 'build', 'run', 'monitor'];
 
 interface WorkspaceLayout {
   name: string;
@@ -26,7 +31,19 @@ interface WorkspaceState {
   commandTab: string | null;
   /** "tiles" shows a draggable multi-panel grid; "focus" shows one panel at a time. */
   viewMode: 'tiles' | 'focus';
+  /** The live layout: that of `area`. */
   tiles: TileItem[];
+  /** The sidebar area on screen. */
+  area: AreaId;
+  /** The layouts of the other areas, as they were left. */
+  parked: Partial<Record<AreaId, TileItem[]>>;
+  /** The section last opened, so a restart lands where you were. */
+  lastTab: CenterTab;
+  /** Swap to another area's layout. The Copilot, if open, comes along. */
+  showArea: (area: AreaId) => void;
+  setLastTab: (tab: CenterTab) => void;
+  /** Put an area's layout back as it was. */
+  restoreTiles: (area: AreaId, tiles: TileItem[]) => void;
   /** Panel the user just asked for (tab click / command); the grid highlights it. */
   highlightedTile: PanelId | null;
   /** Tile currently filling the whole workspace. Never persisted: a reload restores the grid. */
@@ -75,12 +92,32 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       commandTab: null,
       viewMode: 'tiles',
       tiles: PRESETS.trading.tiles,
+      area: 'trade',
+      parked: {},
+      lastTab: 'chart',
       highlightedTile: null,
       maximizedTile: null,
       copilotSideOpen: false,
       copilotSideWidth: 420,
 
       setViewMode: (mode) => set({ viewMode: mode, maximizedTile: null }),
+      showArea: (area) => {
+        const state = get();
+        if (area === state.area) return;
+        let tiles = (state.parked[area] ?? AREA_DEFAULTS[area]).map((t) => ({ ...t }));
+        const copilot = state.tiles.some((t) => t.i === 'copilot');
+        if (!copilot) tiles = tiles.filter((t) => t.i !== 'copilot');
+        else if (!tiles.some((t) => t.i === 'copilot')) tiles = [...tiles, placeTile(tiles, 'copilot')];
+        const parked = { ...state.parked, [state.area]: state.tiles };
+        delete parked[area];
+        set({ area, tiles, parked, maximizedTile: null, highlightedTile: null });
+      },
+      setLastTab: (lastTab) => set({ lastTab }),
+      restoreTiles: (area, tiles) => {
+        const restored = normalizeTiles(tiles);
+        if (area === get().area) set({ tiles: restored, maximizedTile: null });
+        else set((state) => ({ parked: { ...state.parked, [area]: restored } }));
+      },
       // Every entry point (grid, presets, loaded layouts) goes through normalizeTiles so a layout
       // saved before minimum sizes or collapse existed is clamped, not lost.
       setTiles: (tiles) => set({ tiles: normalizeTiles(tiles) }),
@@ -180,6 +217,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         currentLayout: state.currentLayout,
         viewMode: state.viewMode,
         tiles: state.tiles,
+        area: state.area,
+        parked: state.parked,
+        lastTab: state.lastTab,
         copilotSideOpen: state.copilotSideOpen,
         copilotSideWidth: state.copilotSideWidth,
       }),
@@ -191,7 +231,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           // An all-malformed saved layout falls back to the default rather than an empty workspace.
           tiles = normalized.length > 0 || p.tiles.length === 0 ? normalized : current.tiles;
         }
-        return { ...current, ...p, tiles, maximizedTile: null };
+        // Layouts saved before areas existed have no area: they are the Trade layout.
+        const area = AREA_IDS.includes(p.area as AreaId) ? (p.area as AreaId) : 'trade';
+        const parked: Partial<Record<AreaId, TileItem[]>> = {};
+        for (const id of AREA_IDS) {
+          const saved = p.parked?.[id];
+          if (id !== area && Array.isArray(saved)) parked[id] = normalizeTiles(saved);
+        }
+        const lastTab = (VALID_TABS as readonly string[]).includes(p.lastTab ?? '') ? (p.lastTab as CenterTab) : 'chart';
+        return { ...current, ...p, tiles, area, parked, lastTab, maximizedTile: null };
       },
     }
   )

@@ -20,6 +20,7 @@ export const Toaster: React.FC = () => (
         description: 'mt-1 text-text-2',
         content: 'min-w-0 flex-1 pr-4',
         closeButton: 'absolute right-2 top-2 text-text-3 hover:text-text',
+        actionButton: 'mr-4 h-8 shrink-0 rounded border border-border-strong px-3 text-sm font-medium hover:bg-surface-2',
       },
     }}
   />
