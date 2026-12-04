@@ -13,7 +13,7 @@ import {
 import { useMarketStore } from '../../stores/marketStore';
 import { getHistoricalData, computeIndicator } from '../../lib/tauri';
 import type { OHLCVDto } from '../../lib/types';
-import { formatPrice, formatVolume } from '../../lib/format';
+import { formatPrice, formatVolume, currencyOf } from '../../lib/format';
 import { quoteAge } from '../../lib/quoteAge';
 import { chartTheme, useThemeTick, withAlpha } from '../../lib/chartTheme';
 import { repaintChart } from '../../lib/chartPaint';
@@ -565,7 +565,8 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
           {barCount > 0 && <span className="text-xs text-text-muted" data-testid="chart-bar-count">{barCount} bars</span>}
           {quote && (
             <>
-              <span className="text-sm font-mono text-text-primary">{formatPrice(quote.last)}</span>
+              <span className="text-sm font-mono text-text-primary">{formatPrice(quote.last, symbol)}</span>
+              {currencyOf(symbol) && <span className="text-xs text-text-muted" data-testid="chart-currency">{currencyOf(symbol)}</span>}
               {quoteAge(quote.updated_at).stale && <span className="text-xs text-text-muted" title={quoteAge(quote.updated_at).title}>Last update {quoteAge(quote.updated_at).label}</span>}
               <span className={`text-xs font-mono ${quote.change_pct >= 0 ? 'text-bull' : 'text-bear'}`}>
                 {quote.change_pct >= 0 ? '+' : ''}{quote.change_pct.toFixed(2)}%

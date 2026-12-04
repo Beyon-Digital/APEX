@@ -96,7 +96,7 @@ export const OrderBlotter: React.FC = () => {
               {orders.map((order) => (
                 <tr key={order.id} className="border-b border-[var(--border-color)] hover:bg-surface-2" data-testid="blotter-row">
                   <td className="px-2 py-1.5 font-mono text-xs text-text-muted">
-                    {new Date(order.created_at).toLocaleTimeString()}
+                    {new Date(order.created_at).toLocaleString(undefined, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                   </td>
                   <td className="px-2 py-1.5 font-mono text-xs">{order.symbol}</td>
                   <td className={`px-2 py-1.5 font-mono text-xs ${order.side === 'Buy' ? 'text-bull' : 'text-bear'}`}>
@@ -107,10 +107,10 @@ export const OrderBlotter: React.FC = () => {
                     {formatQuantity(order.quantity)}
                   </td>
                   <td className="px-2 py-1.5 font-mono text-xs text-right" data-numeric>
-                    {order.filled_qty > 0 && order.avg_price > 0 ? formatPrice(order.avg_price) : order.price == null ? '—' : formatPrice(order.price)}
+                    {order.filled_qty > 0 && order.avg_price > 0 ? formatPrice(order.avg_price, order.symbol) : order.price == null ? '—' : formatPrice(order.price, order.symbol)}
                   </td>
                   <td className="px-2 py-1.5 font-mono text-xs text-right" data-numeric>
-                    {order.stop_price == null ? '—' : formatPrice(order.stop_price)}
+                    {order.stop_price == null ? '—' : formatPrice(order.stop_price, order.symbol)}
                   </td>
                   <td className="px-2 py-1.5 font-mono text-xs text-right" data-numeric>
                     {formatQuantity(order.filled_qty)}

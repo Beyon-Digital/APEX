@@ -56,7 +56,7 @@ export const OrderBookPanel: React.FC<{ defaultSymbol?: string }> = ({ defaultSy
           {book && (
             <>
               <span>{book.source === 'binance' ? 'LIVE L2 · BINANCE' : 'SYNTHETIC'}</span>
-              {spread !== null && <span>spread {formatPrice(spread)}</span>}
+              {spread !== null && <span>spread {formatPrice(spread, symbol)}</span>}
             </>
           )}
         </span>
@@ -67,7 +67,7 @@ export const OrderBookPanel: React.FC<{ defaultSymbol?: string }> = ({ defaultSy
             {error}
           </div>
         ) : book ? (
-          <OrderBookHeatmap bids={book.bids} asks={book.asks} spread={spread ?? undefined} />
+          <OrderBookHeatmap bids={book.bids} asks={book.asks} spread={spread ?? undefined} symbol={book.symbol} />
         ) : (
           <div className="flex items-center justify-center h-full text-text-muted text-sm">
             Loading depth…

@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { formatPrice } from '../../lib/format';
+import { formatPrice, currencyOf } from '../../lib/format';
 import { placeOrder, previewOrder } from '../../lib/tauri';
 import type { NewOrderRequestDto, OrderPreviewDto, BrokerConnectionDto } from '../../lib/types';
 import { useBrokerStore } from '../../stores/brokerStore';
@@ -184,7 +184,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
           {!liveArmed && <button type="button" onClick={armLive} data-testid="order-arm-live" className="border border-warning px-2 py-0.5 font-semibold hover:bg-warning/20">Arm</button>}
         </div>
       )}
-      {needsLimit && <div className="mt-2 flex items-center justify-between text-xs text-text-muted"><span>Estimated value</span><span className="font-mono">{estimatedValue > 0 ? formatPrice(estimatedValue) : '—'}</span></div>}
+      {needsLimit && <div className="mt-2 flex items-center justify-between text-xs text-text-muted"><span>Estimated value</span><span className="font-mono">{estimatedValue > 0 ? `${formatPrice(estimatedValue, symbol)} ${currencyOf(symbol)}` : '—'}</span></div>}
 
       {liveBlocked ? (
         <div className="mt-2 text-xs text-warning" role="status" data-testid="order-broker-blocked">{liveBlocked}</div>
@@ -212,9 +212,9 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
               <dt className="text-text-muted">Account</dt><dd>{activeBroker?.display_name}</dd>
               <dt className="text-text-muted">Action</dt><dd className={confirming.request.side === 'buy' ? 'text-bull' : 'text-bear'}>{confirming.request.side.toUpperCase()} {confirming.request.quantity} {confirming.request.symbol}</dd>
               <dt className="text-text-muted">Type</dt><dd>{confirming.request.order_type.toUpperCase()}{confirming.request.product ? ` · ${confirming.request.product}` : ''}</dd>
-              {confirming.request.price != null && (<><dt className="text-text-muted">Limit</dt><dd>{formatPrice(confirming.request.price)}</dd></>)}
-              {confirming.request.stop_price != null && (<><dt className="text-text-muted">Trigger</dt><dd>{formatPrice(confirming.request.stop_price)}</dd></>)}
-              <dt className="text-text-muted">Est. value</dt><dd>{confirming.preview.estimated_value != null ? formatPrice(confirming.preview.estimated_value) : '—'}</dd>
+              {confirming.request.price != null && (<><dt className="text-text-muted">Limit</dt><dd>{formatPrice(confirming.request.price, confirming.request.symbol)}</dd></>)}
+              {confirming.request.stop_price != null && (<><dt className="text-text-muted">Trigger</dt><dd>{formatPrice(confirming.request.stop_price, confirming.request.symbol)}</dd></>)}
+              <dt className="text-text-muted">Est. value</dt><dd>{confirming.preview.estimated_value != null ? `${formatPrice(confirming.preview.estimated_value, confirming.request.symbol)} ${currencyOf(confirming.request.symbol)}` : '—'}</dd>
             </dl>
             <p className="mt-3 text-[11px] text-text-muted">Confirmation expires in {confirming.preview.expires_in_secs}s.</p>
             <div className="mt-4 flex justify-end gap-2">

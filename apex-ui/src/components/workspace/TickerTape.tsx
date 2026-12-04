@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useMarketStore } from '../../stores/marketStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getQuote, subscribeSymbols } from '../../lib/tauri';
 import { formatPrice } from '../../lib/format';
 import { quoteAge } from '../../lib/quoteAge';
@@ -22,7 +23,8 @@ const INDEX_LABELS: Record<string, string> = {
 const REFRESH_MS = 30_000;
 
 export const TickerTape: React.FC = () => {
-  const quotes = useMarketStore((s) => s.quotes);
+  // Only the tape's own symbols: the rest of the market does not re-render it.
+  const quotes = useMarketStore(useShallow((s) => INDEX_SYMBOLS.map((symbol) => s.quotes.get(symbol))));
   const updateQuote = useMarketStore((s) => s.updateQuote);
   const mounted = useRef(false);
 
@@ -47,7 +49,7 @@ export const TickerTape: React.FC = () => {
 
   const items = useMemo(() => {
     const entries = INDEX_SYMBOLS
-      .map((symbol) => ({ symbol, quote: quotes.get(symbol) }))
+      .map((symbol, i) => ({ symbol, quote: quotes[i] }))
       .filter((e) => e.quote !== undefined);
     // triplicate for a seamless loop
     return [...entries, ...entries, ...entries];
@@ -77,7 +79,7 @@ export const TickerTape: React.FC = () => {
                 data-testid={`ticker-item-${symbol}`}
               >
                 <span className="text-accent font-semibold">{INDEX_LABELS[symbol] ?? symbol}</span>
-                <span className="text-text-primary" data-numeric>{formatPrice(quote!.last)}</span>
+                <span className="text-text-primary" data-numeric>{formatPrice(quote!.last, symbol)}</span>
                 {quoteAge(quote!.updated_at).stale && <span className="text-text-muted" title={quoteAge(quote!.updated_at).title}>{quoteAge(quote!.updated_at).label}</span>}
                 <span className={`${tone} font-semibold`}>
                   {arrow} {Math.abs(changePct).toFixed(2)}%
