@@ -135,7 +135,7 @@ fn resolve_runtime_dir(
 /// UI appearance: theme + density.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppearanceConfig {
-    /// "terminal", "dark" or "light".
+    /// "system", "dark" or "light".
     #[serde(default = "default_theme")]
     pub theme: String,
     /// "comfortable" or "compact".
@@ -532,11 +532,11 @@ fn default_max_daily_loss() -> f64 {
 }
 
 fn default_theme() -> String {
-    "terminal".to_string()
+    "system".to_string()
 }
 
 fn default_density() -> String {
-    "compact".to_string()
+    "comfortable".to_string()
 }
 
 fn default_api_kind() -> String {

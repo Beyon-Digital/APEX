@@ -14,8 +14,8 @@ html, body, #root {
     height: 100%;
     width: 100%;
     overflow: hidden;
-    background-color: var(--surface-0);
-    color: var(--text-primary);
+    background-color: var(--bg);
+    color: var(--text);
     font-family: var(--font-sans);
 }
 
@@ -32,16 +32,34 @@ html, body, #root {
 }
 
 ::-webkit-scrollbar-track {
-    background: var(--surface-1);
+    background: var(--surface);
 }
 
 ::-webkit-scrollbar-thumb {
-    background: var(--surface-3);
+    background: var(--border-strong);
     border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: var(--color-muted);
+    background: var(--text-3);
+}
+
+/* Focus is always visible. Panels not yet moved to the shared controls still remove outlines
+   per element, hence !important. The code editor draws its own cursor. */
+:focus-visible:not(.monaco-editor *) {
+    outline: 2px solid var(--accent) !important;
+    outline-offset: 2px !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }
 
 /* Ticker tape marquee — 3x duplicated content, translate one third for a seamless loop */
@@ -60,12 +78,12 @@ html, body, #root {
 
 /* Price tick flash on watchlist/quote cells */
 @keyframes price-flash-up {
-    0% { background-color: rgba(0, 200, 83, 0.25); }
+    0% { background-color: rgb(var(--success-rgb) / 0.25); }
     100% { background-color: transparent; }
 }
 
 @keyframes price-flash-down {
-    0% { background-color: rgba(255, 23, 68, 0.25); }
+    0% { background-color: rgb(var(--danger-rgb) / 0.25); }
     100% { background-color: transparent; }
 }
 

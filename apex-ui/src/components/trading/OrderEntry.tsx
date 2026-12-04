@@ -212,7 +212,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
         {status.type === 'submitting' ? 'Submitting…' : `${side === 'BUY' ? 'Buy' : 'Sell'} ${symbol.trim() || '…'}`}
       </button>
       {confirming && createPortal(
-        <div className="fixed inset-0 z-[90] flex items-center justify-center overflow-auto bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="Confirm live order" data-testid="order-confirm-dialog">
+        <div className="fixed inset-0 z-[90] flex items-center justify-center overflow-auto bg-scrim/70 p-4" role="dialog" aria-modal="true" aria-label="Confirm live order" data-testid="order-confirm-dialog">
           <div className="w-[380px] max-w-[92vw] border border-bear bg-surface-1 p-4">
             <h3 className="text-sm font-semibold uppercase tracking-wider text-bear">Confirm live order</h3>
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 font-mono text-xs">

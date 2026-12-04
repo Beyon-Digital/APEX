@@ -262,7 +262,7 @@ pub struct StorageSettingsDto {
 /// Appearance settings DTO (theme + density).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppearanceSettingsDto {
-    /// "terminal" | "dark" | "light"
+    /// "system" | "light" | "dark" ("terminal" in older files)
     pub theme: String,
     /// "comfortable" | "compact"
     pub density: String,
@@ -365,8 +365,8 @@ fn default_write_api_kind() -> String {
 impl Default for AppearanceSettingsDto {
     fn default() -> Self {
         Self {
-            theme: "terminal".to_string(),
-            density: "compact".to_string(),
+            theme: "system".to_string(),
+            density: "comfortable".to_string(),
         }
     }
 }

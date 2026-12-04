@@ -1,43 +1,61 @@
 /** @type {import('tailwindcss').Config} */
+const token = (name) => `rgb(var(--${name}-rgb) / <alpha-value>)`;
+
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
+  darkMode: 'class',
   theme: {
-    extend: {
-      fontFamily: {
-        sans: ['IBM Plex Sans', 'sans-serif'],
-        mono: ['JetBrains Mono', 'monospace'],
+    // Replaced, not extended: colours outside the design tokens do not compile.
+    colors: {
+      transparent: 'transparent',
+      current: 'currentColor',
+      inherit: 'inherit',
+      scrim: 'rgb(0 0 0 / <alpha-value>)',
+      bg: token('bg'),
+      surface: {
+        DEFAULT: token('surface'),
+        2: token('surface-2'),
+        // Old names, until every panel has moved.
+        0: token('bg'),
+        1: token('surface'),
+        3: token('border'),
       },
-      colors: {
-        surface: {
-          0: 'var(--surface-0)',
-          1: 'var(--surface-1)',
-          2: 'var(--surface-2)',
-          3: 'var(--surface-3)',
-        },
-        // RGB-triplet vars so `color/<alpha>` modifiers (bg-accent/15, border-bull/30) compile.
-        bull: 'rgb(var(--color-bull-rgb) / <alpha-value>)',
-        bear: 'rgb(var(--color-bear-rgb) / <alpha-value>)',
-        accent: 'rgb(var(--color-accent-rgb) / <alpha-value>)',
-        muted: 'rgb(var(--color-muted-rgb) / <alpha-value>)',
-        warning: 'rgb(var(--color-warning-rgb) / <alpha-value>)',
-        error: 'rgb(var(--color-error-rgb) / <alpha-value>)',
-        success: 'rgb(var(--color-success-rgb) / <alpha-value>)',
-        // Legacy alias used across panels — maps to the themed accent.
-        primary: {
-          400: 'rgb(var(--color-accent-soft-rgb) / <alpha-value>)',
-          500: 'rgb(var(--color-accent-rgb) / <alpha-value>)',
-          600: 'rgb(var(--color-accent-strong-rgb) / <alpha-value>)',
-        },
-        // Foreground that stays readable on top of bull/bear/accent fills.
-        'on-bull': 'var(--color-on-bull)',
-        'on-bear': 'var(--color-on-bear)',
-        'on-accent': 'var(--color-on-accent)',
-        text: {
-          primary: 'var(--text-primary)',
-          secondary: 'var(--text-secondary)',
-          muted: 'var(--text-muted)',
-        },
-        border: 'var(--border-color)',
+      border: { DEFAULT: token('border'), strong: token('border-strong') },
+      text: {
+        DEFAULT: token('text'),
+        2: token('text-2'),
+        3: token('text-3'),
+        primary: token('text'),
+        secondary: token('text-2'),
+        muted: token('text-3'),
+      },
+      accent: { DEFAULT: token('accent'), hover: token('accent-hover'), fg: token('accent-fg') },
+      danger: token('danger'),
+      success: token('success'),
+      // Old names.
+      bull: token('success'),
+      bear: token('danger'),
+      error: token('danger'),
+      muted: token('text-3'),
+      warning: token('text-2'),
+      'on-bull': token('accent-fg'),
+      'on-bear': token('accent-fg'),
+      'on-accent': token('accent-fg'),
+      primary: { 400: token('accent'), 500: token('accent'), 600: token('accent-hover') },
+    },
+    fontFamily: {
+      sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+      mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+    },
+    fontWeight: { normal: '400', medium: '500', semibold: '600', bold: '600' },
+    borderRadius: { none: '0', sm: '8px', DEFAULT: '8px', md: '8px', lg: '12px', xl: '12px', full: '9999px' },
+    extend: {
+      borderColor: { DEFAULT: 'var(--border)' },
+      ringColor: { DEFAULT: 'var(--accent)' },
+      boxShadow: {
+        overlay: 'var(--shadow-overlay)',
+        lg: 'var(--shadow-overlay)',
+        xl: 'var(--shadow-overlay)',
       },
     },
   },

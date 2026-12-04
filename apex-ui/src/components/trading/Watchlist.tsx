@@ -54,7 +54,7 @@ const WatchlistRow: React.FC<WatchlistRowProps> = React.memo(({ symbol, feed, on
               e.stopPropagation();
               onRemove(symbol);
             }}
-            className="text-red-500 hover:text-red-400 text-xs px-1 py-0.5"
+            className="text-danger hover:text-danger text-xs px-1 py-0.5"
             data-testid="watchlist-remove-button"
           >
             ✕
@@ -84,7 +84,7 @@ const WatchlistRow: React.FC<WatchlistRowProps> = React.memo(({ symbol, feed, on
             e.stopPropagation();
             onRemove(symbol);
           }}
-          className="text-red-500 hover:text-red-400 text-xs px-1 py-0.5"
+          className="text-danger hover:text-danger text-xs px-1 py-0.5"
           data-testid="watchlist-remove-button"
         >
           ✕
@@ -169,7 +169,7 @@ export const Watchlist: React.FC<WatchlistProps> = ({ onSelectSymbol, selectedSy
   const sortIndicator = (key: SortKey) =>
     sortKey === key ? (sortAsc ? ' ▲' : ' ▼') : '';
 
-  const headerClass = 'px-1 py-1.5 font-normal cursor-pointer select-none hover:text-text-secondary uppercase tracking-wider';
+  const headerClass = 'px-1 py-1.5 font-normal cursor-pointer select-none hover:text-text-secondary';
 
   return (
     <div className="flex flex-col h-full" data-testid="watchlist-panel">

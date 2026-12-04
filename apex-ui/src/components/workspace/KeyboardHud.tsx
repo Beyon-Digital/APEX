@@ -42,7 +42,7 @@ export const KeyboardHud: React.FC = () => {
 
   return (
     <div
-      className="absolute inset-0 bg-black/60 flex items-center justify-center z-[60]"
+      className="absolute inset-0 bg-scrim/60 flex items-center justify-center z-[60]"
       onClick={() => setOpen(false)}
       data-testid="keyboard-hud"
     >

@@ -1,218 +1,99 @@
+/* Shared design tokens (~/.agents/DESIGN.md). Light is the default; `.dark` on <html> switches.
+   Each colour also has an RGB triplet so Tailwind opacity modifiers compile. */
 :root {
-    /* Surface colors — dark theme */
-    --surface-0: #0a0a0f;
-    --surface-1: #12121a;
-    --surface-2: #1a1a25;
-    --surface-3: #222233;
+    --bg: #FAF9F7;
+    --surface: #FFFFFF;
+    --surface-2: #F3F1EC;
+    --border: #E6E3DC;
+    --border-strong: #CFCABF;
+    --text: #1F1E1B;
+    --text-2: #5E5B54;
+    --text-3: #6B675F;
+    --accent: #B0502D;
+    --accent-hover: #9A4526;
+    --accent-fg: #FFFFFF;
+    --danger: #B3261E;
+    --success: #2A7348;
 
-    /* Semantic colors (hex for direct var use + RGB triplets so Tailwind
-       color/<alpha> modifiers compile) */
-    --color-bull: #00c853;
-    --color-bear: #ff1744;
-    --color-accent: #448aff;
-    --color-accent-soft: #82b1ff;
-    --color-accent-strong: #2962ff;
-    --color-muted: #5c5c7a;
-    --color-warning: #ffab00;
-    --color-error: #ff1744;
-    --color-success: #00c853;
-    --color-bull-rgb: 0 200 83;
-    --color-bear-rgb: 255 23 68;
-    --color-accent-rgb: 68 138 255;
-    --color-accent-soft-rgb: 130 177 255;
-    --color-accent-strong-rgb: 41 98 255;
-    --color-muted-rgb: 92 92 122;
-    --color-warning-rgb: 255 171 0;
-    --color-error-rgb: 255 23 68;
-    --color-success-rgb: 0 200 83;
+    --bg-rgb: 250 249 247;
+    --surface-rgb: 255 255 255;
+    --surface-2-rgb: 243 241 236;
+    --border-rgb: 230 227 220;
+    --border-strong-rgb: 207 202 191;
+    --text-rgb: 31 30 27;
+    --text-2-rgb: 94 91 84;
+    --text-3-rgb: 107 103 95;
+    --accent-rgb: 176 80 45;
+    --accent-hover-rgb: 154 69 38;
+    --accent-fg-rgb: 255 255 255;
+    --danger-rgb: 179 38 30;
+    --success-rgb: 42 115 72;
 
-    /* Readable foreground on top of semantic fills */
-    --color-on-bull: #06130a;
-    --color-on-bear: #ffffff;
-    --color-on-accent: #ffffff;
+    --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
-    /* Text */
-    --text-primary: #e8e8f0;
-    --text-secondary: #a0a0b8;
-    --text-muted: #5c5c7a;
-
-    /* Typography */
-    --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
-
-    /* Spacing */
-    --space-xs: 4px;
-    --space-sm: 8px;
-    --space-md: 16px;
-    --space-lg: 24px;
-    --space-xl: 32px;
-
-    /* Border radius */
-    --radius-sm: 4px;
-    --radius-md: 8px;
+    --radius: 8px;
     --radius-lg: 12px;
-
-    /* Border colors */
-    --border-color: #2a2a3a;
-    --border-focus: var(--color-accent);
-
-    /* Shadows */
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-    --shadow-md: 0 4px 8px rgba(0, 0, 0, 0.4);
-    --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
-
-    /* Transitions */
-    --transition-fast: 100ms ease;
-    --transition-normal: 200ms ease;
+    --shadow-overlay: 0 4px 16px rgb(0 0 0 / 0.08);
 }
 
-/* Terminal theme: black canvas, amber accent, flat square panels, monospace type */
-[data-theme='terminal'] {
-    --surface-0: #000000;
-    --surface-1: #0a0a09;
-    --surface-2: #141311;
-    --surface-3: #211e19;
+.dark {
+    --bg: #1A1917;
+    --surface: #232220;
+    --surface-2: #2C2B28;
+    --border: #3A3835;
+    --border-strong: #4A4844;
+    --text: #F2F0EB;
+    --text-2: #B5B1A8;
+    --text-3: #9A968D;
+    --accent: #DE7E56;
+    --accent-hover: #E8926C;
+    --accent-fg: #1A1917;
+    --danger: #F0877E;
+    --success: #6BC48F;
 
-    --color-bull: #2ee66b;
-    --color-bear: #ff4538;
-    --color-accent: #ff9f1c;
-    --color-accent-soft: #ffc266;
-    --color-accent-strong: #e07f00;
-    --color-muted: #7d7258;
-    --color-warning: #ffd23f;
-    --color-error: #ff4538;
-    --color-success: #2ee66b;
-    --color-bull-rgb: 46 230 107;
-    --color-bear-rgb: 255 69 56;
-    --color-accent-rgb: 255 159 28;
-    --color-accent-soft-rgb: 255 194 102;
-    --color-accent-strong-rgb: 224 127 0;
-    --color-muted-rgb: 125 114 88;
-    --color-warning-rgb: 255 210 63;
-    --color-error-rgb: 255 69 56;
-    --color-success-rgb: 46 230 107;
+    --bg-rgb: 26 25 23;
+    --surface-rgb: 35 34 32;
+    --surface-2-rgb: 44 43 40;
+    --border-rgb: 58 56 53;
+    --border-strong-rgb: 74 72 68;
+    --text-rgb: 242 240 235;
+    --text-2-rgb: 181 177 168;
+    --text-3-rgb: 154 150 141;
+    --accent-rgb: 222 126 86;
+    --accent-hover-rgb: 232 146 108;
+    --accent-fg-rgb: 26 25 23;
+    --danger-rgb: 240 135 126;
+    --success-rgb: 107 196 143;
 
-    --color-on-bull: #021a0a;
-    --color-on-bear: #ffffff;
-    --color-on-accent: #120a00;
-
-    --text-primary: #f1ece0;
-    --text-secondary: #cdb98a;
-    --text-muted: #85795e;
-
-    --font-sans: 'JetBrains Mono', 'IBM Plex Mono', 'Fira Code', ui-monospace, monospace;
-
-    --radius-sm: 0;
-    --radius-md: 0;
-    --radius-lg: 0;
-
-    --border-color: #3a3122;
-
-    --shadow-sm: none;
-    --shadow-md: 0 0 0 1px #3a3122;
-    --shadow-lg: 0 0 0 1px #3a3122;
+    --shadow-overlay: 0 4px 16px rgb(0 0 0 / 0.4);
 }
 
-/* Square everything except status dots */
-[data-theme='terminal'] *:not(.rounded-full) {
-    border-radius: 0 !important;
+/* Old names, kept while panels move to the tokens above. Do not use them in new code.
+   There is deliberately no warning hue: attention states use neutral text with an icon and words. */
+:root,
+.dark {
+    --surface-0: var(--bg);
+    --surface-1: var(--surface);
+    --surface-3: var(--border);
+    --text-primary: var(--text);
+    --text-secondary: var(--text-2);
+    --text-muted: var(--text-3);
+    --border-color: var(--border);
+
+    --color-bull: var(--success);
+    --color-bear: var(--danger);
+    --color-error: var(--danger);
+    --color-success: var(--success);
+    --color-accent: var(--accent);
+    --color-accent-soft: var(--accent);
+    --color-accent-strong: var(--accent-hover);
+    --color-muted: var(--text-3);
+    --color-warning: var(--text-2);
+    --color-bull-rgb: var(--success-rgb);
+    --color-bear-rgb: var(--danger-rgb);
+    --color-accent-rgb: var(--accent-rgb);
+    --color-on-bull: var(--accent-fg);
+    --color-on-bear: var(--accent-fg);
+    --color-on-accent: var(--accent-fg);
 }
-
-[data-theme='terminal'] body,
-[data-theme='terminal'] button,
-[data-theme='terminal'] input,
-[data-theme='terminal'] select,
-[data-theme='terminal'] textarea {
-    font-family: var(--font-sans);
-}
-
-/* Column headers and panel titles read as terminal labels */
-[data-theme='terminal'] th,
-[data-theme='terminal'] h2,
-[data-theme='terminal'] h3,
-[data-theme='terminal'] h4 {
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-}
-
-[data-theme='terminal'] ::selection {
-    background: rgb(var(--color-accent-rgb) / 0.35);
-}
-
-/* Light theme */
-[data-theme='light'] {
-    --surface-0: #f4f5f8;
-    --surface-1: #ffffff;
-    --surface-2: #eceef3;
-    --surface-3: #e0e3ec;
-
-    --color-bull: #00883a;
-    --color-bear: #d50000;
-    --color-accent: #1a5fd0;
-    --color-accent-soft: #6f9be8;
-    --color-accent-strong: #1248a8;
-    --color-muted: #8a90a6;
-    --color-warning: #b26a00;
-    --color-error: #d50000;
-    --color-success: #00883a;
-    --color-bull-rgb: 0 136 58;
-    --color-bear-rgb: 213 0 0;
-    --color-accent-rgb: 26 95 208;
-    --color-accent-soft-rgb: 111 155 232;
-    --color-accent-strong-rgb: 18 72 168;
-    --color-muted-rgb: 138 144 166;
-    --color-warning-rgb: 178 106 0;
-    --color-error-rgb: 213 0 0;
-    --color-success-rgb: 0 136 58;
-
-    --color-on-bull: #ffffff;
-    --color-on-bear: #ffffff;
-    --color-on-accent: #ffffff;
-
-    --text-primary: #17181f;
-    --text-secondary: #4a4f63;
-    --text-muted: #8a90a6;
-
-    --border-color: #d5d9e4;
-
-    --shadow-sm: 0 1px 2px rgba(20, 25, 45, 0.08);
-    --shadow-md: 0 4px 8px rgba(20, 25, 45, 0.12);
-    --shadow-lg: 0 8px 24px rgba(20, 25, 45, 0.16);
-}
-
-/* Compact density — tighter spacing + smaller type for data-dense screens */
-[data-density='compact'] {
-    --space-xs: 2px;
-    --space-sm: 4px;
-    --space-md: 8px;
-    --space-lg: 14px;
-    --space-xl: 20px;
-
-    --radius-sm: 3px;
-    --radius-md: 5px;
-    --radius-lg: 8px;
-}
-
-[data-density='compact'] body,
-[data-density='compact'] .text-sm {
-    font-size: 12px;
-}
-
-[data-density='compact'] .text-xs {
-    font-size: 10.5px;
-}
-
-[data-density='compact'] .text-lg {
-    font-size: 14px;
-}
-
-/* Compact utility overrides — shrink the standard paddings the panels use */
-[data-density='compact'] .px-3 { padding-left: 0.5rem; padding-right: 0.5rem; }
-[data-density='compact'] .py-1\.5 { padding-top: 0.2rem; padding-bottom: 0.2rem; }
-[data-density='compact'] .py-2 { padding-top: 0.3rem; padding-bottom: 0.3rem; }
-[data-density='compact'] .p-3 { padding: 0.5rem; }
-[data-density='compact'] .p-4 { padding: 0.75rem; }
-[data-density='compact'] .gap-2 { gap: 0.3rem; }
-[data-density='compact'] .gap-3 { gap: 0.5rem; }
-[data-density='compact'] .h-10 { height: 1.75rem; }
-[data-density='compact'] .h-12 { height: 2rem; }

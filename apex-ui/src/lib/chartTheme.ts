@@ -15,16 +15,16 @@ export interface ChartTheme {
 }
 
 const FALLBACK: ChartTheme = {
-  background: '#0a0a0f',
-  surface: '#12121a',
-  text: '#a0a0b8',
-  textMuted: '#5c5c7a',
-  grid: '#1a1a25',
-  border: '#2a2a3a',
-  bull: '#00c853',
-  bear: '#ff1744',
-  accent: '#448aff',
-  warning: '#ffab00',
+  background: '#1A1917',
+  surface: '#232220',
+  text: '#B5B1A8',
+  textMuted: '#9A968D',
+  grid: '#2C2B28',
+  border: '#3A3835',
+  bull: '#6BC48F',
+  bear: '#F0877E',
+  accent: '#DE7E56',
+  warning: '#B5B1A8',
 };
 
 function cssVar(name: string, fallback: string): string {
@@ -58,7 +58,7 @@ export function withAlpha(color: string, alphaPct: number): string {
 }
 
 /**
- * Bumping tick that changes whenever `data-theme`/`data-density` flips on
+ * Bumping tick that changes whenever the theme flips on
  * <html>. Add it to a chart-creation effect's deps to repaint on theme change.
  */
 export function useThemeTick(): number {
@@ -67,7 +67,7 @@ export function useThemeTick(): number {
     const obs = new MutationObserver(() => setTick((t) => t + 1));
     obs.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-theme', 'data-density'],
+      attributeFilter: ['data-theme'],
     });
     return () => obs.disconnect();
   }, []);

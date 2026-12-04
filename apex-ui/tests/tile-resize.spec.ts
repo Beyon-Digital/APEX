@@ -66,7 +66,7 @@ async function openTiles(page: Page, seed?: Seed[]) {
 }
 
 /** Drag the middle of a handle by (dx, dy) screen pixels with the real mouse. */
-async function dragHandle(page: Page, id: string, axis: string, dx: number, dy: number) {
+async function dragHandle(page: Page, id: string, axis: string, dx: number, dy: number, steps = 6) {
   // Tiles animate to their new cell for 200ms: wait until the box stops moving.
   let last = '';
   await expect.poll(async () => {
@@ -86,8 +86,8 @@ async function dragHandle(page: Page, id: string, axis: string, dx: number, dy: 
   const ty = Math.min(vp.height - 2, Math.max(2, cy + dy));
   await page.mouse.move(cx, cy);
   await page.mouse.down();
-  await page.mouse.move((cx + tx) / 2, (cy + ty) / 2, { steps: 6 });
-  await page.mouse.move(tx, ty, { steps: 6 });
+  await page.mouse.move((cx + tx) / 2, (cy + ty) / 2, { steps });
+  await page.mouse.move(tx, ty, { steps });
   await page.mouse.up();
 }
 
@@ -145,7 +145,9 @@ test.describe('Growing tiles', () => {
 
     await dragHandle(page, 'news', 'e', ux * 20, 0);
     await expect.poll(() => grid(page, 'news')).toMatchObject({ x: 4, w: 8 });
-    await dragHandle(page, 'news', 'w', -ux * 20, 0);
+    // The canvas starts beside the sidebar, so overshooting its left edge needs a continuous drag, as a
+    // real mouse gives: the grid keeps the last position that was still inside.
+    await dragHandle(page, 'news', 'w', -ux * 20, 0, 80);
     await expect.poll(() => grid(page, 'news')).toMatchObject({ x: 0, w: 12 });
     const area = await box(page.getByTestId('tile-area'));
     // Full width: the area minus its 4px padding on both sides (the tile animates there, so poll).

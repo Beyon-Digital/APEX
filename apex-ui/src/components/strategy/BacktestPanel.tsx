@@ -217,7 +217,7 @@ export const BacktestPanel: React.FC<{ defaultSymbol?: string }> = ({ defaultSym
           </label>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <button onClick={() => void run()} disabled={busy || !!validation} className="px-4 py-2 text-xs font-medium bg-primary-500 hover:bg-primary-600 text-white rounded disabled:opacity-50" data-testid="backtest-run">
+          <button onClick={() => void run()} disabled={busy || !!validation} className="px-4 py-2 text-xs font-medium bg-primary-500 hover:bg-primary-600 text-accent-fg rounded disabled:opacity-50" data-testid="backtest-run">
             {busy ? 'Running backtest…' : 'Run backtest'}
           </button>
           {validation && <p className="text-xs text-text-secondary" data-testid="backtest-validation">{validation}</p>}

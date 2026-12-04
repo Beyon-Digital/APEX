@@ -95,7 +95,7 @@ test.describe('CommandBar Execution', () => {
 
     // Strategy IDE should be visible (check for strategy-ide or strategy editor)
     const strategyTab = page.getByTestId('tab-strategy');
-    await expect(strategyTab).toHaveClass(/bg-accent/, { timeout: 5000 });
+    await expect(strategyTab).toHaveAttribute('aria-current', 'page', { timeout: 5000 });
   });
 
   test('should show symbol chart via symbol command', async ({ page }) => {

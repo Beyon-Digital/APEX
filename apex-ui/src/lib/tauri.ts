@@ -230,7 +230,7 @@ let mockAppSettings: AppSettingsDto = {
     pool_size: 4,
     available_backends: ['sqlite', 'timescale'],
   },
-  appearance: { theme: 'terminal', density: 'compact' },
+  appearance: { theme: 'system', density: 'comfortable' },
   llm: {
     active: 'openrouter',
     providers: [
