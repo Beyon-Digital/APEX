@@ -266,10 +266,10 @@ require_approval = true
 # ── Appearance ───────────────────────────────────────────────────────
 
 [appearance]
-# "terminal" | "dark" | "light"
-theme = "terminal"
-# "comfortable" | "compact"
-density = "compact"
+# "system" | "light" | "dark"
+theme = "system"
+# Unused since the interface moved to one density.
+density = "comfortable"
 
 # ── LLM providers ────────────────────────────────────────────────────
 # OpenAI-compatible inference providers the Copilot/agentic loop can use.

@@ -216,7 +216,7 @@ export const NotebookEditor: React.FC = () => {
           <button
             type="button"
             onClick={() => void handleCreateNotebook()}
-            className="rounded bg-primary-500 px-2 py-1 text-xs text-white hover:bg-primary-600"
+            className="rounded bg-primary-500 px-2 py-1 text-xs text-accent-fg hover:bg-primary-600"
             data-testid="create-notebook"
           >
             New
@@ -275,7 +275,7 @@ export const NotebookEditor: React.FC = () => {
               type="button"
               onClick={() => void handleSaveNotebook()}
               disabled={!activeNotebook || saving}
-              className="rounded bg-primary-500 px-3 py-2 text-xs text-white hover:bg-primary-600 disabled:opacity-50"
+              className="rounded bg-primary-500 px-3 py-2 text-xs text-accent-fg hover:bg-primary-600 disabled:opacity-50"
               data-testid="save-notebook"
             >
               {saving ? 'Saving…' : 'Save Notebook'}
@@ -368,7 +368,7 @@ export const NotebookEditor: React.FC = () => {
                   />
 
                   {cell.kind === 'code' && (
-                    <div className="rounded border border-[var(--border-color)] bg-black/20 px-3 py-2">
+                    <div className="rounded border border-[var(--border-color)] bg-scrim/20 px-3 py-2">
                       <div className="mb-2 text-[11px] uppercase tracking-wide text-text-muted">Output</div>
                       <pre className="whitespace-pre-wrap text-xs font-mono text-text-primary">
                         {cell.output?.trim() || 'No output yet — run the cell to capture stdout/stderr.'}

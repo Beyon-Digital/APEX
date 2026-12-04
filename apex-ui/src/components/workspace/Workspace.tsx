@@ -365,7 +365,7 @@ export const Workspace: React.FC = () => {
       const nextSettings = await saveAppSettings(settingsDraft);
       setAppSettings(nextSettings);
       setSettingsDraft(toSettingsDraft(nextSettings));
-      applyAppearance(nextSettings.appearance.theme, nextSettings.appearance.density);
+      applyAppearance(nextSettings.appearance.theme);
       setSettingsError(null);
       setSettingsSuccess('Settings saved. Appearance applies now; storage and adapter changes apply on restart.');
     } catch (err) {
@@ -526,12 +526,12 @@ export const Workspace: React.FC = () => {
           </button>
         </div>
         {saveConfirmation && (
-          <span className="text-xs text-green-500" data-testid="layout-save-confirmation">
+          <span className="text-xs text-success" data-testid="layout-save-confirmation">
             Layout saved successfully
           </span>
         )}
         {loadConfirmation && (
-          <span className="text-xs text-green-500" data-testid="layout-load-confirmation">
+          <span className="text-xs text-success" data-testid="layout-load-confirmation">
             Layout loaded successfully
           </span>
         )}
@@ -539,7 +539,7 @@ export const Workspace: React.FC = () => {
 
       {/* Save Layout Dialog */}
       {showSaveDialog && (
-        <div className="absolute inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div className="absolute inset-0 bg-scrim/50 flex items-center justify-center z-50">
           <div className="bg-surface-1 border border-[var(--border-color)] rounded-lg p-4 w-96">
             <h3 className="text-sm font-medium mb-3">Save Workspace Layout</h3>
             <input
@@ -561,7 +561,7 @@ export const Workspace: React.FC = () => {
               </button>
               <button
                 onClick={handleSaveLayout}
-                className="px-3 py-1 text-xs bg-primary-500 hover:bg-primary-600 text-white rounded"
+                className="px-3 py-1 text-xs bg-primary-500 hover:bg-primary-600 text-accent-fg rounded"
                 data-testid="confirm-save-layout"
               >
                 Save
@@ -573,7 +573,7 @@ export const Workspace: React.FC = () => {
 
       {/* Load Layout Dialog */}
       {showLoadDialog && (
-        <div className="absolute inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div className="absolute inset-0 bg-scrim/50 flex items-center justify-center z-50">
           <div className="bg-surface-1 border border-[var(--border-color)] rounded-lg p-4 w-96">
             <h3 className="text-sm font-medium mb-3">Load Workspace Layout</h3>
             <div className="space-y-2 mb-3 max-h-64 overflow-auto">
@@ -606,7 +606,7 @@ export const Workspace: React.FC = () => {
 
       {/* Settings Panel */}
       {showSettings && (
-        <div className="absolute inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div className="absolute inset-0 bg-scrim/50 flex items-center justify-center z-50">
           <div className="bg-surface-1 border border-[var(--border-color)] rounded-lg w-[920px] max-w-[96vw] h-[82vh] flex flex-col" data-testid="settings-panel">
             <div className="flex items-center justify-between border-b border-[var(--border-color)] px-4 py-3">
               <h3 className="text-sm font-medium">Settings</h3>
@@ -727,7 +727,7 @@ export const Workspace: React.FC = () => {
                               type="button"
                               onClick={() => void handleConnectBroker(broker.broker_id)}
                               disabled={brokerBusyId === broker.broker_id || !(brokerTokens[broker.broker_id] ?? '').trim()}
-                              className="px-3 py-2 text-xs bg-primary-500 hover:bg-primary-600 text-white rounded disabled:opacity-50"
+                              className="px-3 py-2 text-xs bg-primary-500 hover:bg-primary-600 text-accent-fg rounded disabled:opacity-50"
                               data-testid={`broker-connect-${broker.broker_id}`}
                             >
                               {brokerBusyId === broker.broker_id ? 'Working…' : 'Connect'}
@@ -768,7 +768,7 @@ export const Workspace: React.FC = () => {
                                 type="button"
                                 onClick={() => void handleKiteLogin()}
                                 disabled={brokerBusyId === 'zerodha' || !kiteToken.trim()}
-                                className="px-3 py-2 text-xs bg-primary-500 hover:bg-primary-600 text-white rounded disabled:opacity-50"
+                                className="px-3 py-2 text-xs bg-primary-500 hover:bg-primary-600 text-accent-fg rounded disabled:opacity-50"
                                 data-testid="kite-login"
                               >
                                 {brokerBusyId === 'zerodha' ? 'Working…' : 'Kite Login'}
@@ -1080,42 +1080,22 @@ export const Workspace: React.FC = () => {
                     <label className="flex flex-col gap-1 text-sm">
                       <span>Theme</span>
                       <select
-                        value={settingsDraft.appearance.theme}
+                        value={settingsDraft.appearance.theme === 'terminal' ? 'dark' : settingsDraft.appearance.theme}
                         onChange={(e) => {
                           const theme = e.target.value;
                           setSettingsDraft((current) => current ? {
                             ...current,
                             appearance: { ...current.appearance, theme },
                           } : current);
-                          applyAppearance(theme, settingsDraft.appearance.density);
+                          applyAppearance(theme);
                           setSettingsSuccess(null);
                         }}
                         className="px-2 py-1.5 text-sm bg-surface-0 border border-[var(--border-color)] rounded"
                         data-testid="settings-theme"
                       >
-                        <option value="terminal">Terminal (amber)</option>
-                        <option value="dark">Dark</option>
+                        <option value="system">Match the system</option>
                         <option value="light">Light</option>
-                      </select>
-                    </label>
-                    <label className="flex flex-col gap-1 text-sm">
-                      <span>Density</span>
-                      <select
-                        value={settingsDraft.appearance.density}
-                        onChange={(e) => {
-                          const density = e.target.value;
-                          setSettingsDraft((current) => current ? {
-                            ...current,
-                            appearance: { ...current.appearance, density },
-                          } : current);
-                          applyAppearance(settingsDraft.appearance.theme, density);
-                          setSettingsSuccess(null);
-                        }}
-                        className="px-2 py-1.5 text-sm bg-surface-0 border border-[var(--border-color)] rounded"
-                        data-testid="settings-density"
-                      >
-                        <option value="comfortable">Comfortable</option>
-                        <option value="compact">Compact</option>
+                        <option value="dark">Dark</option>
                       </select>
                     </label>
                   </div>
@@ -1282,7 +1262,7 @@ export const Workspace: React.FC = () => {
                 </button>
                 <button
                   onClick={() => setShowSettings(false)}
-                  className="px-3 py-1 text-xs bg-primary-500 hover:bg-primary-600 text-white rounded"
+                  className="px-3 py-1 text-xs bg-primary-500 hover:bg-primary-600 text-accent-fg rounded"
                 >
                   Close
                 </button>
@@ -1292,7 +1272,9 @@ export const Workspace: React.FC = () => {
         </div>
       )}
 
-      <nav aria-label="Workspace sections" className="flex shrink-0 gap-1 overflow-x-auto whitespace-nowrap border-b border-[var(--border-color)] bg-surface-1 px-2 py-1">
+      <nav aria-label="Workspace sections" className="flex shrink-0 gap-1 whitespace-nowrap border-b border-[var(--border-color)] bg-surface-1 px-2 py-1">
+        {/* Only the sections scroll, so the Copilot and view buttons stay in reach on narrow windows. */}
+        <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
         {CENTER_TABS.map((tab) => (
           <button
             key={tab.id}
@@ -1309,13 +1291,14 @@ export const Workspace: React.FC = () => {
             {tab.label}
           </button>
         ))}
+        </div>
         <button
           type="button"
           onClick={toggleCopilot}
           aria-pressed={copilotShown}
           title={copilotShown ? 'Hide the Copilot (Ctrl+Shift+A)' : 'Show the Copilot (Ctrl+Shift+A)'}
           data-testid="copilot-launch"
-          className={`ml-auto shrink-0 border px-3 py-1.5 text-xs font-medium ${copilotShown ? 'border-accent bg-accent/25 text-accent' : 'border-accent/60 bg-accent/10 text-accent hover:bg-accent/20'}`}
+          className={`shrink-0 border px-3 py-1.5 text-xs font-medium ${copilotShown ? 'border-accent bg-accent/25 text-accent' : 'border-accent/60 bg-accent/10 text-accent hover:bg-accent/20'}`}
         >
           ✦ Copilot{copilotShown ? ' ●' : ''}
         </button>
@@ -1338,12 +1321,12 @@ export const Workspace: React.FC = () => {
       <div className="flex min-h-0 flex-1" data-testid="focus-layout">
       <div className="min-h-0 min-w-0 flex-1 grid grid-cols-12 gap-1 p-1 bg-surface-0" data-testid="workspace-panel">
         {/* Left: Watchlist */}
-        <div className={`${researchView ? 'hidden' : centerTab === 'chart' ? 'col-span-2' : 'col-span-3'} bg-surface-1 rounded-lg overflow-hidden border border-[var(--border-color)]`}>
+        <div className={`${researchView ? 'hidden' : centerTab === 'chart' ? 'col-span-3 2xl:col-span-2' : 'col-span-3'} bg-surface-1 rounded-lg overflow-hidden border border-[var(--border-color)]`}>
           <Watchlist onSelectSymbol={setSelectedSymbol} selectedSymbol={selectedSymbol} />
         </div>
 
         {/* Center: chart, research, or other workspace sections */}
-        <div className={`${researchView ? 'col-span-12' : centerTab === 'chart' ? 'col-span-7' : 'col-span-6'} flex min-h-0 min-w-0 flex-col gap-1`}>
+        <div className={`${researchView ? 'col-span-12' : centerTab === 'chart' ? 'col-span-6 2xl:col-span-7' : 'col-span-6'} flex min-h-0 min-w-0 flex-col gap-1`}>
           <div className={centerTab === 'strategy' ? 'flex flex-1 min-h-0 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden' : 'hidden'}>
             {(strategyOpened || centerTab === 'strategy') && <ErrorBoundary label="Strategy IDE"><React.Suspense fallback={<div className="p-4 text-xs text-text-muted">Loading strategy workspace…</div>}><StrategyIDE defaultSymbol={selectedSymbol} /></React.Suspense></ErrorBoundary>}
           </div>
@@ -1521,7 +1504,7 @@ const AlertConsole: React.FC = () => {
         <DeletedObjects kind="alert" onRestored={() => void refreshRules()} className="text-[11px]" />
         <button
           onClick={() => setShowCreateAlert(!showCreateAlert)}
-          className="text-xs px-2 py-0.5 bg-primary-500 hover:bg-primary-600 text-white rounded"
+          className="text-xs px-2 py-0.5 bg-primary-500 hover:bg-primary-600 text-accent-fg rounded"
           data-testid="create-alert-button"
         >
           +
@@ -1557,7 +1540,7 @@ const AlertConsole: React.FC = () => {
           />
           <button
             onClick={handleCreateAlert}
-            className="w-full px-2 py-1 text-xs bg-primary-500 hover:bg-primary-600 text-white rounded"
+            className="w-full px-2 py-1 text-xs bg-primary-500 hover:bg-primary-600 text-accent-fg rounded"
             data-testid="alert-save-button"
           >
             Save

@@ -365,7 +365,7 @@ export const ModelsTab: React.FC<ModelsTabProps> = ({ initialModelId, onRetrain,
       {split && <div className="min-w-0 flex-1 bg-surface-0" data-testid="ml-models-pane">{pane}</div>}
 
       {deleteTargets && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60" role="dialog" aria-modal="true" aria-label="Confirm delete" data-testid="ml-delete-dialog">
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-scrim/60" role="dialog" aria-modal="true" aria-label="Confirm delete" data-testid="ml-delete-dialog">
           <div className="max-h-[90%] w-[28rem] max-w-[95%] overflow-auto border border-bear/50 bg-surface-1 p-4">
             <h3 className="font-mono text-sm text-text-primary">Delete {deleteTargets.length === 1 ? 'this model' : `${deleteTargets.length} models`}?</h3>
             <ul className="mt-2 space-y-0.5 text-[11px] text-text-secondary" data-testid="ml-delete-models">

@@ -17,6 +17,8 @@
     "check:bundle": "node scripts/check-release-bundle.mjs"
   },
   "dependencies": {
+    "@fontsource/inter": "^5",
+    "@fontsource/jetbrains-mono": "^5",
     "@monaco-editor/react": "^4.7.0",
     "@tauri-apps/api": "^2.10.1",
     "d3": "^7.9.0",

@@ -48,7 +48,7 @@ export const VaultGate: React.FC = () => {
   if (status === null || status === 'unlocked' || dismissed) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80" data-testid="vault-gate">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-scrim/80" data-testid="vault-gate">
       <form onSubmit={submit} className="w-[420px] max-w-[92vw] border border-[var(--border-color)] bg-surface-1 p-5">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-accent">
           {creating ? 'Create credential vault' : 'Unlock credential vault'}

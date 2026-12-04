@@ -52,7 +52,8 @@ const MARKET_DATA_ADAPTERS: &[&str] = &[
     "polymarket",
 ];
 const STORAGE_BACKENDS: &[&str] = &["sqlite", "timescale"];
-const THEMES: &[&str] = &["terminal", "dark", "light"];
+/// "terminal" is accepted from older settings files; the interface treats it as dark.
+const THEMES: &[&str] = &["system", "dark", "light", "terminal"];
 const DENSITIES: &[&str] = &["comfortable", "compact"];
 const LLM_API_KINDS: &[&str] = &["chat", "responses", "acp"];
 

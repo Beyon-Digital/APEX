@@ -88,7 +88,7 @@ export const GraphPanel: React.FC = () => {
         <button
           onClick={() => void compute()}
           disabled={busy}
-          className="px-2 py-0.5 text-xs bg-primary-500 hover:bg-primary-600 text-white rounded disabled:opacity-50"
+          className="px-2 py-0.5 text-xs bg-primary-500 hover:bg-primary-600 text-accent-fg rounded disabled:opacity-50"
           data-testid="graph-compute"
         >
           {busy ? 'Computing…' : 'Compute from watchlist'}

@@ -181,7 +181,7 @@ export const ScannerPanel: React.FC = () => {
           <button
             onClick={() => void run()}
             disabled={busy}
-            className="px-3 py-0.5 text-xs bg-primary-500 hover:bg-primary-600 text-white rounded disabled:opacity-50"
+            className="px-3 py-0.5 text-xs bg-primary-500 hover:bg-primary-600 text-accent-fg rounded disabled:opacity-50"
             data-testid="scanner-run"
           >
             {busy ? 'Scanning…' : 'Run Scan'}

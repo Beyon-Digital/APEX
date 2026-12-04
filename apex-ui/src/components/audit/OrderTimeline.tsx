@@ -160,7 +160,7 @@ export const OrderAuditDrawer: React.FC<{ orderId: string; brokerId: string; onC
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex justify-end bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[80] flex justify-end bg-scrim/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-label={`Audit trail of order ${orderId}`} className="flex h-full w-full max-w-[36rem] flex-col border-l border-[var(--border-color)] bg-surface-0 shadow-xl" data-testid="order-audit-drawer">
         <div className="flex items-center gap-2 border-b border-[var(--border-color)] bg-surface-1 px-3 py-2">
           <div className="min-w-0 flex-1">

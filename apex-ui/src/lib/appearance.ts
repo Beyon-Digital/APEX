@@ -1,20 +1,35 @@
 import { getAppSettings } from './tauri';
 
-/** Apply theme + density to <html> data attributes (tokens.css hooks). */
-export function applyAppearance(theme?: string, density?: string) {
+type ThemeSetting = 'system' | 'light' | 'dark';
+
+let setting: ThemeSetting = 'system';
+let watching = false;
+
+const prefersDark = () => window.matchMedia('(prefers-color-scheme: dark)');
+
+function paint() {
+  const dark = setting === 'dark' || (setting === 'system' && prefersDark().matches);
   const el = document.documentElement;
-  const resolved = theme === 'light' ? 'light' : theme === 'dark' ? 'dark' : 'terminal';
-  el.dataset.theme = resolved;
-  // The terminal theme is built for dense screens, so it defaults to compact.
-  el.dataset.density = density === 'comfortable' ? 'comfortable' : 'compact';
+  el.classList.toggle('dark', dark);
+  el.dataset.theme = dark ? 'dark' : 'light';
 }
 
-/** Load persisted appearance from settings and apply it. */
+/** Apply the theme setting. Older settings files say "terminal", which is now plain dark. */
+export function applyAppearance(theme?: string) {
+  setting = theme === 'light' ? 'light' : theme === 'dark' || theme === 'terminal' ? 'dark' : 'system';
+  if (!watching) {
+    prefersDark().addEventListener('change', paint);
+    watching = true;
+  }
+  paint();
+}
+
+/** Load the saved appearance and apply it. */
 export async function syncAppearance() {
   try {
     const settings = await getAppSettings();
-    applyAppearance(settings.appearance.theme, settings.appearance.density);
+    applyAppearance(settings.appearance.theme);
   } catch {
-    // defaults stay
+    // the system theme stays
   }
 }
