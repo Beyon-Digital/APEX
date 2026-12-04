@@ -407,6 +407,8 @@ export interface BrokerConnectionDto {
   message: string;
   /** The broker can hold short positions (paper always; live brokers only when enabled and supported). */
   can_short: boolean;
+  /** Why live orders cannot be placed through this broker, when they cannot. */
+  live_blocked_reason?: string | null;
 }
 
 // News

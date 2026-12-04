@@ -37,6 +37,20 @@ pub(crate) const CONFIGURABLE_BROKERS: &[&str] = &[
     "polymarket",
 ];
 
+/// Why live orders may not be placed through a broker. These adapters have known defects that
+/// could lose, duplicate or misreport an order; their data and cancel paths stay available.
+pub(crate) fn live_block_reason(broker_id: &str) -> Option<&'static str> {
+    match broker_id {
+        "binance" => Some("Live orders are disabled for Binance: changing an order cancels it, and fills are not detected."),
+        "coinbase" => Some("Live orders are disabled for Coinbase: request signing and order changes are broken."),
+        "angel_one" => Some("Live orders are disabled for Angel One: instruments are not mapped and refusals read as success."),
+        "groww" => Some("Live orders are disabled for Groww: the order endpoints are unverified."),
+        "robinhood" => Some("Live orders are disabled for Robinhood: the adapter cannot place orders correctly."),
+        "polymarket" => Some("Live orders are disabled for Polymarket: the adapter is a stub."),
+        _ => None,
+    }
+}
+
 /// Vault field holding a broker's session token, for brokers that use one.
 pub(crate) fn session_token_field(broker_id: &str) -> Option<&'static str> {
     match broker_id {
@@ -638,6 +652,7 @@ impl BrokerRuntimeEntry {
                 broker_id,
                 allow_live_shorting,
             ),
+            live_blocked_reason: live_block_reason(broker_id).map(String::from),
         }
     }
 }

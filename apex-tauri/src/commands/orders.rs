@@ -85,6 +85,9 @@ pub async fn preview_order(
     state: State<'_, AppState>,
 ) -> Result<OrderPreviewDto, String> {
     let order = parse_order(&request)?;
+    if let Some(reason) = crate::broker_runtime::live_block_reason(&request.broker_id) {
+        return Err(reason.to_string());
+    }
     let live = request.broker_id != "paper";
     let reference = order.price.or(order.stop_price).or_else(|| {
         state

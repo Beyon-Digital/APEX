@@ -128,6 +128,11 @@ impl AngelOneMarketDataAdapter {
 
 #[async_trait]
 impl MarketDataPort for AngelOneMarketDataAdapter {
+    /// Only symbols that name an Indian exchange. Without this the feed claimed every ticker.
+    fn supports_symbol(&self, symbol: &Symbol) -> bool {
+        crate::kite::is_explicit_indian_symbol(&symbol.0)
+    }
+
     fn subscription_ready(&self) -> bool {
         self.is_authenticated()
     }
@@ -424,5 +429,16 @@ mod tests {
         let symbol = Symbol("RELIANCE".to_string());
         let token = adapter.symbol_to_token(&symbol);
         assert_eq!(token, "RELIANCE");
+    }
+
+    #[test]
+    fn only_indian_symbols_are_claimed() {
+        let adapter = AngelOneMarketDataAdapter::new("test_key".to_string(), None).unwrap();
+        let claims = |s: &str| adapter.supports_symbol(&Symbol(s.into()));
+        assert!(claims("RELIANCE.NS"));
+        assert!(claims("TCS.BO"));
+        for other in ["AAPL", "BTC-USD", "BTCUSDT", "^GSPC"] {
+            assert!(!claims(other), "{other}");
+        }
     }
 }

@@ -52,9 +52,10 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
   const needsStop = orderType === 'STOP' || orderType === 'STOP_LIMIT';
   const positive = (value: string) => value.trim() !== '' && Number.isFinite(Number(value)) && Number(value) > 0;
   const missingLiveSession = activeBroker?.mode === 'live' && !activeBroker.authenticated;
+  const liveBlocked = activeBroker?.live_blocked_reason ?? null;
   const canSubmit = Boolean(symbol.trim()) && positive(quantity)
     && (!needsLimit || positive(price)) && (!needsStop || positive(stopPrice))
-    && !missingLiveSession && status.type !== 'submitting';
+    && !missingLiveSession && !liveBlocked && status.type !== 'submitting';
   const estimatedValue = positive(quantity) && positive(price) ? Number(quantity) * Number(price) : 0;
   const limitDirection = side === 'BUY' ? 'at or below' : 'at or above';
   const stopDirection = side === 'BUY' ? 'at or above' : 'at or below';
@@ -192,7 +193,9 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
       )}
       {needsLimit && <div className="mt-2 flex items-center justify-between text-xs text-text-muted"><span>Estimated value</span><span className="font-mono">{estimatedValue > 0 ? formatPrice(estimatedValue) : '—'}</span></div>}
 
-      {missingLiveSession ? (
+      {liveBlocked ? (
+        <div className="mt-2 text-xs text-warning" role="status" data-testid="order-broker-blocked">{liveBlocked}</div>
+      ) : missingLiveSession ? (
         <div className="mt-2 text-xs text-warning" data-testid="order-broker-warning">{activeBroker.display_name} needs a session token before live orders can be sent.</div>
       ) : activeBroker?.mode === 'paper' ? (
         <div className="mt-2 space-y-1 text-xs text-text-muted" data-testid="paper-account-note">

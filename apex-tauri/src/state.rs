@@ -3,8 +3,8 @@ use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
 use crate::broker_runtime::{
-    build_broker, paper_entry, BrokerCredentials, BrokerRuntimeEntry, BuiltBroker,
-    CONFIGURABLE_BROKERS,
+    build_broker, live_block_reason, paper_entry, BrokerCredentials, BrokerRuntimeEntry,
+    BuiltBroker, CONFIGURABLE_BROKERS,
 };
 use crate::commands::python_runtime::RuntimePaths;
 use crate::config::CopilotConfig;
@@ -710,6 +710,11 @@ impl AppState {
                 .await
                 .map_err(|e| e.to_string());
         }
+        if let Some(reason) = live_block_reason(broker_id) {
+            self.otm
+                .audit_refused_order(&order, broker_id, &ctx, "experimental_adapter", reason);
+            return Err(reason.to_string());
+        }
         // The live guard's refusals (not armed, over the cap, unconfirmed, daily limit) come before
         // the order manager sees the order, so they are recorded here: an attempted live trade
         // that was blocked still shows in the trail, with who tried it.
@@ -779,6 +784,9 @@ impl AppState {
         params: &apex_core::domain::models::ModifyParams,
         source: Option<OrderSource>,
     ) -> std::result::Result<(), String> {
+        if let Some(reason) = live_block_reason(broker_id) {
+            return Err(reason.to_string());
+        }
         if broker_id != "paper" {
             self.live_guard.check_modify(params.quantity)?;
         }
@@ -1336,5 +1344,53 @@ mod storage_fallback_tests {
             "no second ledger at the configured directory"
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod experimental_adapter_tests {
+    use super::*;
+    use apex_core::domain::models::*;
+
+    #[tokio::test]
+    async fn live_orders_through_an_experimental_adapter_are_refused_with_the_reason() {
+        let (state, _) = crate::commands::copilot_tools::test_support::state("experimental").await;
+        let order = NewOrderRequest {
+            symbol: Symbol("BTCUSDT".into()),
+            side: OrderSide::Buy,
+            order_type: OrderType::Limit,
+            quantity: 1.0,
+            price: Some(10.0),
+            stop_price: None,
+            tag: None,
+            broker_params: None,
+        };
+        for broker in [
+            "binance",
+            "coinbase",
+            "angel_one",
+            "groww",
+            "robinhood",
+            "polymarket",
+        ] {
+            let submit = state
+                .guarded_submit_with(order.clone(), broker, LiveAuth::Unattended, None)
+                .await
+                .unwrap_err();
+            assert!(submit.contains("disabled"), "{broker}: {submit}");
+            let change = ModifyParams {
+                quantity: Some(2.0),
+                price: None,
+                stop_price: None,
+            };
+            let modify = state
+                .guarded_modify(&OrderId("1".into()), broker, &change)
+                .await
+                .unwrap_err();
+            assert!(modify.contains("disabled"), "{broker}: {modify}");
+        }
+        for broker in ["paper", "zerodha"] {
+            assert!(crate::broker_runtime::live_block_reason(broker).is_none());
+        }
     }
 }
