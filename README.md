@@ -28,6 +28,14 @@
 
 -----
 
+> **Read this first (December 2026).** Much of this document describes the intended design. Not yet
+> built: lock-free queues, per-adapter circuit breakers, journal replay on restart, Redis and DuckDB
+> in the data path, an adapter registry, Interactive Brokers, Alpaca, Alpha Vantage and FIX, and
+> latency targets are unmeasured. Only Zerodha and paper trading can be used for orders. See
+> [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for what exists,
+> [the audit](docs/audits/2026-12-04/AUDIT.md) for known gaps and
+> [the upgrade design](docs/superpowers/specs/2026-12-04-apex-studio-upgrade-design.md) for the plan.
+
 ## 1. Project Vision
 
 **APEX** is a locally-hosted, full-stack trading terminal that fuses the data breadth of a Bloomberg Terminal with the low-latency execution philosophy of HFT infrastructure. It runs entirely on your machine — no cloud dependencies, no subscription fees, no data leakage.
