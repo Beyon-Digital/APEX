@@ -41,13 +41,6 @@ test.describe('Symbol entry', () => {
     await expect(page.getByTestId('watchlist-item-MSTR')).toHaveCount(0);
   });
 
-  test('Ctrl+K focuses the command bar even while typing elsewhere', async ({ page }) => {
-    await page.getByTestId('watchlist-add-button').click();
-    await page.getByTestId('watchlist-symbol-input').focus();
-    await page.keyboard.press('Control+k');
-    await expect(page.getByTestId('command-bar-input')).toBeFocused();
-  });
-
   test('colon prefix suggests panels and Tab completes', async ({ page }) => {
     const input = page.getByTestId('command-bar-input');
     await input.click();

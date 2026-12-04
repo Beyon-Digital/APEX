@@ -31,6 +31,8 @@ import { applyAppearance } from '../../lib/appearance';
 import { AREAS, areaOfTab } from './areas';
 import { withLayoutUndo } from '../../lib/layoutUndo';
 import { Sidebar } from './Sidebar';
+import { SETTINGS_TABS } from './settingsSections';
+import { useUiStore } from '../../stores/uiStore';
 import { DeletedObjects } from '../audit/DeletedObjects';
 import { VersionHistory } from '../audit/VersionHistory';
 import type { AlertRuleDto, AppSettingsDto, AppSettingsUpdateDto, BrokerConnectionDto, LlmProviderWriteDto } from '../../lib/types';
@@ -47,17 +49,6 @@ import type { PanelId, TileItem } from './panels';
 const StrategyIDE = React.lazy(() => import('../strategy/StrategyIDE').then((module) => ({ default: module.StrategyIDE })));
 
 type AlertCondition = 'price_above' | 'price_below';
-
-type SettingsTab = 'accounts' | 'data' | 'ai' | 'trading' | 'general';
-
-const SETTINGS_TABS: { id: SettingsTab; label: string; hint: string }[] = [
-  { id: 'accounts', label: 'Accounts', hint: 'Brokers, data keys, login' },
-  { id: 'data', label: 'Market data', hint: 'Feeds and providers' },
-  { id: 'ai', label: 'AI Copilot', hint: 'ChatGPT, API providers' },
-  { id: 'trading', label: 'Trading', hint: 'Live safeguards, risk' },
-  { id: 'general', label: 'General', hint: 'Look and storage' },
-];
-
 
 const SETTINGS_LABELS: Record<string, string> = {
   paper: 'Paper Trading',
@@ -177,10 +168,12 @@ function formatSettingsLabel(value: string) {
 export const Workspace: React.FC = () => {
   const watchlist = useMarketStore((s) => s.watchlist);
   const [selectedSymbol, setSelectedSymbol] = useState(watchlist[0] ?? 'RELIANCE.NS');
-  const [showSaveDialog, setShowSaveDialog] = useState(false);
-  const [showLoadDialog, setShowLoadDialog] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>('accounts');
+  const dialog = useUiStore((s) => s.dialog);
+  const openDialog = useUiStore((s) => s.openDialog);
+  const closeDialog = useUiStore((s) => s.closeDialog);
+  const settingsTab = useUiStore((s) => s.settingsTab);
+  const setSettingsTab = useUiStore((s) => s.setSettingsTab);
+  const showSettings = dialog === 'settings';
   const liveStatus = useLiveStore((s) => s.status);
   const [layoutName, setLayoutName] = useState('');
   const [saveConfirmation, setSaveConfirmation] = useState(false);
@@ -434,7 +427,7 @@ export const Workspace: React.FC = () => {
     if (layoutName.trim()) {
       saveLayout(layoutName.trim(), { selectedSymbol, viewMode, tiles: useWorkspaceStore.getState().tiles, timestamp: Date.now() });
       setLayoutName('');
-      setShowSaveDialog(false);
+      closeDialog();
       setSaveConfirmation(true);
       setTimeout(() => setSaveConfirmation(false), 3000);
     }
@@ -452,7 +445,7 @@ export const Workspace: React.FC = () => {
     if (layout?.config?.viewMode === 'tiles' || layout?.config?.viewMode === 'focus') {
       setViewMode(layout.config.viewMode);
     }
-    setShowLoadDialog(false);
+    closeDialog();
     setLoadConfirmation(true);
     setTimeout(() => setLoadConfirmation(false), 3000);
   };
@@ -492,7 +485,7 @@ export const Workspace: React.FC = () => {
   return (
     <div className="flex flex-col h-full">
       {/* Save Layout Dialog */}
-      {showSaveDialog && (
+      {dialog === 'save-layout' && (
         <div className="absolute inset-0 bg-scrim/50 flex items-center justify-center z-50">
           <div className="bg-surface-1 border border-[var(--border-color)] rounded-lg p-4 w-96">
             <h3 className="text-sm font-medium mb-3">Save Workspace Layout</h3>
@@ -508,7 +501,7 @@ export const Workspace: React.FC = () => {
             />
             <div className="flex justify-end gap-2">
               <button
-                onClick={() => setShowSaveDialog(false)}
+                onClick={() => closeDialog()}
                 className="px-3 py-1 text-xs bg-surface-2 hover:bg-surface-3 border border-[var(--border-color)] rounded"
               >
                 Cancel
@@ -526,7 +519,7 @@ export const Workspace: React.FC = () => {
       )}
 
       {/* Load Layout Dialog */}
-      {showLoadDialog && (
+      {dialog === 'load-layout' && (
         <div className="absolute inset-0 bg-scrim/50 flex items-center justify-center z-50">
           <div className="bg-surface-1 border border-[var(--border-color)] rounded-lg p-4 w-96">
             <h3 className="text-sm font-medium mb-3">Load Workspace Layout</h3>
@@ -548,7 +541,7 @@ export const Workspace: React.FC = () => {
             </div>
             <div className="flex justify-end">
               <button
-                onClick={() => setShowLoadDialog(false)}
+                onClick={() => closeDialog()}
                 className="px-3 py-1 text-xs bg-surface-2 hover:bg-surface-3 border border-[var(--border-color)] rounded"
               >
                 Cancel
@@ -564,7 +557,7 @@ export const Workspace: React.FC = () => {
           <div className="bg-surface-1 border border-[var(--border-color)] rounded-lg w-[920px] max-w-[96vw] h-[82vh] flex flex-col" data-testid="settings-panel">
             <div className="flex items-center justify-between border-b border-[var(--border-color)] px-4 py-3">
               <h3 className="text-sm font-medium">Settings</h3>
-              <button type="button" onClick={() => setShowSettings(false)} aria-label="Close settings" data-testid="settings-close-x"
+              <button type="button" onClick={() => closeDialog()} aria-label="Close settings" data-testid="settings-close-x"
                 className="px-2 text-text-muted hover:text-text-primary">✕</button>
             </div>
             <div className="flex min-h-0 flex-1">
@@ -1215,7 +1208,7 @@ export const Workspace: React.FC = () => {
                   {settingsBusy ? 'Saving…' : 'Save settings'}
                 </button>
                 <button
-                  onClick={() => setShowSettings(false)}
+                  onClick={() => closeDialog()}
                   className="px-3 py-1 text-xs bg-primary-500 hover:bg-primary-600 text-accent-fg rounded"
                 >
                   Close
@@ -1234,9 +1227,9 @@ export const Workspace: React.FC = () => {
         onToggleCopilot={toggleCopilot}
         tiled={viewMode === 'tiles'}
         onToggleView={() => setViewMode(viewMode === 'tiles' ? 'focus' : 'tiles')}
-        onSaveLayout={() => setShowSaveDialog(true)}
-        onLoadLayout={() => setShowLoadDialog(true)}
-        onSettings={() => setShowSettings(true)}
+        onSaveLayout={() => openDialog('save-layout')}
+        onLoadLayout={() => openDialog('load-layout')}
+        onSettings={() => openDialog('settings')}
         notice={
           <>
             {saveConfirmation && <p className="px-2 py-1 text-xs text-success" data-testid="layout-save-confirmation">Layout saved successfully</p>}

@@ -5,11 +5,17 @@ import type { SymbolSearchResultDto } from '../../lib/types';
 
 const DEBOUNCE_MS = 150;
 
+/** Symbol suggestions for `query`. See `useSymbolSearch`. */
+export function useSymbolOptions(query: string, localSymbols: string[], limit = 12): SymbolSearchResultDto[] {
+  return useSymbolSearch(query, localSymbols, limit).options;
+}
+
 /**
  * Symbol suggestions for `query`: instant local matches (fuzzy) merged with
- * debounced backend results (broker instruments + Yahoo search).
+ * debounced backend results (broker instruments + Yahoo search). `searching`
+ * is true until the backend has answered for this query.
  */
-export function useSymbolOptions(query: string, localSymbols: string[], limit = 12): SymbolSearchResultDto[] {
+export function useSymbolSearch(query: string, localSymbols: string[], limit = 12): { options: SymbolSearchResultDto[]; searching: boolean } {
   const [remote, setRemote] = useState<{ query: string; results: SymbolSearchResultDto[] }>({ query: '', results: [] });
   const requestId = useRef(0);
   const q = query.trim();
@@ -38,7 +44,7 @@ export function useSymbolOptions(query: string, localSymbols: string[], limit = 
     return () => clearTimeout(timer);
   }, [q]);
 
-  return useMemo(() => {
+  const options = useMemo(() => {
     if (!q) return [];
     const seen = new Set<string>();
     const merged: SymbolSearchResultDto[] = [];
@@ -56,4 +62,6 @@ export function useSymbolOptions(query: string, localSymbols: string[], limit = 
     );
     return merged.slice(0, limit);
   }, [q, remote, localFuse, limit]);
+
+  return { options, searching: q !== '' && remote.query !== q };
 }

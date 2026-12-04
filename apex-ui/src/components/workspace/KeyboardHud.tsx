@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 
 const SHORTCUTS: { keys: string; action: string }[] = [
-  { keys: 'Space / Ctrl+K', action: 'Activate command bar (Ctrl+K works while typing)' },
+  { keys: 'Ctrl+K', action: 'Command palette: sections, actions, settings and symbols' },
+  { keys: 'Space', action: 'Activate command bar' },
+  { keys: 'Ctrl+B', action: 'Collapse or expand the sidebar' },
   { keys: '↑ / ↓ / Tab', action: 'Command history / suggestions / complete' },
   { keys: 'Ctrl+Shift+K', action: 'Kill switch: halt trading, cancel live orders' },
   { keys: 'Esc', action: 'Close dialog / deactivate command bar' },
