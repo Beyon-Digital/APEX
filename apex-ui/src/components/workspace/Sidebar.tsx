@@ -1,23 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import {
   FolderOpen, LayoutGrid, MessageSquare, PanelLeftClose, PanelLeftOpen, Save, Settings, Square, type LucideIcon,
 } from 'lucide-react';
 import { AREAS } from './areas';
 import type { CenterTab } from './workspaceTabs';
-
-const COLLAPSED_KEY = 'apex.sidebar.collapsed';
-/** Below this width the sidebar starts collapsed, to leave the panels room. */
-const ROOMY_PX = 1280;
-
-function initiallyCollapsed(): boolean {
-  try {
-    const saved = localStorage.getItem(COLLAPSED_KEY);
-    if (saved !== null) return saved === 'true';
-  } catch {
-    // storage unavailable: decide from the width
-  }
-  return window.innerWidth < ROOMY_PX;
-}
+import { useUiStore } from '../../stores/uiStore';
 
 interface SidebarProps {
   current: CenterTab;
@@ -61,16 +48,8 @@ const Action: React.FC<{
 export const Sidebar: React.FC<SidebarProps> = ({
   current, onSelect, copilotShown, onToggleCopilot, tiled, onToggleView, onSaveLayout, onLoadLayout, onSettings, notice,
 }) => {
-  const [collapsed, setCollapsed] = useState(initiallyCollapsed);
-
-  const set = useCallback((next: boolean) => {
-    setCollapsed(next);
-    try {
-      localStorage.setItem(COLLAPSED_KEY, String(next));
-    } catch {
-      // storage unavailable: the choice lasts for this run
-    }
-  }, []);
+  const collapsed = useUiStore((s) => s.sidebarCollapsed);
+  const set = useUiStore((s) => s.setSidebarCollapsed);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

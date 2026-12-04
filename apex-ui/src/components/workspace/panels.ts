@@ -1,4 +1,5 @@
 import type { CenterTab } from './workspaceTabs';
+import type { AreaId } from './areas';
 
 /** Panels that can be tiled. Tab ids plus the fixed side panels. */
 export type PanelId = CenterTab | 'watchlist' | 'orders' | 'positions' | 'alerts';
@@ -172,6 +173,15 @@ export const PRESETS: Record<string, { label: string; tiles: TileItem[] }> = {
       tile('blotter', 6, 12, 6, 12),
     ],
   },
+};
+
+/** What each area shows until you arrange it yourself. The Copilot follows you, so none lists it. */
+export const AREA_DEFAULTS: Record<AreaId, TileItem[]> = {
+  trade: PRESETS.trading.tiles,
+  research: PRESETS.research.tiles,
+  build: [tile('strategy', 0, 0, 12, 16), tile('backtest', 0, 16, 12, 14)],
+  run: [tile('automations', 0, 0, 7, 14), tile('positions', 7, 0, 5, 14), tile('blotter', 0, 14, 12, 10)],
+  monitor: [tile('activity', 0, 0, 6, 14), tile('health', 6, 0, 6, 14), tile('blotter', 0, 14, 12, 10)],
 };
 
 /** Place a new tile in the first free spot, scanning rows then columns. */

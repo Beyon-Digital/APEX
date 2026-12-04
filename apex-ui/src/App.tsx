@@ -7,6 +7,7 @@ import { Toaster } from './components/ui/toaster';
 import { useNotificationSources } from './hooks/useNotificationSources';
 import { TickerTape } from './components/workspace/TickerTape';
 import { KeyboardHud } from './components/workspace/KeyboardHud';
+import { CommandPalette } from './components/workspace/CommandPalette';
 import { VaultGate } from './components/settings/VaultGate';
 import { useDataSync } from './lib/useDataSync';
 import { useTauriEventBridge } from './hooks/useTauriEvents';
@@ -36,6 +37,7 @@ export default function App() {
         <Workspace />
       </main>
       <KeyboardHud />
+      <CommandPalette />
       <VaultGate />
       <ArmLiveDialog />
       <Toaster />

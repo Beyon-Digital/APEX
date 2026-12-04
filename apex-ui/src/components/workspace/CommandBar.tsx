@@ -5,6 +5,10 @@ import { useBrokerStore } from '../../stores/brokerStore';
 import { useMarketStore } from '../../stores/marketStore';
 import { useSymbolOptions } from '../common/useSymbolOptions';
 import { addSymbolToWatchlist, removeSymbolFromWatchlist } from '../../lib/watchlistActions';
+import { resolveSymbol } from '../../lib/resolveSymbol';
+import { useUiStore } from '../../stores/uiStore';
+import { Search } from 'lucide-react';
+import { Button } from '../ui/button';
 import type { CenterTab } from './workspaceTabs';
 
 const HISTORY_KEY = 'apex-command-history';
@@ -132,12 +136,15 @@ function parseCommand(input: string): ParsedCommand {
   return { type: 'UNKNOWN' };
 }
 
+const noSuchSymbol = (text: string) => `No symbol matches “${text}”. ADD ${text} asks the feed for it.`;
+
 interface CommandBarProps {
   onSelectSymbol?: (symbol: string) => void;
   onSwitchTab?: (tab: string) => void;
 }
 
 export const CommandBar: React.FC<CommandBarProps> = ({ onSelectSymbol, onSwitchTab }) => {
+  const onOpenPalette = useUiStore((s) => s.openPalette);
   const [input, setInput] = useState('');
   const [isActive, setIsActive] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -282,15 +289,25 @@ export const CommandBar: React.FC<CommandBarProps> = ({ onSelectSymbol, onSwitch
       }
       case 'SYMBOL_DEFAULT': {
         if (cmd.symbol && onSelectSymbol) {
-          onSelectSymbol(cmd.symbol);
+          const symbol = await resolveSymbol(cmd.symbol, watchlist);
+          if (!symbol) {
+            showFeedback(noSuchSymbol(cmd.symbol), 'error');
+            return;
+          }
+          onSelectSymbol(symbol);
           onSwitchTab?.('chart');
-          showFeedback(`Viewing ${cmd.symbol}`, 'success');
+          showFeedback(`Viewing ${symbol}`, 'success');
         }
         break;
       }
       case 'SYMBOL_PANEL': {
         if (cmd.symbol && onSelectSymbol) {
-          onSelectSymbol(cmd.symbol);
+          const symbol = await resolveSymbol(cmd.symbol, watchlist);
+          if (!symbol) {
+            showFeedback(noSuchSymbol(cmd.symbol), 'error');
+            return;
+          }
+          onSelectSymbol(symbol);
         }
         if (cmd.panel) {
           const tab = PANEL_MAP[cmd.panel];
@@ -314,7 +331,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({ onSelectSymbol, onSwitch
       default:
         break;
     }
-  }, [activeBroker, activeBrokerId, brokerBadgeLabel, onSelectSymbol, onSwitchTab, showFeedback]);
+  }, [activeBroker, activeBrokerId, brokerBadgeLabel, onSelectSymbol, onSwitchTab, showFeedback, watchlist]);
 
   const handleSubmit = useCallback((e: React.FormEvent) => {
     e.preventDefault();
@@ -378,12 +395,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({ onSelectSymbol, onSwitch
       tag === 'A' ||
       Boolean(el?.closest('.monaco-editor')) ||
       el?.isContentEditable === true;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault();
-      setIsActive(true);
-      setTimeout(() => inputRef.current?.focus(), 0);
-      return;
-    }
     if (e.key === ' ' && !isActive && !isEditable) {
       e.preventDefault();
       setIsActive(true);
@@ -414,7 +425,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({ onSelectSymbol, onSwitch
           onChange={(e) => { setInput(e.target.value); setSuggestionIndex(-1); setHistoryIndex(null); }}
           onFocus={() => setIsActive(true)}
           onBlur={() => setTimeout(() => setIsActive(false), BLUR_DELAY_MS)}
-          placeholder="Symbol, ADD/RM ticker, BUY/SELL order, or :panel  (Space or Ctrl+K)"
+          placeholder="Symbol, ADD/RM ticker, BUY/SELL order, or :panel  (Space)"
           className="w-full bg-surface-2 text-text-primary font-mono text-sm px-3 py-1.5 rounded-md border border-[var(--border-color)] focus:border-accent focus:outline-none placeholder:text-text-muted"
           data-testid="command-bar-input"
         />
@@ -455,11 +466,13 @@ export const CommandBar: React.FC<CommandBarProps> = ({ onSelectSymbol, onSwitch
           {feedback.message}
         </span>
       )}
-      <div className="hidden md:flex items-center gap-1.5 text-text-muted">
-        <kbd className="px-1.5 py-0.5 bg-surface-2 border border-[var(--border-color)] rounded font-mono text-[9px]">SPACE</kbd>
-        <kbd className="px-1.5 py-0.5 bg-surface-2 border border-[var(--border-color)] rounded font-mono text-[9px]">CTRL+K</kbd>
-        <kbd className="px-1.5 py-0.5 bg-surface-2 border border-[var(--border-color)] rounded font-mono text-[9px]" title="Keyboard shortcuts">?</kbd>
-      </div>
+      <Button size="compact" onClick={onOpenPalette} data-testid="open-palette" title="Command palette (Ctrl+K)">
+        <Search size={16} strokeWidth={1.5} aria-hidden="true" />
+        <span className="hidden sm:inline">Commands</span>
+        <kbd className="hidden font-mono text-xs text-text-3 md:inline">Ctrl+K</kbd>
+        <span className="sr-only sm:hidden">Commands</span>
+      </Button>
+      <kbd className="hidden rounded border border-border bg-surface-2 px-1.5 font-mono text-xs text-text-3 md:inline" title="Keyboard shortcuts">?</kbd>
       <div className="flex items-center gap-2 text-xs text-text-muted font-mono">
         <span>{brokerBadgeLabel}</span>
         <span className={`w-2 h-2 rounded-full ${brokerDotClass}`}></span>
