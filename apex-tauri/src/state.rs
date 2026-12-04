@@ -3,8 +3,8 @@ use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
 use crate::broker_runtime::{
-    build_broker, paper_entry, BrokerCredentials, BrokerRuntimeEntry, BuiltBroker,
-    CONFIGURABLE_BROKERS,
+    build_broker, live_block_reason, paper_entry, BrokerCredentials, BrokerRuntimeEntry,
+    BuiltBroker, CONFIGURABLE_BROKERS,
 };
 use crate::commands::python_runtime::RuntimePaths;
 use crate::config::CopilotConfig;
@@ -24,16 +24,17 @@ use apex_core::application::market_data_aggregator::MarketDataAggregator;
 use apex_core::application::metrics::Metrics;
 use apex_core::application::news_engine::{FeedType, NewsEngine, NewsFeed};
 use apex_core::application::order_trade_manager::{
-    cancel_orphaned_paper_orders_audited, OrderTradeManager,
+    cancel_orphaned_paper_orders_audited, start_order_journal, OrderTradeManager,
 };
-use apex_core::application::risk_engine::{RiskConfig, RiskEngine};
+use apex_core::application::risk_engine::{FileRiskStore, RiskConfig, RiskEngine};
 use apex_core::application::scanner::MarketScanner;
-use apex_core::bus::message_bus::{BusMessage, MessageBus, Topic};
+use apex_core::bus::message_bus::{consume, BusMessage, MessageBus, Topic};
 use apex_core::ports::market_data::MarketDataPort;
 use apex_core::ports::storage::StoragePort;
 
-use crate::order_audit::{AuditContext, OrderSource};
+use crate::order_audit::{record_risk_halt, AuditContext, OrderSource};
 use apex_core::ports::audit::OrderAuditEvent;
+use apex_core::ports::execution::OutcomeUnknown;
 
 /// How a live order was authorised.
 pub enum LiveAuth<'a> {
@@ -86,6 +87,8 @@ pub struct AppState {
     /// Id of the copilot turn whose approvals and tool results are cached. A new
     /// user message gets a new id, which clears both.
     pub copilot_turn: std::sync::Mutex<Option<String>>,
+    /// Recent copilot turns, oldest first, whose approvals are still held.
+    pub copilot_recent_turns: std::sync::Mutex<std::collections::VecDeque<String>>,
     /// ChatGPT sign-in state (pending flow, refresh lock).
     pub chatgpt: crate::chatgpt_auth::Runtime,
     /// Serializes changes to the live adapters (apply, reset, lock) so a lock can
@@ -282,10 +285,20 @@ impl AppState {
         );
 
         let risk_config: RiskConfig = config.risk_config();
-        let risk = Arc::new(RiskEngine::new(risk_config));
+        // The halt and the day's P&L are kept on disk, so a restart cannot clear a daily stop.
+        let risk = Arc::new(RiskEngine::with_store(
+            risk_config,
+            Arc::new(FileRiskStore::new(
+                runtime_paths.data_dir().join("risk_state.json"),
+            )),
+        ));
+        risk.set_halt_listener(Arc::new(|reason: &str| {
+            record_risk_halt(&crate::order_audit::LedgerOrderSink::global(), reason)
+        }));
 
         let mut aggregator_inner = MarketDataAggregator::new(bus.clone());
         aggregator_inner.set_storage(storage.storage.clone());
+        aggregator_inner.set_persist_ticks(config.storage.persists_ticks_on(storage.backend));
         let otm_inner = OrderTradeManager::new(risk.clone(), bus.clone());
         // Every order state becomes an event in the hash-chained "orders" stream of the audit
         // ledger. A live order is refused when its first event cannot be written.
@@ -401,26 +414,11 @@ impl AppState {
         }
 
         // Order journal — persist every order update so the blotter survives
-        // restarts (the storage write is an upsert keyed on order id).
-        {
-            let storage = storage.storage.clone();
-            let bus = bus.clone();
-            tokio::spawn(async move {
-                let mut rx = bus.subscribe(Topic::OrderUpdate("*".into()));
-                loop {
-                    match rx.recv().await {
-                        Ok(BusMessage::OrderData(order)) => {
-                            if let Err(e) = storage.write_order(&order).await {
-                                tracing::warn!(error = %e, order = %order.id.0, "Failed to journal order");
-                            }
-                        }
-                        Ok(_) => {}
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                    }
-                }
-            });
-        }
+        // restarts (the storage write is an upsert keyed on broker and order id).
+        start_order_journal(&bus, storage.storage.clone());
+        // Resting paper orders are matched here, not in the UI push, so they fill with or
+        // without a window and cannot miss a price.
+        OrderTradeManager::start_paper_matching(otm.clone());
 
         let graph = Arc::new(tokio::sync::RwLock::new(GraphEngine::new()));
         let scanner = Arc::new(MarketScanner::new(scanner_source.clone()));
@@ -487,6 +485,7 @@ impl AppState {
             automations_paused: std::sync::atomic::AtomicBool::new(false),
             app: std::sync::OnceLock::new(),
             copilot_turn: std::sync::Mutex::new(None),
+            copilot_recent_turns: std::sync::Mutex::new(Default::default()),
             chatgpt: crate::chatgpt_auth::Runtime::default(),
             broker_change_lock: tokio::sync::Mutex::new(()),
             copilot_trusted_files: std::sync::Mutex::new(HashMap::new()),
@@ -673,7 +672,8 @@ impl AppState {
     ) -> AuditContext {
         let source = source
             .or_else(|| {
-                let turn = self.copilot_turn.lock().ok().and_then(|t| t.clone());
+                let turn = Some(crate::commands::copilot_tools::current_turn(self))
+                    .filter(|turn| !turn.is_empty());
                 crate::order_audit::source_from_tag(
                     crate::ledger::global(),
                     order.tag.as_deref(),
@@ -713,6 +713,11 @@ impl AppState {
                 .submit_order_with(order, broker_id, ctx)
                 .await
                 .map_err(|e| e.to_string());
+        }
+        if let Some(reason) = live_block_reason(broker_id) {
+            self.otm
+                .audit_refused_order(&order, broker_id, &ctx, "experimental_adapter", reason);
+            return Err(reason.to_string());
         }
         // The live guard's refusals (not armed, over the cap, unconfirmed, daily limit) come before
         // the order manager sees the order, so they are recorded here: an attempted live trade
@@ -754,7 +759,10 @@ impl AppState {
                 Ok(id)
             }
             Err(error) => {
-                slot.refund();
+                // An order that may be live keeps its place in the day's budget.
+                if error.downcast_ref::<OutcomeUnknown>().is_none() {
+                    slot.refund();
+                }
                 Err(error.to_string())
             }
         }
@@ -780,6 +788,9 @@ impl AppState {
         params: &apex_core::domain::models::ModifyParams,
         source: Option<OrderSource>,
     ) -> std::result::Result<(), String> {
+        if let Some(reason) = live_block_reason(broker_id) {
+            return Err(reason.to_string());
+        }
         if broker_id != "paper" {
             self.live_guard.check_modify(params.quantity)?;
         }
@@ -1070,73 +1081,81 @@ impl AppState {
     pub fn start_event_push(&self, app_handle: tauri::AppHandle) {
         use tauri::Emitter;
 
+        // Every forwarder survives falling behind the bus: the UI gets the newest state, and for
+        // orders and positions the current snapshot is sent again.
         // Forward quote updates
-        let bus = self.bus.clone();
+        let rx = self.bus.subscribe(Topic::Quote("*".into()));
         let handle = app_handle.clone();
-        let otm = self.otm.clone();
-        tokio::spawn(async move {
-            let mut rx = bus.subscribe(Topic::Quote("*".into()));
-            loop {
-                match rx.recv().await {
-                    Ok(BusMessage::QuoteData(quote)) => {
-                        // Matching and lifecycle updates are serialized by the order manager.
-                        if let Err(error) = otm.process_paper_quote(&quote).await {
-                            tracing::warn!(%error, "Paper quote processing failed");
-                        }
-                        let dto = crate::dto::QuoteDto::from(&quote);
-                        let _ = handle.emit("quote-update", &dto);
-                    }
-                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+        tokio::spawn(consume(
+            rx,
+            "ui quotes",
+            move |msg| {
+                if let BusMessage::QuoteData(quote) = msg {
+                    let _ = handle.emit("quote-update", &crate::dto::QuoteDto::from(&quote));
                 }
-            }
-        });
+            },
+            |_| {},
+        ));
 
         // Forward order updates
-        let bus = self.bus.clone();
+        let rx = self.bus.subscribe(Topic::OrderUpdate("*".into()));
         let handle = app_handle.clone();
-        tokio::spawn(async move {
-            let mut rx = bus.subscribe(Topic::OrderUpdate("*".into()));
-            while let Ok(msg) = rx.recv().await {
+        let (resync, otm) = (app_handle.clone(), self.otm.clone());
+        tokio::spawn(consume(
+            rx,
+            "ui orders",
+            move |msg| {
                 if let BusMessage::OrderData(order) = msg {
-                    let dto = crate::dto::OrderDto::from(&order);
-                    let _ = handle.emit("order-update", &dto);
+                    let _ = handle.emit("order-update", &crate::dto::OrderDto::from(&order));
                 }
-            }
-        });
+            },
+            move |_| {
+                for order in otm.open_orders() {
+                    let _ = resync.emit("order-update", &crate::dto::OrderDto::from(&order));
+                }
+            },
+        ));
 
         // Forward position updates
-        let bus = self.bus.clone();
+        let rx = self.bus.subscribe(Topic::PositionUpdate);
         let handle = app_handle.clone();
-        tokio::spawn(async move {
-            let mut rx = bus.subscribe(Topic::PositionUpdate);
-            while let Ok(msg) = rx.recv().await {
+        let (resync, otm) = (app_handle.clone(), self.otm.clone());
+        tokio::spawn(consume(
+            rx,
+            "ui positions",
+            move |msg| {
                 if let BusMessage::PositionData(pos) = msg {
-                    let dto = crate::dto::PositionDto::from(&pos);
-                    let _ = handle.emit("position-update", &dto);
+                    let _ = handle.emit("position-update", &crate::dto::PositionDto::from(&pos));
                 }
-            }
-        });
+            },
+            move |_| {
+                for pos in otm.get_positions() {
+                    let _ = resync.emit("position-update", &crate::dto::PositionDto::from(&pos));
+                }
+            },
+        ));
 
         // Forward news items
-        let bus = self.bus.clone();
+        let rx = self.bus.subscribe(Topic::NewsItem);
         let handle = app_handle.clone();
-        tokio::spawn(async move {
-            let mut rx = bus.subscribe(Topic::NewsItem);
-            while let Ok(msg) = rx.recv().await {
+        tokio::spawn(consume(
+            rx,
+            "ui news",
+            move |msg| {
                 if let BusMessage::News(item) = msg {
-                    let dto = crate::dto::NewsItemDto::from(&item);
-                    let _ = handle.emit("news-item", &dto);
+                    let _ = handle.emit("news-item", &crate::dto::NewsItemDto::from(&item));
                 }
-            }
-        });
+            },
+            |_| {},
+        ));
 
         // Forward alert events
-        let bus = self.bus.clone();
+        let rx = self.bus.subscribe(Topic::Alert);
         let handle = app_handle.clone();
-        tokio::spawn(async move {
-            let mut rx = bus.subscribe(Topic::Alert);
-            while let Ok(msg) = rx.recv().await {
+        tokio::spawn(consume(
+            rx,
+            "ui alerts",
+            move |msg| {
                 if let BusMessage::AlertFired(alert) = msg {
                     let dto = crate::dto::AlertDto {
                         rule_id: alert.rule_id,
@@ -1145,32 +1164,37 @@ impl AppState {
                     };
                     let _ = handle.emit("alert-fired", &dto);
                 }
-            }
-        });
+            },
+            |_| {},
+        ));
 
         // Forward strategy signals
-        let bus = self.bus.clone();
+        let rx = self.bus.subscribe(Topic::StrategySignal("*".into()));
         let handle = app_handle.clone();
-        tokio::spawn(async move {
-            let mut rx = bus.subscribe(Topic::StrategySignal("*".into()));
-            while let Ok(msg) = rx.recv().await {
+        tokio::spawn(consume(
+            rx,
+            "ui signals",
+            move |msg| {
                 if let BusMessage::Signal(signal) = msg {
                     let _ = handle.emit("strategy-signal", &signal);
                 }
-            }
-        });
+            },
+            |_| {},
+        ));
 
         // Forward adapter health
-        let bus = self.bus.clone();
-        let handle = app_handle.clone();
-        tokio::spawn(async move {
-            let mut rx = bus.subscribe(Topic::SystemHealth);
-            while let Ok(msg) = rx.recv().await {
+        let rx = self.bus.subscribe(Topic::SystemHealth);
+        let handle = app_handle;
+        tokio::spawn(consume(
+            rx,
+            "ui health",
+            move |msg| {
                 if let BusMessage::Health(health) = msg {
                     let _ = handle.emit("adapter-health", &health);
                 }
-            }
-        });
+            },
+            |_| {},
+        ));
     }
 }
 
@@ -1324,5 +1348,71 @@ mod storage_fallback_tests {
             "no second ledger at the configured directory"
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod experimental_adapter_tests {
+    use super::*;
+    use apex_core::domain::models::*;
+
+    #[tokio::test]
+    async fn live_orders_through_an_experimental_adapter_are_refused_with_the_reason() {
+        let (state, _) = crate::commands::copilot_tools::test_support::state("experimental").await;
+        let order = NewOrderRequest {
+            symbol: Symbol("BTCUSDT".into()),
+            side: OrderSide::Buy,
+            order_type: OrderType::Limit,
+            quantity: 1.0,
+            price: Some(10.0),
+            stop_price: None,
+            tag: None,
+            broker_params: None,
+        };
+        for broker in [
+            "binance",
+            "coinbase",
+            "angel_one",
+            "groww",
+            "robinhood",
+            "polymarket",
+        ] {
+            let submit = state
+                .guarded_submit_with(order.clone(), broker, LiveAuth::Unattended, None)
+                .await
+                .unwrap_err();
+            assert!(submit.contains("disabled"), "{broker}: {submit}");
+            let change = ModifyParams {
+                quantity: Some(2.0),
+                price: None,
+                stop_price: None,
+            };
+            let modify = state
+                .guarded_modify(&OrderId("1".into()), broker, &change)
+                .await
+                .unwrap_err();
+            assert!(modify.contains("disabled"), "{broker}: {modify}");
+        }
+        for broker in ["paper", "zerodha"] {
+            assert!(crate::broker_runtime::live_block_reason(broker).is_none());
+        }
+    }
+}
+
+#[cfg(test)]
+mod restart_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_kill_switch_halt_is_still_in_force_after_the_app_restarts() {
+        let (state, paths) = crate::commands::copilot_tools::test_support::state("restart").await;
+        assert!(!state.risk.is_halted());
+        state.kill_switch().await;
+        drop(state);
+
+        let restarted = AppState::init(paths.clone()).await.expect("restart");
+
+        assert!(restarted.risk.is_halted());
+        assert!(paths.data_dir().join("risk_state.json").is_file());
     }
 }

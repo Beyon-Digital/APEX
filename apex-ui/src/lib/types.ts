@@ -407,6 +407,8 @@ export interface BrokerConnectionDto {
   message: string;
   /** The broker can hold short positions (paper always; live brokers only when enabled and supported). */
   can_short: boolean;
+  /** Why live orders cannot be placed through this broker, when they cannot. */
+  live_blocked_reason?: string | null;
 }
 
 // News
@@ -1054,7 +1056,7 @@ export interface OrderEventDto {
   ts: string;
   order_id: string;
   broker_id: string;
-  /** "submitted" | "risk_accepted" | "risk_rejected" | "broker_ack" | "status" | "fill" | "cancel_requested" | "cancelled" | "modified" | "rejected" | "kill_switch" | "live_armed" | "live_disarmed" */
+  /** "submitted" | "risk_accepted" | "risk_rejected" | "broker_ack" | "status" | "fill" | "cancel_requested" | "cancelled" | "modified" | "rejected" | "outcome_unknown" | "outcome_resolved" | "kill_switch" | "risk_halt" | "live_armed" | "live_disarmed" */
   event: string;
   actor: string;
   source: OrderSourceDto | null;

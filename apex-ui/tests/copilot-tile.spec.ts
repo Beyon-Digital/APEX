@@ -289,7 +289,7 @@ test.describe('Copilot chat UI', () => {
     await expect(page.getByTestId('copilot-copy-msg')).toHaveCount(0);
     await page.getByTestId('copilot-retry').click();
     await expect(page.getByTestId('copilot-assistant-msg')).toHaveCount(1);
-    await expect(page.getByTestId('copilot-assistant-msg')).toContainText('mode=agent: FAILREPLY check');
+    await expect(page.getByTestId('copilot-assistant-msg')).toContainText('mode=review: FAILREPLY check');
     await expect(page.getByTestId('copilot-user-msg')).toHaveCount(1);
     await expect(page.getByTestId('copilot-retry')).toHaveCount(0);
   });
@@ -325,9 +325,10 @@ test.describe('Copilot chat UI', () => {
   });
 
   test('the mode switch and history stay in the tile header', async ({ page }) => {
+    await expect(page.getByTestId('copilot-mode-review')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('copilot-mode-agent').click();
     await expect(page.getByTestId('copilot-mode-agent')).toHaveAttribute('aria-pressed', 'true');
     await page.getByTestId('copilot-mode-review').click();
-    await expect(page.getByTestId('copilot-mode-review')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('copilot-mode-desc')).toContainText('Asks before each change');
     await say(page, 'hello');
     await expect(page.getByTestId('copilot-assistant-msg')).toContainText('mode=review: hello');

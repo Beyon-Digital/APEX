@@ -85,6 +85,9 @@ pub async fn preview_order(
     state: State<'_, AppState>,
 ) -> Result<OrderPreviewDto, String> {
     let order = parse_order(&request)?;
+    if let Some(reason) = crate::broker_runtime::live_block_reason(&request.broker_id) {
+        return Err(reason.to_string());
+    }
     let live = request.broker_id != "paper";
     let reference = order.price.or(order.stop_price).or_else(|| {
         state
@@ -248,7 +251,10 @@ pub async fn get_orders(
 
     // Prefer the newer in-memory lifecycle while the journal catches up.
     for open in state.otm.open_orders() {
-        if let Some(existing) = orders.iter_mut().find(|o| o.id == open.id) {
+        if let Some(existing) = orders
+            .iter_mut()
+            .find(|o| o.id == open.id && o.broker_id == open.broker_id)
+        {
             if open.updated_at >= existing.updated_at {
                 *existing = open;
             }

@@ -175,6 +175,10 @@ wal_mode = true
 # Maximum number of database connections in the pool.
 pool_size = 4
 
+# Store every tick. Left unset, ticks are stored only on TimescaleDB: nothing
+# reads them back from SQLite and the table grows without limit.
+# persist_ticks = false
+
 # ── Graph Engine ─────────────────────────────────────────────────────
 
 [graph]
@@ -254,6 +258,10 @@ base_url = "https://openrouter.ai/api/v1"
 
 # Max tokens per completion.
 max_tokens = 1024
+
+# Ask before any Copilot action that changes something. While this is on, the
+# chat's Agent mode behaves like Review.
+require_approval = true
 
 # ── Appearance ───────────────────────────────────────────────────────
 

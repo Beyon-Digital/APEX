@@ -145,10 +145,13 @@ async fn dispatch_tool(
 
     // A custom-estimator run is approved for the file content the card showed, not for whatever
     // the file holds later.
-    let key = format!(
-        "{}{}",
-        tool_approval_key(name, args),
-        copilot_tools::approval_key_suffix(name, args, runtime_paths)
+    let key = copilot_tools::turn_key(
+        &copilot_tools::current_turn(state),
+        format!(
+            "{}{}",
+            tool_approval_key(name, args),
+            copilot_tools::approval_key_suffix(name, args, runtime_paths)
+        ),
     );
     let cached = if gated {
         state.copilot_tool_cache.lock().unwrap().get(&key).cloned()
@@ -1504,257 +1507,274 @@ pub async fn copilot_chat(
     // Approvals and cached tool results belong to one user turn. The UI re-sends
     // the same turn id after an approval, so a later message that makes the same
     // call (say, buying again) is a new turn and must not hit the old cache.
-    if let Some(turn) = &turn_id {
-        let mut current = state.copilot_turn.lock().unwrap();
-        if current.as_ref() != Some(turn) {
-            *current = Some(turn.clone());
-            state.copilot_tool_cache.lock().unwrap().clear();
-            state.copilot_approvals.lock().unwrap().clear();
-        }
-    }
-    let mode = ChatMode::resolve(mode.as_deref(), state.copilot.require_approval)?;
-    let provider = resolve_provider(&state)?;
+    let turn = turn_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    copilot_tools::begin_turn(&state, &turn);
+    copilot_tools::TURN
+        .scope(turn, async move {
+            let mode = ChatMode::resolve(mode.as_deref(), state.copilot.require_approval)?;
+            let provider = resolve_provider(&state)?;
 
-    // ACP providers hand the prompt to an external agent process.
-    if provider.api_kind == "acp" {
-        let reply = crate::commands::acp::acp_prompt(
-            state.inner(),
-            &message,
-            history.as_deref().unwrap_or(&[]),
-        )
-        .await?;
-        return Ok(CopilotReply {
-            reply,
-            model: provider.model,
-            provider: provider.id,
-            mode: mode.as_str().to_string(),
-            tool_calls: vec![],
-            pending_approvals: vec![],
-        });
-    }
-
-    let system_prompt = copilot_tools::system_prompt(&state, &runtime_paths, mode);
-
-    let mut trace: Vec<ToolCallTrace> = Vec::new();
-    let state_ref = state.inner();
-    let models_ref = models.inner();
-    let paths_ref = runtime_paths.inner();
-
-    match provider.api_kind.as_str() {
-        "responses" | "chatgpt" => {
-            let tools =
-                chat_tools_to_responses(&copilot_mode::tools_for_mode(tool_schemas(), mode));
-            let mut input: Vec<Value> = vec![json!({
-                "role": "developer",
-                "content": [{"type": "input_text", "text": system_prompt}],
-            })];
-            if let Some(history) = &history {
-                for m in history.iter().rev().take(16).rev() {
-                    let role = if m.role == "assistant" {
-                        "assistant"
-                    } else {
-                        "user"
-                    };
-                    let kind = if role == "assistant" {
-                        "output_text"
-                    } else {
-                        "input_text"
-                    };
-                    input.push(json!({"role": role,
-                        "content": [{"type": kind, "text": m.content}]}));
-                }
+            // ACP providers hand the prompt to an external agent process.
+            if provider.api_kind == "acp" {
+                let reply = crate::commands::acp::acp_prompt(
+                    state.inner(),
+                    &message,
+                    history.as_deref().unwrap_or(&[]),
+                )
+                .await?;
+                return Ok(CopilotReply {
+                    reply,
+                    model: provider.model,
+                    provider: provider.id,
+                    mode: mode.as_str().to_string(),
+                    tool_calls: vec![],
+                    pending_approvals: vec![],
+                });
             }
-            input.push(json!({"role": "user",
-                "content": [{"type": "input_text", "text": message}]}));
 
-            let mut reply_text = String::new();
-            let mut model_name = provider.model.clone();
-            let mut pending_approvals: Vec<PendingApprovalDto> = Vec::new();
-            let mut finished = false;
-            'rounds: for _ in 0..mode.max_rounds() {
-                let resp = if provider.api_kind == "chatgpt" {
-                    crate::chatgpt_auth::responses_round(&state, &provider.model, &input, &tools)
-                        .await?
-                } else {
-                    responses_round(&state.http, &provider, &input, &tools).await?
-                };
-                if let Some(m) = resp.get("model").and_then(|v| v.as_str()) {
-                    model_name = m.to_string();
-                }
-                let output = resp
-                    .get("output")
-                    .and_then(|v| v.as_array())
-                    .cloned()
-                    .unwrap_or_default();
-                let calls: Vec<&Value> = output
-                    .iter()
-                    .filter(|o| o.get("type").and_then(|t| t.as_str()) == Some("function_call"))
-                    .collect();
-                // Collect final text from message/output_text items.
-                for o in &output {
-                    if o.get("type").and_then(|t| t.as_str()) == Some("message") {
-                        if let Some(content) = o.get("content").and_then(|c| c.as_array()) {
-                            reply_text = content
-                                .iter()
-                                .filter_map(|c| c.get("text").and_then(|t| t.as_str()))
-                                .collect::<Vec<_>>()
-                                .join("\n");
+            let system_prompt = copilot_tools::system_prompt(&state, &runtime_paths, mode);
+
+            let mut trace: Vec<ToolCallTrace> = Vec::new();
+            let state_ref = state.inner();
+            let models_ref = models.inner();
+            let paths_ref = runtime_paths.inner();
+
+            match provider.api_kind.as_str() {
+                "responses" | "chatgpt" => {
+                    let tools = chat_tools_to_responses(&copilot_mode::tools_for_mode(
+                        tool_schemas(),
+                        mode,
+                    ));
+                    let mut input: Vec<Value> = vec![json!({
+                        "role": "developer",
+                        "content": [{"type": "input_text", "text": system_prompt}],
+                    })];
+                    if let Some(history) = &history {
+                        for m in history.iter().rev().take(16).rev() {
+                            let role = if m.role == "assistant" {
+                                "assistant"
+                            } else {
+                                "user"
+                            };
+                            let kind = if role == "assistant" {
+                                "output_text"
+                            } else {
+                                "input_text"
+                            };
+                            input.push(json!({"role": role,
+                        "content": [{"type": kind, "text": m.content}]}));
                         }
                     }
-                }
-                if calls.is_empty() {
-                    finished = true;
-                    break;
-                }
-                let mut awaiting = false;
-                for call in calls {
-                    input.push(call.clone());
-                    let name = call.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                    let args: Value = call
-                        .get("arguments")
-                        .and_then(|v| v.as_str())
-                        .and_then(|s| serde_json::from_str(s).ok())
-                        .unwrap_or(json!({}));
-                    let call_id = call
-                        .get("call_id")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    let Some(payload) = dispatch_tool(
-                        name,
-                        &args,
-                        state_ref,
-                        models_ref,
-                        paths_ref,
-                        mode,
-                        &mut trace,
-                        &mut pending_approvals,
-                    )
-                    .await
-                    else {
-                        // Pending approval: keep going so every gated call in this
-                        // round reaches the user, then stop after the round.
-                        awaiting = true;
-                        continue;
-                    };
-                    input.push(json!({
-                        "type": "function_call_output",
-                        "call_id": call_id,
-                        "output": payload.to_string(),
-                    }));
-                }
-                if awaiting {
-                    break 'rounds;
-                }
-            }
-            Ok(CopilotReply {
-                reply: final_text(reply_text, !pending_approvals.is_empty(), finished, mode),
-                model: model_name,
-                provider: provider.id,
-                mode: mode.as_str().to_string(),
-                tool_calls: trace,
-                pending_approvals,
-            })
-        }
-        _ => {
-            // OpenAI chat/completions loop (default + "chat").
-            let tools = copilot_mode::tools_for_mode(tool_schemas(), mode);
-            let mut messages = vec![json!({"role": "system", "content": system_prompt})];
-            if let Some(history) = &history {
-                for m in history.iter().rev().take(16).rev() {
-                    let role = if m.role == "assistant" {
-                        "assistant"
-                    } else {
-                        "user"
-                    };
-                    messages.push(json!({"role": role, "content": m.content}));
-                }
-            }
-            messages.push(json!({"role": "user", "content": message}));
+                    input.push(json!({"role": "user",
+                "content": [{"type": "input_text", "text": message}]}));
 
-            let mut reply_text = String::new();
-            let mut model_name = provider.model.clone();
-            let mut pending_approvals: Vec<PendingApprovalDto> = Vec::new();
-            let mut finished = false;
-            'rounds: for _ in 0..mode.max_rounds() {
-                let resp = chat_round(&state.http, &provider, &messages, &tools).await?;
-                if let Some(m) = resp.get("model").and_then(|v| v.as_str()) {
-                    model_name = m.to_string();
+                    let mut reply_text = String::new();
+                    let mut model_name = provider.model.clone();
+                    let mut pending_approvals: Vec<PendingApprovalDto> = Vec::new();
+                    let mut finished = false;
+                    'rounds: for _ in 0..mode.max_rounds() {
+                        let resp = if provider.api_kind == "chatgpt" {
+                            crate::chatgpt_auth::responses_round(
+                                &state,
+                                &provider.model,
+                                &input,
+                                &tools,
+                            )
+                            .await?
+                        } else {
+                            responses_round(&state.http, &provider, &input, &tools).await?
+                        };
+                        if let Some(m) = resp.get("model").and_then(|v| v.as_str()) {
+                            model_name = m.to_string();
+                        }
+                        let output = resp
+                            .get("output")
+                            .and_then(|v| v.as_array())
+                            .cloned()
+                            .unwrap_or_default();
+                        let calls: Vec<&Value> = output
+                            .iter()
+                            .filter(|o| {
+                                o.get("type").and_then(|t| t.as_str()) == Some("function_call")
+                            })
+                            .collect();
+                        // Collect final text from message/output_text items.
+                        for o in &output {
+                            if o.get("type").and_then(|t| t.as_str()) == Some("message") {
+                                if let Some(content) = o.get("content").and_then(|c| c.as_array()) {
+                                    reply_text = content
+                                        .iter()
+                                        .filter_map(|c| c.get("text").and_then(|t| t.as_str()))
+                                        .collect::<Vec<_>>()
+                                        .join("\n");
+                                }
+                            }
+                        }
+                        if calls.is_empty() {
+                            finished = true;
+                            break;
+                        }
+                        let mut awaiting = false;
+                        for call in calls {
+                            input.push(call.clone());
+                            let name = call.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                            let args: Value = call
+                                .get("arguments")
+                                .and_then(|v| v.as_str())
+                                .and_then(|s| serde_json::from_str(s).ok())
+                                .unwrap_or(json!({}));
+                            let call_id = call
+                                .get("call_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let Some(payload) = dispatch_tool(
+                                name,
+                                &args,
+                                state_ref,
+                                models_ref,
+                                paths_ref,
+                                mode,
+                                &mut trace,
+                                &mut pending_approvals,
+                            )
+                            .await
+                            else {
+                                // Pending approval: keep going so every gated call in this
+                                // round reaches the user, then stop after the round.
+                                awaiting = true;
+                                continue;
+                            };
+                            input.push(json!({
+                                "type": "function_call_output",
+                                "call_id": call_id,
+                                "output": payload.to_string(),
+                            }));
+                        }
+                        if awaiting {
+                            break 'rounds;
+                        }
+                    }
+                    Ok(CopilotReply {
+                        reply: final_text(
+                            reply_text,
+                            !pending_approvals.is_empty(),
+                            finished,
+                            mode,
+                        ),
+                        model: model_name,
+                        provider: provider.id,
+                        mode: mode.as_str().to_string(),
+                        tool_calls: trace,
+                        pending_approvals,
+                    })
                 }
-                let msg = resp
-                    .get("choices")
-                    .and_then(|c| c.as_array())
-                    .and_then(|a| a.first())
-                    .and_then(|c| c.get("message"))
-                    .cloned()
-                    .unwrap_or(json!({}));
-                if let Some(content) = msg.get("content").and_then(|v| v.as_str()) {
-                    reply_text = content.to_string();
-                }
-                let calls = msg
-                    .get("tool_calls")
-                    .and_then(|t| t.as_array())
-                    .cloned()
-                    .unwrap_or_default();
-                if calls.is_empty() {
-                    finished = true;
-                    break;
-                }
-                messages.push(msg);
-                let mut awaiting = false;
-                for call in calls {
-                    let fname = call
-                        .get("function")
-                        .and_then(|f| f.get("name"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
-                    let args: Value = call
-                        .get("function")
-                        .and_then(|f| f.get("arguments"))
-                        .and_then(|v| v.as_str())
-                        .and_then(|s| serde_json::from_str(s).ok())
-                        .unwrap_or(json!({}));
-                    let id = call
-                        .get("id")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    let Some(payload) = dispatch_tool(
-                        fname,
-                        &args,
-                        state_ref,
-                        models_ref,
-                        paths_ref,
-                        mode,
-                        &mut trace,
-                        &mut pending_approvals,
-                    )
-                    .await
-                    else {
-                        // Pending approval: keep going so every gated call in this
-                        // round reaches the user, then stop after the round.
-                        awaiting = true;
-                        continue;
-                    };
-                    messages.push(json!({
-                        "role": "tool", "tool_call_id": id,
-                        "content": payload.to_string(),
-                    }));
-                }
-                if awaiting {
-                    break 'rounds;
+                _ => {
+                    // OpenAI chat/completions loop (default + "chat").
+                    let tools = copilot_mode::tools_for_mode(tool_schemas(), mode);
+                    let mut messages = vec![json!({"role": "system", "content": system_prompt})];
+                    if let Some(history) = &history {
+                        for m in history.iter().rev().take(16).rev() {
+                            let role = if m.role == "assistant" {
+                                "assistant"
+                            } else {
+                                "user"
+                            };
+                            messages.push(json!({"role": role, "content": m.content}));
+                        }
+                    }
+                    messages.push(json!({"role": "user", "content": message}));
+
+                    let mut reply_text = String::new();
+                    let mut model_name = provider.model.clone();
+                    let mut pending_approvals: Vec<PendingApprovalDto> = Vec::new();
+                    let mut finished = false;
+                    'rounds: for _ in 0..mode.max_rounds() {
+                        let resp = chat_round(&state.http, &provider, &messages, &tools).await?;
+                        if let Some(m) = resp.get("model").and_then(|v| v.as_str()) {
+                            model_name = m.to_string();
+                        }
+                        let msg = resp
+                            .get("choices")
+                            .and_then(|c| c.as_array())
+                            .and_then(|a| a.first())
+                            .and_then(|c| c.get("message"))
+                            .cloned()
+                            .unwrap_or(json!({}));
+                        if let Some(content) = msg.get("content").and_then(|v| v.as_str()) {
+                            reply_text = content.to_string();
+                        }
+                        let calls = msg
+                            .get("tool_calls")
+                            .and_then(|t| t.as_array())
+                            .cloned()
+                            .unwrap_or_default();
+                        if calls.is_empty() {
+                            finished = true;
+                            break;
+                        }
+                        messages.push(msg);
+                        let mut awaiting = false;
+                        for call in calls {
+                            let fname = call
+                                .get("function")
+                                .and_then(|f| f.get("name"))
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("");
+                            let args: Value = call
+                                .get("function")
+                                .and_then(|f| f.get("arguments"))
+                                .and_then(|v| v.as_str())
+                                .and_then(|s| serde_json::from_str(s).ok())
+                                .unwrap_or(json!({}));
+                            let id = call
+                                .get("id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let Some(payload) = dispatch_tool(
+                                fname,
+                                &args,
+                                state_ref,
+                                models_ref,
+                                paths_ref,
+                                mode,
+                                &mut trace,
+                                &mut pending_approvals,
+                            )
+                            .await
+                            else {
+                                // Pending approval: keep going so every gated call in this
+                                // round reaches the user, then stop after the round.
+                                awaiting = true;
+                                continue;
+                            };
+                            messages.push(json!({
+                                "role": "tool", "tool_call_id": id,
+                                "content": payload.to_string(),
+                            }));
+                        }
+                        if awaiting {
+                            break 'rounds;
+                        }
+                    }
+                    Ok(CopilotReply {
+                        reply: final_text(
+                            reply_text,
+                            !pending_approvals.is_empty(),
+                            finished,
+                            mode,
+                        ),
+                        model: model_name,
+                        provider: provider.id,
+                        mode: mode.as_str().to_string(),
+                        tool_calls: trace,
+                        pending_approvals,
+                    })
                 }
             }
-            Ok(CopilotReply {
-                reply: final_text(reply_text, !pending_approvals.is_empty(), finished, mode),
-                model: model_name,
-                provider: provider.id,
-                mode: mode.as_str().to_string(),
-                tool_calls: trace,
-                pending_approvals,
-            })
-        }
-    }
+        })
+        .await
 }
 
 #[cfg(test)]
@@ -2170,6 +2190,40 @@ mod approval_flow_tests {
             "{}",
             trace[0].detail
         );
+    }
+
+    #[tokio::test]
+    async fn an_approval_belongs_to_the_chat_turn_that_asked_for_it() {
+        let (state, paths) = test_state("flow-turns").await;
+        let in_turn = |turn: &'static str| {
+            copilot_tools::TURN.scope(
+                turn.to_string(),
+                run(
+                    &state,
+                    &paths,
+                    ChatMode::Review,
+                    "delete_automation",
+                    json!({"id": "none"}),
+                ),
+            )
+        };
+        copilot_tools::begin_turn(&state, "first");
+        let (_, _, first) = in_turn("first").await;
+        // Another chat starts a turn while the first card is still waiting.
+        copilot_tools::begin_turn(&state, "second");
+        let (_, _, second) = in_turn("second").await;
+        assert_ne!(first[0].key, second[0].key);
+
+        state
+            .copilot_approvals
+            .lock()
+            .unwrap()
+            .insert(first[0].key.clone());
+
+        let (out, _, pending) = in_turn("second").await;
+        assert!(out.is_none() && pending.len() == 1, "not approved for it");
+        let (_, _, pending) = in_turn("first").await;
+        assert!(pending.is_empty(), "the approval is still there");
     }
 
     #[tokio::test]

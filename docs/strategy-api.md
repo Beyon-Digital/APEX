@@ -1,5 +1,11 @@
 # Strategy API Reference — APEX Python SDK
 
+> **What the runtime does today.** Strategies receive `on_bar` only (1m, 5m or 15m bars sampled from
+> quotes, volume unavailable live), may signal `long` or `flat`, and have `sma` and `rsi` indicators;
+> any other indicator name returns NaN. The worker speaks JSON lines over stdin and stdout. The parts
+> of this document about `on_tick`, short signals, other indicators and msgpack over a Unix socket
+> describe planned behaviour.
+
 Complete reference for the `apex_sdk` Python package used to build trading
 strategies that run inside the APEX terminal.
 

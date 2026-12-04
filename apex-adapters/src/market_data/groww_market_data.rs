@@ -95,6 +95,11 @@ impl GrowwMarketDataAdapter {
 
 #[async_trait]
 impl MarketDataPort for GrowwMarketDataAdapter {
+    /// Only symbols that name an Indian exchange. Without this the feed claimed every ticker.
+    fn supports_symbol(&self, symbol: &Symbol) -> bool {
+        crate::kite::is_explicit_indian_symbol(&symbol.0)
+    }
+
     fn subscription_ready(&self) -> bool {
         self.is_authenticated()
     }
@@ -369,5 +374,16 @@ mod tests {
         assert!(!adapter.is_authenticated());
         adapter.set_access_token("test_token".to_string());
         assert!(adapter.is_authenticated());
+    }
+
+    #[test]
+    fn only_indian_symbols_are_claimed() {
+        let adapter = GrowwMarketDataAdapter::new("test_key".to_string(), None).unwrap();
+        let claims = |s: &str| adapter.supports_symbol(&Symbol(s.into()));
+        assert!(claims("RELIANCE.NS"));
+        assert!(claims("TCS.BO"));
+        for other in ["AAPL", "BTC-USD", "BTCUSDT", "^GSPC"] {
+            assert!(!claims(other), "{other}");
+        }
     }
 }

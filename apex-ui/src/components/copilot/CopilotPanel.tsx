@@ -1,7 +1,7 @@
-import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState, useEffect } from 'react';
 import { approveCopilotTools, copilotChat } from '../../lib/tauri';
 import type { CopilotMessageDto } from '../../lib/types';
-import { useCopilotMode, useCopilotSessions, type ChatEntry } from '../../stores/copilotSessions';
+import { useCopilotMode, useCopilotSessions, type ChatEntry, APPROVAL_TTL_MS } from '../../stores/copilotSessions';
 import { CopyButton, Markdown } from './Markdown';
 import { ToolGroup } from './ToolGroup';
 import { TOOL_LABELS } from './toolLabels';
@@ -28,8 +28,22 @@ const ApprovalCard: React.FC<{
   entry: ChatEntry;
   onApprove: (entry: ChatEntry) => void;
   onDeny: (entry: ChatEntry) => void;
-}> = ({ entry, onApprove, onDeny }) => {
+  /** Only the newest message of a chat can still be answered. */
+  isLatest: boolean;
+}> = ({ entry, onApprove, onDeny, isLatest }) => {
   const approvals = entry.pendingApprovals ?? [];
+  const expiresAt = (entry.pendingSince ?? 0) + APPROVAL_TTL_MS;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const left = expiresAt - Date.now();
+    if (left <= 0) {
+      setNow(Date.now());
+      return;
+    }
+    const timer = setTimeout(() => setNow(Date.now()), left);
+    return () => clearTimeout(timer);
+  }, [expiresAt]);
+  const expired = !isLatest || now >= expiresAt;
   return (
     <div
       className="mt-1.5 rounded border border-warning/50 bg-warning/10 px-2 py-1.5 text-[11px]"
@@ -43,7 +57,14 @@ const ApprovalCard: React.FC<{
           <span className={a.detail.startsWith('[LIVE') ? 'font-bold text-bear' : ''}>{TOOL_LABELS[a.name] ?? a.name}</span> · {a.detail}
         </div>
       ))}
-      {entry.approvalState === 'pending' ? (
+      {entry.approvalError && (
+        <div className="mt-1 text-[10px] text-bear" role="alert">{entry.approvalError}</div>
+      )}
+      {entry.approvalState === 'pending' && expired ? (
+        <div className="mt-1 text-[10px] text-text-muted" data-testid="copilot-approval-expired">
+          This request has expired. Ask again to get a new one.
+        </div>
+      ) : entry.approvalState === 'pending' ? (
         <div className="mt-1.5 flex gap-2">
           <button
             onClick={() => onApprove(entry)}
@@ -72,10 +93,11 @@ const ApprovalCard: React.FC<{
 const MessageRow: React.FC<{
   entry: ChatEntry;
   canRetry: boolean;
+  isLatest: boolean;
   onApprove: (entry: ChatEntry) => void;
   onDeny: (entry: ChatEntry) => void;
   onRetry: (entry: ChatEntry) => void;
-}> = ({ entry, canRetry, onApprove, onDeny, onRetry }) => {
+}> = ({ entry, canRetry, isLatest, onApprove, onDeny, onRetry }) => {
   if (entry.role === 'user') {
     return (
       <div className="flex justify-end">
@@ -97,7 +119,7 @@ const MessageRow: React.FC<{
       >
         {entry.toolCalls && entry.toolCalls.length > 0 && <ToolGroup calls={entry.toolCalls} />}
         {entry.pendingApprovals && entry.pendingApprovals.length > 0 && (
-          <ApprovalCard entry={entry} onApprove={onApprove} onDeny={onDeny} />
+          <ApprovalCard entry={entry} onApprove={onApprove} onDeny={onDeny} isLatest={isLatest} />
         )}
         {entry.error ? (
           <p className="whitespace-pre-wrap break-words text-[13px]">{entry.content}</p>
@@ -219,6 +241,7 @@ export const CopilotPanel: React.FC = () => {
         toolCalls: reply.tool_calls,
         pendingApprovals: reply.pending_approvals,
         approvalState: reply.pending_approvals.length > 0 ? 'pending' : undefined,
+        pendingSince: reply.pending_approvals.length > 0 ? Date.now() : undefined,
         usedMode: reply.mode && reply.mode !== mode ? reply.mode : undefined,
         prompt: message,
         turnId,
@@ -241,12 +264,18 @@ export const CopilotPanel: React.FC = () => {
       const keys = (entry.pendingApprovals ?? []).map((a) => a.key);
       const prompt = entry.prompt ?? '';
       const turnId = entry.turnId;
-      useCopilotSessions.getState().updateEntry(sessionId, entry.id, { approvalState: 'approved' });
+      useCopilotSessions.getState().updateEntry(sessionId, entry.id, { approvalState: 'approved', approvalError: undefined });
       void approveCopilotTools(keys)
         .then(() => {
           if (prompt) return send(sessionId, prompt, true, turnId);
         })
-        .catch(() => undefined);
+        .catch((err) => {
+          // Give the card back with the reason, rather than leaving it "continuing" for ever.
+          useCopilotSessions.getState().updateEntry(sessionId, entry.id, {
+            approvalState: 'pending',
+            approvalError: typeof err === 'string' ? err : err instanceof Error ? err.message : 'The approval was not accepted',
+          });
+        });
     },
     [send],
   );
@@ -301,6 +330,7 @@ export const CopilotPanel: React.FC = () => {
               key={entry.id}
               entry={entry}
               canRetry={entry === lastEntry && !busy}
+              isLatest={entry === lastEntry}
               onApprove={handleApprove}
               onDeny={handleDeny}
               onRetry={handleRetry}

@@ -254,6 +254,7 @@ test.describe('Live safeguards in the real layout', () => {
     await input.click();
     await input.fill('SELL AAPL 5 STOP 300');
     await input.press('Enter');
+    await page.getByTestId('command-bar-confirm-yes').click();
     await expect(page.getByTestId('command-bar-feedback')).toContainText('Order placed');
     const request = await page.evaluate(() => {
       const log = (window as unknown as { __ipcLog: { cmd: string; args: { request: Record<string, unknown> } }[] }).__ipcLog;
@@ -308,5 +309,22 @@ test.describe('AI provider API keys', () => {
     await expect(page.getByTestId('llm-key-save-openrouter')).toBeDisabled();
     await page.getByTestId('llm-key-unlock-openrouter').click();
     await expect(page.getByTestId('vault-gate')).toBeVisible();
+  });
+});
+
+test.describe('Adapters that are not safe for live orders', () => {
+  test('the order ticket says why and will not send', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForLoadState('networkidle');
+    await page.getByTestId('order-broker-select').selectOption('angel_one');
+    await page.getByTestId('order-symbol-input').fill('RELIANCE.NS');
+    await page.getByTestId('order-quantity-input').fill('1');
+
+    await expect(page.getByTestId('order-broker-blocked')).toContainText('Live orders are disabled for Angel One');
+    await expect(page.getByTestId('order-submit-button')).toBeDisabled();
+
+    await page.getByTestId('order-broker-select').selectOption('paper');
+    await expect(page.getByTestId('order-broker-blocked')).toHaveCount(0);
+    await expect(page.getByTestId('order-submit-button')).toBeEnabled();
   });
 });

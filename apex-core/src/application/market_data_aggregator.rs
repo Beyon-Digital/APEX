@@ -66,6 +66,8 @@ pub struct MarketDataAggregator {
     /// Aged market closes for display only; never published or used to fill orders.
     reference_quote_cache: Arc<DashMap<String, Quote>>,
     tick_buffer: Arc<Mutex<Vec<Tick>>>,
+    /// Off unless asked for: see [`set_persist_ticks`](Self::set_persist_ticks).
+    persist_ticks: bool,
     symbol_map: HashMap<String, String>,
     /// Symbols each adapter is already streaming — repeat `start` calls only
     /// forward the delta so adapters don't stack duplicate sockets/pollers.
@@ -99,6 +101,7 @@ impl MarketDataAggregator {
             quote_cache: Arc::new(DashMap::new()),
             reference_quote_cache: Arc::new(DashMap::new()),
             tick_buffer: Arc::new(Mutex::new(Vec::new())),
+            persist_ticks: false,
             symbol_map: HashMap::new(),
             subscribed_symbols: Arc::new(DashMap::new()),
             flush_task_started: Arc::new(AtomicBool::new(false)),
@@ -263,6 +266,11 @@ impl MarketDataAggregator {
     }
 
     /// Attach a storage backend for durable tick persistence.
+    /// Store every tick in the attached storage.
+    pub fn set_persist_ticks(&mut self, persist: bool) {
+        self.persist_ticks = persist;
+    }
+
     pub fn set_storage(&mut self, storage: Arc<dyn StoragePort>) {
         self.storage = Some(storage);
     }
@@ -361,6 +369,7 @@ impl MarketDataAggregator {
             let bus = self.bus.clone();
             let quote_cache = self.quote_cache.clone();
             let reference_quote_cache = self.reference_quote_cache.clone();
+            let persist_ticks = self.persist_ticks && self.storage.is_some();
             let tick_buffer = self.tick_buffer.clone();
             let data_quality_checker = self.data_quality_checker.clone();
             let subscribed_symbols = self.subscribed_symbols.clone();
@@ -481,7 +490,9 @@ impl MarketDataAggregator {
                     });
 
                     // Add to tick buffer for batch write
-                    tick_buffer.lock().await.push(tick_clone);
+                    if persist_ticks {
+                        tick_buffer.lock().await.push(tick_clone);
+                    }
                 }
                 // Only clean up if this adapter registration is still the current one; a
                 // replaced adapter's dying stream must not wipe the new one's state.
@@ -754,6 +765,66 @@ mod tests {
         assert!(agg.get_cached_quote("AAPL").is_none());
         assert_eq!(agg.get_display_quote("AAPL").unwrap().last, 150.5);
         assert!(events.try_recv().is_err());
+    }
+
+    #[derive(Default)]
+    struct TickCounter(std::sync::atomic::AtomicUsize);
+    #[async_trait::async_trait]
+    impl StoragePort for TickCounter {
+        async fn write_ticks(&self, ticks: &[Tick]) -> Result<()> {
+            self.0.fetch_add(ticks.len(), Ordering::SeqCst);
+            Ok(())
+        }
+        async fn write_ohlcv(&self, _: &[OHLCV]) -> Result<()> {
+            Ok(())
+        }
+        async fn query_ohlcv(&self, _: OHLCVQuery) -> Result<Vec<OHLCV>> {
+            Ok(vec![])
+        }
+        async fn write_order(&self, _: &Order) -> Result<()> {
+            Ok(())
+        }
+        async fn update_order(&self, _: &Order) -> Result<()> {
+            Ok(())
+        }
+        async fn query_orders(&self, _: OrderQuery) -> Result<Vec<Order>> {
+            Ok(vec![])
+        }
+        async fn write_position(&self, _: &Position) -> Result<()> {
+            Ok(())
+        }
+        async fn query_positions(&self, _: &str) -> Result<Vec<Position>> {
+            Ok(vec![])
+        }
+    }
+
+    async fn ticks_written(persist: Option<bool>) -> usize {
+        let storage = Arc::new(TickCounter::default());
+        let mut agg = MarketDataAggregator::new(Arc::new(MessageBus::new()));
+        agg.set_storage(storage.clone());
+        if let Some(persist) = persist {
+            agg.set_persist_ticks(persist);
+        }
+        agg.add_adapter(Arc::new(TickAdapter(vec![Tick {
+            time: Utc::now(),
+            symbol: Symbol("AAPL".into()),
+            bid: 150.0,
+            ask: 151.0,
+            last: 150.5,
+            volume: 12,
+            source: "test".into(),
+            open: None,
+            change_pct: None,
+        }])));
+        agg.start(&[Symbol("AAPL".into())]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        storage.0.load(Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn ticks_are_only_stored_when_asked_for() {
+        assert_eq!(ticks_written(None).await, 0);
+        assert_eq!(ticks_written(Some(true)).await, 1);
     }
 
     #[test]

@@ -1,250 +1,135 @@
-# Adapter Guide — Implementing a New Broker Adapter
+# Adapter guide: adding a broker adapter
 
-This guide walks through implementing a custom broker adapter for APEX.
-Adapters are the bridge between APEX's order management and your broker's API.
+How adapters are wired **today**. A plugin SDK that replaces most of these steps is planned; see
+[the upgrade design](superpowers/specs/2026-12-04-apex-studio-upgrade-design.md).
 
-## Current runtime wiring
+## The ports
 
-- The desktop app currently registers adapters in `apex-tauri/src/state.rs`.
-- The canonical local execution broker ID is **`paper`**.
-- Keep broker IDs stable across Rust, Tauri DTOs, UI stores, and Playwright selectors. The paper adapter lives in `paper_trading.rs`, but the runtime ID exposed to the rest of the app is `paper`.
-- Local verification in this repo currently focuses on **paper/local flows first**, with live-broker adapters enabled behind configuration and session-token gating.
+Adapters implement traits in `apex-core/src/ports/` and live in `apex-adapters/src/`:
 
-## Architecture Overview
+- `ExecutionPort` (`execution.rs`): placing, changing and cancelling orders, positions and balance.
+  Methods with defaults cover open-order listing, holdings, realised P&L, pushed order updates and
+  finding an order by its tag.
+- `MarketDataPort` (`market_data.rs`): subscribe, unsubscribe, snapshot and history, plus
+  `supports_symbol` and `priority`, which decide which feed serves a ticker.
 
-APEX uses a **hexagonal architecture** (ports & adapters). The core engine
-defines port traits in `apex-core/src/ports/`, and adapters implement them in
-`apex-adapters/src/`.
+Rules an execution adapter must follow:
 
-```
-┌──────────────────────────────────────────────┐
-│                  APEX Core                   │
-│                                              │
-│  ┌──────────┐    ┌───────────────────────┐   │
-│  │ Risk     │    │ Order Trade Manager   │   │
-│  │ Engine   │───▶│ (OTM)                │   │
-│  └──────────┘    └──────────┬────────────┘   │
-│                             │                │
-│              ┌──────────────┴──────────┐     │
-│              │     ExecutionPort       │     │
-│              │     (trait / port)      │     │
-│              └──────────────┬──────────┘     │
-└─────────────────────────────┼────────────────┘
-                              │
-              ┌───────────────┼───────────────┐
-              │               │               │
-         ┌────▼───┐    ┌─────▼────┐    ┌─────▼────┐
-         │ Paper  │    │ MockBrkr │    │ Your    │
-         │Trading │    │ Adapter  │    │ Adapter │
-         └────────┘    └──────────┘    └─────────┘
-```
+- If a placement may have reached the broker but you cannot tell (timeout, dropped connection,
+  server error), return `OutcomeUnknown` with the tag you sent, and implement
+  `find_order_by_client_tag`. A plain error means the order was **not** placed.
+- Never report success for a cancel or change the broker refused.
+- `modify_order` must not cancel an order it cannot replace.
+- Set `Order::broker_id` to your own id.
+- Override `MarketDataPort::supports_symbol`; the default claims every ticker.
 
-## Port Traits
-
-### ExecutionPort
-
-Every broker adapter must implement `ExecutionPort`:
-
-```rust
-// apex-core/src/ports/execution.rs
-
-#[async_trait]
-pub trait ExecutionPort: Send + Sync {
-    /// Place a new order — returns the broker-assigned order ID
-    async fn place_order(&self, order: &NewOrderRequest) -> Result<OrderId>;
-
-    /// Cancel an existing order
-    async fn cancel_order(&self, order_id: &OrderId) -> Result<()>;
-
-    /// Modify an existing order (price, quantity, etc.)
-    async fn modify_order(&self, order_id: &OrderId, params: &ModifyParams) -> Result<()>;
-
-    /// Get the current status of an order
-    async fn get_order_status(&self, order_id: &OrderId) -> Result<Order>;
-
-    /// Get all current positions
-    async fn get_positions(&self) -> Result<Vec<Position>>;
-
-    /// Get account balance
-    async fn get_account_balance(&self) -> Result<AccountBalance>;
-
-    /// Unique broker identifier (e.g., "mock_broker")
-    fn broker_id(&self) -> &'static str;
-
-    /// Supported order types for this broker
-    fn supported_order_types(&self) -> &[OrderType];
-
-    /// Current health status
-    fn health(&self) -> AdapterHealth;
-}
-```
-
-### MarketDataPort (optional)
-
-If your broker also provides market data:
-
-```rust
-// apex-core/src/ports/market_data.rs
-
-#[async_trait]
-pub trait MarketDataPort: Send + Sync {
-    async fn subscribe(&self, symbols: &[Symbol]) -> Result<TickStream>;
-    async fn unsubscribe(&self, symbols: &[Symbol]) -> Result<()>;
-    async fn get_snapshot(&self, symbol: &Symbol) -> Result<Quote>;
-    async fn get_historical_ohlcv(
-        &self,
-        symbol: &Symbol,
-        timeframe: Timeframe,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
-    ) -> Result<Vec<OHLCV>>;
-    fn adapter_id(&self) -> &'static str;
-    fn health(&self) -> AdapterHealth;
-}
-```
-
-## Step-by-Step: MockBroker Adapter
-
-Let's build a complete `MockBroker` adapter from scratch.
-
-### Step 1 — Create the adapter file
+## A minimal execution adapter
 
 Create `apex-adapters/src/execution/mock_broker.rs`:
 
 ```rust
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use anyhow::{anyhow, Result};
-use async_trait::async_trait;
-use chrono::Utc;
-use tokio::sync::RwLock;
-use uuid::Uuid;
-
 use apex_core::domain::models::*;
 use apex_core::ports::execution::ExecutionPort;
 use apex_core::ports::market_data::AdapterHealth;
+use async_trait::async_trait;
+use chrono::Utc;
+use tokio::sync::RwLock;
 
-/// A mock broker adapter for testing and development.
-/// Simulates order placement with configurable fill behavior.
+/// A broker that fills market orders at once and rests everything else.
+#[derive(Default)]
 pub struct MockBrokerAdapter {
-    state: Arc<RwLock<MockState>>,
-    fill_probability: f64,
-}
-
-struct MockState {
-    orders: HashMap<String, Order>,
-    positions: HashMap<String, Position>,
-    balance: AccountBalance,
-}
-
-impl MockBrokerAdapter {
-    /// Create a new MockBrokerAdapter.
-    ///
-    /// `fill_probability` — probability (0.0–1.0) that an order fills
-    /// immediately on placement.
-    pub fn new(fill_probability: f64) -> Self {
-        Self {
-            state: Arc::new(RwLock::new(MockState {
-                orders: HashMap::new(),
-                positions: HashMap::new(),
-                balance: AccountBalance {
-                    total_value: 1_000_000.0,
-                    cash: 1_000_000.0,
-                    margin_used: 0.0,
-                    margin_available: 1_000_000.0,
-                    unrealized_pnl: 0.0,
-                    realized_pnl: 0.0,
-                    currency: "INR".into(),
-                },
-            })),
-            fill_probability,
-        }
-    }
+    orders: RwLock<HashMap<String, Order>>,
 }
 
 #[async_trait]
 impl ExecutionPort for MockBrokerAdapter {
-    async fn place_order(&self, order: &NewOrderRequest) -> Result<OrderId> {
-        let id = Uuid::new_v4().to_string();
-        let mut state = self.state.write().await;
-
-        let status = if rand_fill(self.fill_probability) {
-            OrderStatus::Filled
-        } else {
-            OrderStatus::Pending
-        };
-
-        let new_order = Order {
+    async fn place_order(&self, request: &NewOrderRequest) -> Result<OrderId> {
+        let id = OrderId(uuid::Uuid::new_v4().to_string());
+        let filled = request.order_type == OrderType::Market;
+        let now = Utc::now();
+        let order = Order {
             id: id.clone(),
-            symbol: order.symbol.clone(),
-            side: order.side.clone(),
-            order_type: order.order_type.clone(),
-            quantity: order.quantity,
-            price: order.price,
-            stop_price: order.stop_price,
-            status,
-            filled_qty: if status == OrderStatus::Filled {
-                order.quantity
+            symbol: request.symbol.clone(),
+            side: request.side.clone(),
+            order_type: request.order_type.clone(),
+            quantity: request.quantity,
+            price: request.price,
+            stop_price: request.stop_price,
+            status: if filled {
+                OrderStatus::Filled
+            } else {
+                OrderStatus::Open
+            },
+            filled_qty: if filled { request.quantity } else { 0.0 },
+            avg_price: if filled {
+                request.price.unwrap_or(100.0)
             } else {
                 0.0
             },
-            avg_price: order.price.unwrap_or(100.0),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: now,
+            updated_at: now,
             broker_id: "mock_broker".into(),
-            source: order.source.clone(),
+            source: request.tag.clone().unwrap_or_else(|| "api".into()),
+            rejection_reason: None,
         };
-
-        state.orders.insert(id.clone(), new_order);
+        self.orders.write().await.insert(id.0.clone(), order);
         Ok(id)
     }
 
     async fn cancel_order(&self, order_id: &OrderId) -> Result<()> {
-        let mut state = self.state.write().await;
-        let order = state
-            .orders
-            .get_mut(order_id)
-            .ok_or_else(|| anyhow!("Order not found: {order_id}"))?;
+        let mut orders = self.orders.write().await;
+        let order = orders
+            .get_mut(&order_id.0)
+            .ok_or_else(|| anyhow!("Unknown order {}", order_id.0))?;
+        if order.status == OrderStatus::Filled {
+            return Err(anyhow!("Order {} is already filled", order_id.0));
+        }
         order.status = OrderStatus::Cancelled;
         order.updated_at = Utc::now();
         Ok(())
     }
 
     async fn modify_order(&self, order_id: &OrderId, params: &ModifyParams) -> Result<()> {
-        let mut state = self.state.write().await;
-        let order = state
-            .orders
-            .get_mut(order_id)
-            .ok_or_else(|| anyhow!("Order not found: {order_id}"))?;
-
-        if let Some(price) = params.new_price {
+        let mut orders = self.orders.write().await;
+        let order = orders
+            .get_mut(&order_id.0)
+            .ok_or_else(|| anyhow!("Unknown order {}", order_id.0))?;
+        if let Some(price) = params.price {
             order.price = Some(price);
         }
-        if let Some(qty) = params.new_quantity {
-            order.quantity = qty;
+        if let Some(quantity) = params.quantity {
+            order.quantity = quantity;
         }
         order.updated_at = Utc::now();
         Ok(())
     }
 
     async fn get_order_status(&self, order_id: &OrderId) -> Result<Order> {
-        let state = self.state.read().await;
-        state
-            .orders
-            .get(order_id)
+        self.orders
+            .read()
+            .await
+            .get(&order_id.0)
             .cloned()
-            .ok_or_else(|| anyhow!("Order not found: {order_id}"))
+            .ok_or_else(|| anyhow!("Unknown order {}", order_id.0))
     }
 
     async fn get_positions(&self) -> Result<Vec<Position>> {
-        let state = self.state.read().await;
-        Ok(state.positions.values().cloned().collect())
+        Ok(Vec::new())
     }
 
     async fn get_account_balance(&self) -> Result<AccountBalance> {
-        let state = self.state.read().await;
-        Ok(state.balance.clone())
+        Ok(AccountBalance {
+            total_value: 1_000_000.0,
+            cash: 1_000_000.0,
+            margin_used: 0.0,
+            margin_available: 1_000_000.0,
+            unrealized_pnl: 0.0,
+            realized_pnl: 0.0,
+            currency: "INR".into(),
+        })
     }
 
     fn broker_id(&self) -> &'static str {
@@ -259,99 +144,57 @@ impl ExecutionPort for MockBrokerAdapter {
         AdapterHealth::Healthy
     }
 }
-
-fn rand_fill(probability: f64) -> bool {
-    // Simple deterministic mock — always fills if probability >= 0.5
-    probability >= 0.5
-}
 ```
 
-### Step 2 — Register in the module
-
-Add the adapter to `apex-adapters/src/execution/mod.rs`:
-
-```rust
-pub mod paper_trading;
-pub mod mock_broker;  // ← add this line
-```
-
-### Step 3 — Add configuration
-
-Add a section to `config/apex.toml`:
-
-```toml
-[execution.mock_broker]
-fill_probability = 0.8
-```
-
-### Step 4 — Wire it up
-
-In the current desktop runtime (`apex-tauri/src/state.rs`), register the new
-adapter alongside the existing broker map:
-
-```rust
-let execution: Arc<dyn ExecutionPort> = match config.execution.adapter.as_str() {
-    "paper" => Arc::new(PaperTradingAdapter::new()),
-    "mock_broker" => Arc::new(MockBrokerAdapter::new(0.8)),
-    other => panic!("Unknown execution adapter: {other}"),
-};
-```
-
-## Key Domain Types
-
-The core domain models live in `apex-core/src/domain/models.rs`. Here are the
-ones your adapter will interact with:
-
-| Type               | Purpose                                    |
-| ------------------ | ------------------------------------------ |
-| `NewOrderRequest`  | Incoming order from user or strategy       |
-| `Order`            | Full order record with status tracking     |
-| `OrderId`          | `String` alias for order identifiers       |
-| `OrderStatus`      | Enum: Pending, Filled, Cancelled, Rejected |
-| `OrderType`        | Enum: Market, Limit, Stop, StopLimit       |
-| `Position`         | Current position in a symbol               |
-| `AccountBalance`   | Cash, margin, P&L summary                  |
-| `ModifyParams`     | Price/quantity change request              |
-| `AdapterHealth`    | Healthy, Degraded(reason), Unhealthy(err)  |
-
-## Testing Your Adapter
-
-Write integration tests in `apex-adapters/tests/`:
+and a test (here in the same file or under `apex-adapters/tests/`):
 
 ```rust
 #[tokio::test]
-async fn test_mock_broker_place_and_cancel() {
-    let adapter = MockBrokerAdapter::new(1.0); // always fill
-
-    let request = NewOrderRequest {
-        symbol: "TEST.NS".into(),
-        side: Side::Buy,
-        order_type: OrderType::Market,
-        quantity: 10.0,
-        price: None,
-        stop_price: None,
-        source: "test".into(),
-    };
-
-    let order_id = adapter.place_order(&request).await.unwrap();
-    let order = adapter.get_order_status(&order_id).await.unwrap();
-    assert_eq!(order.status, OrderStatus::Filled);
-
-    // Cancel should fail on filled orders (or succeed if your broker allows it)
-    adapter.cancel_order(&order_id).await.unwrap();
-    let updated = adapter.get_order_status(&order_id).await.unwrap();
-    assert_eq!(updated.status, OrderStatus::Cancelled);
+async fn places_and_cancels() {
+    let adapter = MockBrokerAdapter::default();
+    let id = adapter
+        .place_order(&NewOrderRequest {
+            symbol: Symbol("TEST.NS".into()),
+            side: OrderSide::Buy,
+            order_type: OrderType::Limit,
+            quantity: 10.0,
+            price: Some(100.0),
+            stop_price: None,
+            tag: None,
+            broker_params: None,
+        })
+        .await
+        .unwrap();
+    adapter.cancel_order(&id).await.unwrap();
+    assert_eq!(
+        adapter.get_order_status(&id).await.unwrap().status,
+        OrderStatus::Cancelled
+    );
 }
 ```
 
+## Wiring it in
+
+There is no registry yet, so a new broker id has to be added in each of these places:
+
+1. `apex-adapters/src/execution/mod.rs` (and `market_data/mod.rs`): declare the module.
+2. `apex-tauri/src/broker_runtime.rs`: `CONFIGURABLE_BROKERS`, `session_token_field`, an arm in
+   `build_broker`, a variant in `ExecutionHandle` / `MarketDataHandle` and their match arms, and
+   `live_block_reason` while the adapter is not yet safe for live orders.
+3. `apex-tauri/src/commands/adapters.rs`: the credential form schema.
+4. `apex-tauri/src/validation.rs` and `commands/settings.rs`: the accepted ids.
+5. `apex-tauri/src/commands/market.rs`: feed name and quality (market data).
+6. `apex-tauri/src/commands/signal_policy.rs`: whether the broker can short.
+7. `apex-ui/src/lib/feeds.ts` and `components/workspace/Workspace.tsx`: labels.
+8. `apex-ui/src/lib/tauri.ts`: browser-mock entries used by the UI tests.
+
+Credentials are entered in the app and stored in the encrypted vault; `config/apex.toml` does not
+configure adapters, and unknown sections in it are ignored.
+
 ## Checklist
 
-- [ ] Implement `ExecutionPort` trait
-- [ ] Return meaningful errors (not panics) for invalid operations
-- [ ] Implement `health()` to report adapter status
-- [ ] Add to `execution/mod.rs`
-- [ ] Add configuration section to `apex.toml`
-- [ ] Wire up in the application bootstrap
-- [ ] Write integration tests
-- [ ] Handle reconnection for network-based brokers
-- [ ] Log all order state transitions with `tracing`
+- [ ] Unknown outcomes, refusals and rejections are told apart
+- [ ] Reconnects, rate limits and request timeouts for network brokers
+- [ ] `health()` reports the real state
+- [ ] No panics on unexpected replies
+- [ ] Tests against a recorded or mock server (see the Zerodha adapter's `wiremock` tests)

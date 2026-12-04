@@ -6,7 +6,9 @@ edition = "2021"
 [dependencies]
 apex-core = { path = "../apex-core" }
 apex-adapters = { path = "../apex-adapters" }
-tauri = { version = "2", features = ["devtools"] }
+# No "devtools" feature: Tauri still enables the inspector in debug builds, and a release build
+# must not let anyone at the machine call the order commands from a console.
+tauri = { version = "2", features = [] }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

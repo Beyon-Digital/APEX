@@ -78,6 +78,9 @@ jobs:
       - name: typecheck + build
         run: bun run build
 
+      - name: no mock code in the production bundle
+        run: bun run check:bundle
+
   python:
     name: Python sidecar (pytest)
     runs-on: ubuntu-22.04

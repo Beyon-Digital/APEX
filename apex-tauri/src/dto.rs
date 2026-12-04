@@ -867,6 +867,9 @@ pub struct BrokerConnectionDto {
     /// when `[automations] allow_live_shorting` is on and its adapter supports shorting.
     #[serde(default)]
     pub can_short: bool,
+    /// Why live orders cannot be placed through this broker, when they cannot.
+    #[serde(default)]
+    pub live_blocked_reason: Option<String>,
 }
 
 /// One point of an indicator/quant series, aligned to a bar time (RFC3339).
@@ -1048,6 +1051,7 @@ mod tests {
             token_field_label: String::new(),
             message: "Paper trading is available".into(),
             can_short: true,
+            live_blocked_reason: None,
         };
 
         let json = serde_json::to_string(&dto).unwrap();

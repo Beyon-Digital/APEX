@@ -130,6 +130,16 @@ impl RobinhoodMarketDataAdapter {
 
 #[async_trait]
 impl MarketDataPort for RobinhoodMarketDataAdapter {
+    /// Plain US tickers only: letters, with an optional share class such as `BRK.B`.
+    fn supports_symbol(&self, symbol: &Symbol) -> bool {
+        if crate::kite::is_explicit_indian_symbol(&symbol.0) {
+            return false;
+        }
+        let (name, class) = symbol.0.split_once('.').unwrap_or((symbol.0.as_str(), ""));
+        let letters = |s: &str| s.chars().all(|c| c.is_ascii_alphabetic());
+        (1..=5).contains(&name.len()) && letters(name) && class.len() <= 1 && letters(class)
+    }
+
     fn subscription_ready(&self) -> bool {
         self.is_authenticated()
     }
@@ -403,5 +413,25 @@ mod tests {
         assert!(!adapter.is_authenticated());
         adapter.set_access_token("test_token".to_string());
         assert!(adapter.is_authenticated());
+    }
+
+    #[test]
+    fn only_plain_us_tickers_are_claimed() {
+        let adapter = RobinhoodMarketDataAdapter::new(None).unwrap();
+        let claims = |s: &str| adapter.supports_symbol(&Symbol(s.into()));
+        assert!(claims("AAPL"));
+        assert!(claims("BRK.B"));
+        for other in [
+            "RELIANCE.NS",
+            "TCS.BO",
+            "NSE:INFY",
+            "BTC-USD",
+            "BTC/USDT",
+            "^GSPC",
+            "EURUSD=X",
+            "GC=F",
+        ] {
+            assert!(!claims(other), "{other}");
+        }
     }
 }

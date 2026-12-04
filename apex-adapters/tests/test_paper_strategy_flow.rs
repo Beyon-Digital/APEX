@@ -1,8 +1,12 @@
 //! Exercise the same order manager and paper adapter used by live Python signals.
-use apex_adapters::execution::paper_trading::PaperTradingAdapter;
+use apex_adapters::{
+    execution::paper_trading::PaperTradingAdapter, storage::sqlite_storage::SqliteStorage,
+};
 use apex_core::{
     application::{
-        order_trade_manager::{cancel_orphaned_paper_orders, OrderTradeManager},
+        order_trade_manager::{
+            cancel_orphaned_paper_orders, start_order_journal, OrderTradeManager,
+        },
         risk_engine::{RiskConfig, RiskEngine},
     },
     bus::message_bus::{BusMessage, MessageBus, Topic},
@@ -430,4 +434,88 @@ async fn resting_buy_rejection_explains_insufficient_funds() {
         .as_deref()
         .unwrap()
         .contains("Insufficient funds"));
+}
+
+#[tokio::test]
+async fn a_resting_stop_still_fills_when_quotes_arrive_faster_than_they_are_read() {
+    let bus = Arc::new(MessageBus::with_capacity(4));
+    let risk = Arc::new(RiskEngine::new(RiskConfig::default()));
+    let paper = Arc::new(PaperTradingAdapter::new());
+    paper.update_quote(&quote(100.0));
+    let otm = Arc::new(OrderTradeManager::new(risk, bus.clone()));
+    otm.register_execution("paper".into(), paper.clone());
+    otm.submit_order(request(OrderSide::Buy, 1.0), "paper")
+        .await
+        .unwrap();
+    let mut stop = request(OrderSide::Sell, 1.0);
+    stop.order_type = OrderType::Stop;
+    stop.price = None;
+    stop.stop_price = Some(90.0);
+    let stop_id = otm.submit_order(stop, "paper").await.unwrap();
+    OrderTradeManager::start_paper_matching(otm.clone());
+
+    // One quote through the stop, then a burst, all before the matcher gets to run.
+    let publish = |price: f64| {
+        bus.publish(
+            Topic::Quote("AUDIT".into()),
+            BusMessage::QuoteData(quote(price)),
+        )
+    };
+    publish(85.0);
+    for _ in 0..50 {
+        publish(100.0);
+    }
+
+    for _ in 0..200 {
+        if paper.get_order_status(&stop_id).await.unwrap().status == OrderStatus::Filled {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    panic!("the stop was skipped");
+}
+
+#[tokio::test]
+async fn every_order_update_is_journaled_even_in_a_burst() {
+    let bus = Arc::new(MessageBus::with_capacity(4));
+    let storage = Arc::new(SqliteStorage::new(":memory:").unwrap());
+    storage.init_schema().await.unwrap();
+    start_order_journal(&bus, storage.clone());
+
+    let template = {
+        let paper = PaperTradingAdapter::new();
+        paper.update_quote(&quote(100.0));
+        let id = paper
+            .place_order(&request(OrderSide::Buy, 1.0))
+            .await
+            .unwrap();
+        paper.get_order_status(&id).await.unwrap()
+    };
+    for n in 0..50 {
+        let mut order = template.clone();
+        order.id = OrderId(format!("burst-{n}"));
+        bus.publish(
+            Topic::OrderUpdate(order.id.0.clone()),
+            BusMessage::OrderData(order),
+        );
+    }
+
+    let all = || OrderQuery {
+        symbol: None,
+        status: None,
+        broker_id: None,
+        from: None,
+        to: None,
+        limit: None,
+    };
+    for _ in 0..200 {
+        if storage.query_orders(all()).await.unwrap().len() == 50 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    panic!(
+        "only {} of 50 orders were journaled",
+        storage.query_orders(all()).await.unwrap().len()
+    );
 }

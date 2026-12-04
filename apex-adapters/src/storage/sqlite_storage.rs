@@ -16,6 +16,48 @@ fn decode_enum<T: serde::de::DeserializeOwned>(value: &str) -> Result<T> {
         .map_err(Into::into)
 }
 
+/// Order ids are only unique within a broker. Databases created with `id` as the whole primary key
+/// are rebuilt with `(broker_id, id)`, keeping every row.
+fn migrate_order_key(conn: &Connection) -> Result<()> {
+    let key_columns: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info('orders') WHERE pk > 0",
+        [],
+        |row| row.get(0),
+    )?;
+    if key_columns >= 2 {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE orders_by_broker (
+            id          TEXT NOT NULL,
+            symbol      TEXT NOT NULL,
+            side        TEXT NOT NULL,
+            order_type  TEXT NOT NULL,
+            quantity    REAL NOT NULL,
+            price       REAL,
+            stop_price  REAL,
+            status      TEXT NOT NULL,
+            filled_qty  REAL NOT NULL DEFAULT 0,
+            avg_price   REAL NOT NULL DEFAULT 0,
+            created_at  TEXT NOT NULL,
+            updated_at  TEXT NOT NULL,
+            broker_id   TEXT NOT NULL,
+            source      TEXT NOT NULL DEFAULT 'manual',
+            rejection_reason TEXT,
+            PRIMARY KEY (broker_id, id)
+        );
+        INSERT INTO orders_by_broker
+            SELECT id, symbol, side, order_type, quantity, price, stop_price, status, filled_qty,
+                   avg_price, created_at, updated_at, broker_id, source, rejection_reason
+            FROM orders;
+        DROP TABLE orders;
+        ALTER TABLE orders_by_broker RENAME TO orders;",
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// SQLite-based storage adapter for configuration, orders, and lightweight data storage.
 /// Serves as a self-contained fallback when TimescaleDB is unavailable.
 pub struct SqliteStorage {
@@ -75,7 +117,7 @@ impl SqliteStorage {
             );
 
             CREATE TABLE IF NOT EXISTS orders (
-                id          TEXT PRIMARY KEY,
+                id          TEXT NOT NULL,
                 symbol      TEXT NOT NULL,
                 side        TEXT NOT NULL,
                 order_type  TEXT NOT NULL,
@@ -89,7 +131,8 @@ impl SqliteStorage {
                 updated_at  TEXT NOT NULL,
                 broker_id   TEXT NOT NULL,
                 source      TEXT NOT NULL DEFAULT 'manual',
-                rejection_reason TEXT
+                rejection_reason TEXT,
+                PRIMARY KEY (broker_id, id)
             );
 
             CREATE TABLE IF NOT EXISTS positions (
@@ -125,6 +168,8 @@ impl SqliteStorage {
         if !has_rejection_reason {
             conn.execute("ALTER TABLE orders ADD COLUMN rejection_reason TEXT", [])?;
         }
+
+        migrate_order_key(&conn)?;
 
         // Older DBs lack the timeframe column — add it before indexing.
         let has_tf: bool = conn
@@ -270,6 +315,10 @@ impl StoragePort for SqliteStorage {
     }
 
     async fn write_order(&self, order: &Order) -> Result<()> {
+        // Writes replace the row, so a record that does not say what was traded must never get in.
+        if order.symbol.0.trim().is_empty() {
+            anyhow::bail!("refusing to store order {} without a symbol", order.id.0);
+        }
         let conn = self.conn.lock().await;
         conn.execute(
             "INSERT OR REPLACE INTO orders
@@ -509,6 +558,77 @@ mod tests {
             found[0].rejection_reason.as_deref(),
             Some("Insufficient funds")
         );
+    }
+
+    #[tokio::test]
+    async fn the_same_order_id_at_two_brokers_is_stored_twice_and_survives_migration() {
+        let storage = SqliteStorage::new(":memory:").unwrap();
+        {
+            let conn = storage.conn.lock().await;
+            conn.execute_batch("CREATE TABLE orders (id TEXT PRIMARY KEY, symbol TEXT NOT NULL, side TEXT NOT NULL, order_type TEXT NOT NULL, quantity REAL NOT NULL, price REAL, stop_price REAL, status TEXT NOT NULL, filled_qty REAL NOT NULL DEFAULT 0, avg_price REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, broker_id TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual');
+                INSERT INTO orders VALUES ('1','OLD','Buy','Market',1,NULL,NULL,'Filled',1,10,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','zerodha','manual');").unwrap();
+        }
+        storage.init_schema().await.unwrap();
+        storage.init_schema().await.unwrap(); // migrating twice is harmless
+        let mut other = sample_order("1", "NEW");
+        other.broker_id = "binance".into();
+
+        storage.write_order(&other).await.unwrap();
+
+        let mut symbols: Vec<String> = all_orders(&storage)
+            .await
+            .into_iter()
+            .map(|o| o.symbol.0)
+            .collect();
+        symbols.sort();
+        assert_eq!(symbols, ["NEW", "OLD"]);
+    }
+
+    #[tokio::test]
+    async fn an_order_without_a_symbol_never_overwrites_a_real_one() {
+        let storage = setup().await;
+        let real = sample_order("1", "RELIANCE.NS");
+        storage.write_order(&real).await.unwrap();
+
+        let blank = sample_order("1", "");
+        assert!(storage.write_order(&blank).await.is_err());
+
+        assert_eq!(all_orders(&storage).await[0].symbol.0, "RELIANCE.NS");
+    }
+
+    fn sample_order(id: &str, symbol: &str) -> Order {
+        let now = Utc::now();
+        Order {
+            id: OrderId(id.into()),
+            symbol: Symbol(symbol.into()),
+            side: OrderSide::Buy,
+            order_type: OrderType::Market,
+            quantity: 1.0,
+            price: None,
+            stop_price: None,
+            status: OrderStatus::Filled,
+            filled_qty: 1.0,
+            avg_price: 10.0,
+            created_at: now,
+            updated_at: now,
+            broker_id: "zerodha".into(),
+            source: "manual".into(),
+            rejection_reason: None,
+        }
+    }
+
+    async fn all_orders(storage: &SqliteStorage) -> Vec<Order> {
+        storage
+            .query_orders(OrderQuery {
+                symbol: None,
+                status: None,
+                broker_id: None,
+                from: None,
+                to: None,
+                limit: None,
+            })
+            .await
+            .unwrap()
     }
 
     async fn setup() -> SqliteStorage {

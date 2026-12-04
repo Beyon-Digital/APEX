@@ -20,7 +20,7 @@ export const useOrderStore = create<OrderState>((set) => ({
   updateOrder: (order: OrderDto) => {
     set((state) => ({
       openOrders: state.openOrders.map((o) =>
-        o.id === order.id ? order : o
+        o.id === order.id && o.broker_id === order.broker_id ? order : o
       ),
     }));
   },

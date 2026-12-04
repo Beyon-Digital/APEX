@@ -50,16 +50,15 @@ const item = (page: Page, title: string) =>
   page.getByTestId('copilot-session-item').filter({ has: page.getByText(title, { exact: true }) });
 
 test.describe('Copilot modes', () => {
-  test('defaults to Agent and sends it with the request', async ({ page }) => {
+  test('new chats start in Review and send it with the request', async ({ page }) => {
     await trackIpc(page);
     await openCopilot(page);
-    await expect(page.getByTestId('copilot-mode-agent')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('copilot-mode-review')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('copilot-mode-ask')).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.getByTestId('copilot-mode-desc')).toContainText('live-broker actions still ask you');
-
+    
     await say(page, 'hello');
-    await expect(page.getByTestId('copilot-assistant-msg')).toContainText('mode=agent: hello');
-    expect((await chatCalls(page)).map((a) => a.mode)).toEqual(['agent']);
+    await expect(page.getByTestId('copilot-assistant-msg')).toContainText('mode=review: hello');
+    expect((await chatCalls(page)).map((a) => a.mode)).toEqual(['review']);
   });
 
   test('a mode change persists across reload and is sent on the next message', async ({ page }) => {
@@ -90,6 +89,7 @@ test.describe('Copilot modes', () => {
   test('the approval card still works in agent mode and the replay keeps the mode and turn', async ({ page }) => {
     await trackIpc(page);
     await openCopilot(page);
+    await page.getByTestId('copilot-mode-agent').click();
     await say(page, 'LIVEORDER buy 1');
     await expect(page.getByTestId('copilot-approval-card')).toBeVisible();
     await expect(page.getByTestId('copilot-approval-line')).toContainText('LIVE');
@@ -103,6 +103,31 @@ test.describe('Copilot modes', () => {
     expect(calls[1].turnId).toBe(calls[0].turnId);
     // The replay's history excludes the paused turn.
     expect(calls[1].history).toEqual([]);
+  });
+
+  test('an approval card that is no longer the latest message cannot be approved', async ({ page }) => {
+    await openCopilot(page);
+    await say(page, 'LIVEORDER buy 1');
+    await expect(page.getByTestId('copilot-approve')).toBeVisible();
+
+    await say(page, 'never mind');
+
+    await expect(page.getByTestId('copilot-assistant-msg')).toHaveCount(2);
+    await expect(page.getByTestId('copilot-approve')).toHaveCount(0);
+    await expect(page.getByTestId('copilot-approval-expired')).toBeVisible();
+  });
+
+  test('an approval card expires after ten minutes', async ({ page }) => {
+    await page.clock.install();
+    await openCopilot(page);
+    await say(page, 'LIVEORDER buy 1');
+    await page.clock.runFor(2000);
+    await expect(page.getByTestId('copilot-approve')).toBeVisible();
+
+    await page.clock.fastForward('11:00');
+
+    await expect(page.getByTestId('copilot-approve')).toHaveCount(0);
+    await expect(page.getByTestId('copilot-approval-expired')).toBeVisible();
   });
 
   test('ask mode never asks for approval in the mock', async ({ page }) => {
@@ -144,7 +169,7 @@ test.describe('Copilot sessions', () => {
     const calls = await chatCalls(page);
     expect(calls[calls.length - 1].history).toEqual([
       { role: 'user', content: 'first topic' },
-      { role: 'assistant', content: '[mock] mode=agent: first topic' },
+      { role: 'assistant', content: '[mock] mode=review: first topic' },
     ]);
 
     await openSessions(page);
@@ -281,7 +306,7 @@ test.describe('Copilot sessions', () => {
     await expect(page.getByTestId('copilot-thinking')).toHaveCount(0);
     await say(page, 'beta');
     await expect(page.getByTestId('copilot-assistant-msg')).toHaveCount(1);
-    await expect(page.getByTestId('copilot-assistant-msg')).toContainText('mode=agent: beta');
+    await expect(page.getByTestId('copilot-assistant-msg')).toContainText('mode=review: beta');
 
     // Stay on the second chat until the slow reply has landed somewhere (two
     // assistant messages stored in total), so it cannot be masked by switching early.

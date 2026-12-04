@@ -8,6 +8,7 @@
  * Test hook: `window.__apexMock` lets a spec act "as the Copilot" (create a strategy, train a
  * model, add an automation) and see the open panels update.
  */
+import { ACTIVITY_EVENT, ARTIFACT_EVENT } from './artifactEvents';
 import type {
   ActivityActor, ActivityDto, ArtifactEventDto, ArtifactKind, BuildDatasetRequestDto, CvFoldDto,
   DatasetInfoDto, DatasetPreviewDto, FeatureDefDto, MLModelDto, MLTrainingRequestDto, ModelDetailDto,
@@ -20,8 +21,7 @@ import {
   ledgerPut, ledgerRestoreVersion, ledgerStatusNow, ledgerTombstone, ledgerVerifyNow, registerLedgerApplier,
 } from './mockLedger';
 
-export const ARTIFACT_EVENT = 'apex:artifacts-changed';
-export const ACTIVITY_EVENT = 'apex:activity-added';
+export { ARTIFACT_EVENT, ACTIVITY_EVENT };
 
 const activity: ActivityDto[] = [];
 let seq = 0;

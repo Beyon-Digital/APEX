@@ -28,6 +28,7 @@ const OTHER_WRITE_TOOLS: &[&str] = &["stop_strategy", "add_to_watchlist", "remov
 impl ChatMode {
     /// The requested mode, or the configured default when none was sent. An unknown string is an
     /// error rather than a silent fallback, so a typo can never grant more freedom than intended.
+    /// While `[copilot] require_approval` is on, Agent runs as Review whatever the chat asks for.
     pub fn resolve(
         requested: Option<&str>,
         require_approval_default: bool,
@@ -40,7 +41,11 @@ impl ChatMode {
             }),
             Some("ask") => Ok(Self::Ask),
             Some("review") => Ok(Self::Review),
-            Some("agent") => Ok(Self::Agent),
+            Some("agent") => Ok(if require_approval_default {
+                Self::Review
+            } else {
+                Self::Agent
+            }),
             Some(other) => Err(format!(
                 "unknown copilot mode `{other}` (expected ask, review or agent)"
             )),
@@ -199,13 +204,26 @@ mod tests {
     }
 
     #[test]
+    fn required_approval_holds_whatever_mode_the_chat_asks_for() {
+        assert_eq!(
+            ChatMode::resolve(Some("agent"), true).unwrap(),
+            ChatMode::Review
+        );
+        assert_eq!(
+            ChatMode::resolve(Some("agent"), false).unwrap(),
+            ChatMode::Agent
+        );
+        assert_eq!(ChatMode::resolve(Some("ask"), true).unwrap(), ChatMode::Ask);
+    }
+
+    #[test]
     fn mode_resolution_defaults_follow_config_and_typos_are_errors() {
         assert_eq!(
             ChatMode::resolve(Some("ASK"), false).unwrap(),
             ChatMode::Ask
         );
         assert_eq!(
-            ChatMode::resolve(Some(" agent "), true).unwrap(),
+            ChatMode::resolve(Some(" agent "), false).unwrap(),
             ChatMode::Agent
         );
         assert_eq!(
