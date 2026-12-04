@@ -1,10 +1,11 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { formatPrice } from '../../lib/format';
-import { placeOrder, previewOrder, setLiveArmed } from '../../lib/tauri';
+import { placeOrder, previewOrder } from '../../lib/tauri';
 import type { NewOrderRequestDto, OrderPreviewDto, BrokerConnectionDto } from '../../lib/types';
 import { useBrokerStore } from '../../stores/brokerStore';
 import { useLiveStore } from '../../stores/liveStore';
+import { useArmStore } from '../../stores/armStore';
 import { SymbolField } from '../common/SymbolField';
 
 interface OrderEntryProps {
@@ -24,7 +25,6 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
   const [product, setProduct] = useState<'CNC' | 'MIS' | 'NRML'>('CNC');
   const [confirming, setConfirming] = useState<{ request: NewOrderRequestDto; preview: OrderPreviewDto } | null>(null);
   const liveArmed = useLiveStore((s) => s.status.armed);
-  const setLiveStatus = useLiveStore((s) => s.setStatus);
   const brokerConnections = useBrokerStore((s) => s.connections);
   const activeBrokerId = useBrokerStore((s) => s.activeBrokerId);
   const setActiveBrokerId = useBrokerStore((s) => s.setActiveBrokerId);
@@ -111,14 +111,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
     }
   }, [activeBroker, canSubmit, isLive, product, submitOrder, symbol, side, orderType, quantity, price, stopPrice, needsLimit, needsStop]);
 
-  const armLive = useCallback(async () => {
-    try {
-      setLiveStatus(await setLiveArmed(true));
-      setStatus({ type: 'idle' });
-    } catch (err) {
-      setStatus({ type: 'error', message: errorMessage(err) });
-    }
-  }, [setLiveStatus]);
+  const armLive = useArmStore((s) => s.ask);
 
   return (
     <form onSubmit={handleSubmit} className="flex h-full min-h-0 flex-col overflow-y-auto p-3" data-testid="order-entry-panel">
@@ -188,7 +181,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
       {isLive && (
         <div className={`mt-2 flex items-center justify-between gap-2 border px-2 py-1 text-xs ${liveArmed ? 'border-bear text-bear' : 'border-warning text-warning'}`} data-testid="order-live-banner">
           <span>{liveArmed ? 'LIVE: orders go to the real market.' : 'Live trading is not armed.'}</span>
-          {!liveArmed && <button type="button" onClick={() => void armLive()} data-testid="order-arm-live" className="border border-warning px-2 py-0.5 font-semibold hover:bg-warning/20">ARM</button>}
+          {!liveArmed && <button type="button" onClick={armLive} data-testid="order-arm-live" className="border border-warning px-2 py-0.5 font-semibold hover:bg-warning/20">Arm</button>}
         </div>
       )}
       {needsLimit && <div className="mt-2 flex items-center justify-between text-xs text-text-muted"><span>Estimated value</span><span className="font-mono">{estimatedValue > 0 ? formatPrice(estimatedValue) : '—'}</span></div>}

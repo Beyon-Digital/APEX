@@ -768,7 +768,7 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
     recordControl('risk.reset_halt', 'risk', 'Reset the trading halt');
     return undefined as any;
   }
-  if (cmd === 'get_risk_status') return { session_pnl: mockPositions.reduce((a,b)=>a+b.pnl, 0), is_halted: false, max_daily_loss: 50000 } as any;
+  if (cmd === 'get_risk_status') return { session_pnl: mockPositions.reduce((a,b)=>a+b.pnl, 0), is_halted: mockLive.halted, max_daily_loss: 50000, halt_reason: mockLive.halted ? 'Halted by the kill switch' : null } as any;
   if (cmd === 'get_historical_data') {
     const symbol = (args?.symbol as string) || 'RELIANCE.NS';
     const timeframe = args?.timeframe as string | undefined;
@@ -1443,6 +1443,17 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
     return id;
   };
   // Act as the Copilot rewriting a strategy file with specific content (the IDE's reload / conflict paths).
+  // Orders that reach an outcome on their own, as a broker's would.
+  const outcome = (symbol: string, status: 'Filled' | 'Rejected', reason: string | null) => {
+    const now = new Date().toISOString();
+    mockOrders.push({
+      id: `mock-${mockOrders.length + 1}-${symbol}`, symbol, side: 'Buy', order_type: 'Market', quantity: 1, price: null, stop_price: null,
+      status, rejection_reason: reason, filled_qty: status === 'Filled' ? 1 : 0, avg_price: status === 'Filled' ? 150.2 : 0,
+      created_at: now, updated_at: now, broker_id: 'paper', source: 'mock',
+    });
+  };
+  hooks.rejectOrder = (symbol: string, reason: string) => outcome(symbol, 'Rejected', reason);
+  hooks.fillOrder = (symbol: string) => outcome(symbol, 'Filled', null);
   hooks.writeStrategyAsCopilot = (name: string, content: string) => {
     const path = `strategies/${name}`;
     const next = { name, path, content };

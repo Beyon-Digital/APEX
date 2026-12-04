@@ -110,7 +110,7 @@ export function usePositionStream() {
         const unlisten = await listen<PositionDto>('position-update', (event) => {
           if (!mounted || !event.payload?.symbol) return;
           const current = useOrderStore.getState().positions;
-          const idx = current.findIndex((p) => p.symbol === event.payload.symbol);
+          const idx = current.findIndex((p) => p.symbol === event.payload.symbol && p.broker_id === event.payload.broker_id);
           const next = [...current];
           if (idx >= 0) {
             next[idx] = event.payload;

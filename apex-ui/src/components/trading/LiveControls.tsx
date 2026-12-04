@@ -1,41 +1,58 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { killSwitch, setLiveArmed } from '../../lib/tauri';
+import { getRiskStatus, killSwitch, setLiveArmed } from '../../lib/tauri';
 import { useLiveStore } from '../../stores/liveStore';
+import { useArmStore } from '../../stores/armStore';
+import { useNotificationStore } from '../../stores/notificationStore';
+import { useRiskStore } from '../../stores/riskStore';
+import { Button } from '../ui/button';
+import { OctagonX } from 'lucide-react';
 
 /**
- * Live-trading arm toggle and kill switch, shown in the status bar.
+ * Live-trading arm toggle and kill switch, shown in the status strip.
  * Ctrl+Shift+K triggers the kill switch from anywhere.
  */
 export const LiveControls: React.FC = () => {
   const status = useLiveStore((s) => s.status);
   const setStatus = useLiveStore((s) => s.setStatus);
-  const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const askToArm = useArmStore((s) => s.ask);
+
+  // Arming asks first; disarming is immediate.
   const toggleArmed = useCallback(async () => {
+    if (!status.armed) {
+      askToArm();
+      return;
+    }
     setBusy(true);
     try {
-      setStatus(await setLiveArmed(!status.armed));
-      setMessage(null);
+      setStatus(await setLiveArmed(false));
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : String(err));
+      useNotificationStore.getState().notify({ title: 'Could not disarm', detail: err instanceof Error ? err.message : String(err), tone: 'danger' });
     } finally {
       setBusy(false);
     }
-  }, [setStatus, status.armed]);
+  }, [askToArm, setStatus, status.armed]);
 
   const stopEverything = useCallback(async () => {
     setBusy(true);
+    const { notify } = useNotificationStore.getState();
     try {
       const result = await killSwitch();
       setStatus({ ...useLiveStore.getState().status, armed: false, halted: true });
-      setMessage(
-        result.failed.length > 0
-          ? `Kill switch: cancelled ${result.cancelled.length}, ${result.failed.length} failed`
-          : `Kill switch: trading halted, ${result.cancelled.length} live order(s) cancelled`,
-      );
+      notify({
+        title: 'Kill switch used',
+        detail: result.failed.length > 0
+          ? `Cancelled ${result.cancelled.length} live order(s); ${result.failed.length} could not be cancelled. Check your broker.`
+          : `Trading halted and ${result.cancelled.length} live order(s) cancelled. Positions are left open.`,
+        tone: result.failed.length > 0 ? 'danger' : 'info',
+        goTo: 'blotter',
+      });
+      // Show the halt now rather than at the next poll.
+      const risk = await getRiskStatus();
+      if (typeof risk?.session_pnl === 'number') useRiskStore.getState().setStatus(risk);
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : String(err));
+      notify({ title: 'Kill switch failed', detail: err instanceof Error ? err.message : String(err), tone: 'danger' });
     } finally {
       setBusy(false);
     }
@@ -57,38 +74,32 @@ export const LiveControls: React.FC = () => {
     return () => window.removeEventListener('keydown', handler, true);
   }, [stopEverything]);
 
-  useEffect(() => {
-    if (!message) return;
-    const timer = setTimeout(() => setMessage(null), 8000);
-    return () => clearTimeout(timer);
-  }, [message]);
-
   return (
-    <div className="flex items-center gap-2" data-testid="live-controls">
-      {message && <span className="text-[10px] text-warning" role="status" data-testid="live-message">{message}</span>}
-      <button
-        type="button"
+    <div className="flex min-w-0 items-center gap-2" data-testid="live-controls">
+      <Button
+        size="compact"
+        variant={status.armed ? 'destructive' : 'secondary'}
         onClick={() => void toggleArmed()}
         disabled={busy}
         aria-pressed={status.armed}
         title={`Live orders today: ${status.orders_today}/${status.max_orders_per_day || '—'} · max qty ${status.max_qty_per_order || '—'}`}
         data-testid="live-arm-toggle"
-        className={`border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
-          status.armed ? 'border-bear bg-bear/20 text-bear' : 'border-[var(--border-color)] text-text-muted hover:text-text-primary'
-        }`}
+        className={status.armed ? 'border-danger' : undefined}
       >
         {status.armed ? 'Live armed' : 'Live off'}
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button
+        size="compact"
+        variant="destructive"
         onClick={() => void stopEverything()}
         disabled={busy}
         title="Halt trading and cancel all working live orders (Ctrl+Shift+K)"
         data-testid="kill-switch"
-        className="border border-bear px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-bear hover:bg-bear/20"
+        className="border-danger"
       >
+        <OctagonX size={16} strokeWidth={1.5} aria-hidden="true" />
         Kill
-      </button>
+      </Button>
     </div>
   );
 };

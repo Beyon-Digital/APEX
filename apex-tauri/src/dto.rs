@@ -224,6 +224,9 @@ pub struct RiskStatusDto {
     pub session_pnl: f64,
     pub is_halted: bool,
     pub max_daily_loss: f64,
+    /// Why trading is halted, when it is.
+    #[serde(default)]
+    pub halt_reason: Option<String>,
 }
 
 /// General settings DTO for frontend.
@@ -1032,6 +1035,7 @@ mod tests {
             session_pnl: -500.0,
             is_halted: false,
             max_daily_loss: 50000.0,
+            halt_reason: None,
         };
         let json = serde_json::to_string(&dto).unwrap();
         assert!(json.contains("session_pnl"));

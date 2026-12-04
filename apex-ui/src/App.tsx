@@ -1,7 +1,10 @@
 import React, { useEffect } from 'react';
 import { Workspace } from './components/workspace/Workspace';
 import { CommandBar } from './components/workspace/CommandBar';
-import { StatusBar } from './components/workspace/StatusBar';
+import { StatusStrip } from './components/workspace/StatusStrip';
+import { ArmLiveDialog } from './components/trading/ArmLiveDialog';
+import { Toaster } from './components/ui/toaster';
+import { useNotificationSources } from './hooks/useNotificationSources';
 import { TickerTape } from './components/workspace/TickerTape';
 import { KeyboardHud } from './components/workspace/KeyboardHud';
 import { VaultGate } from './components/settings/VaultGate';
@@ -15,6 +18,7 @@ export default function App() {
   useDataSync();
   useTauriEventBridge();
   useArtifactEvents();
+  useNotificationSources();
 
   useEffect(() => {
     void syncAppearance();
@@ -25,14 +29,16 @@ export default function App() {
 
   return (
     <div className="relative flex flex-col h-screen bg-surface-0">
+      <StatusStrip />
       <CommandBar onSelectSymbol={setCommandSymbol} onSwitchTab={setCommandTab} />
       <TickerTape />
       <main className="flex-1 overflow-hidden">
         <Workspace />
       </main>
-      <StatusBar />
       <KeyboardHud />
       <VaultGate />
+      <ArmLiveDialog />
+      <Toaster />
     </div>
   );
 }
