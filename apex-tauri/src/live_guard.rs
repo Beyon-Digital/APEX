@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
 use apex_core::domain::models::{NewOrderRequest, OrderSide, OrderType};
@@ -39,7 +40,11 @@ pub struct OrderSlot<'a> {
 
 impl OrderSlot<'_> {
     pub fn refund(self) {
-        let mut counter = self.guard.counter.lock().unwrap();
+        let mut counter = self
+            .guard
+            .counter
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if counter.date == self.date {
             counter.orders = counter.orders.saturating_sub(1);
         }
@@ -66,12 +71,15 @@ impl LiveTradingGuard {
     pub fn set_armed(&self, armed: bool) {
         self.armed.store(armed, Ordering::SeqCst);
         if !armed {
-            self.confirmations.lock().unwrap().clear();
+            self.confirmations
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clear();
         }
     }
 
     pub fn orders_today(&self) -> u32 {
-        let mut counter = self.counter.lock().unwrap();
+        let mut counter = self.counter.lock().unwrap_or_else(PoisonError::into_inner);
         Self::roll(&mut counter);
         counter.orders
     }
@@ -130,7 +138,7 @@ impl LiveTradingGuard {
 
     /// Take one unit of today's order budget.
     pub fn reserve(&self) -> Result<OrderSlot<'_>, String> {
-        let mut counter = self.counter.lock().unwrap();
+        let mut counter = self.counter.lock().unwrap_or_else(PoisonError::into_inner);
         Self::roll(&mut counter);
         if counter.orders >= self.limits.max_orders_per_day {
             return Err(format!(
@@ -171,7 +179,10 @@ impl LiveTradingGuard {
 
     pub fn issue_confirmation(&self, broker_id: &str, order: &NewOrderRequest) -> (String, u64) {
         let id = uuid::Uuid::new_v4().to_string();
-        let mut confirmations = self.confirmations.lock().unwrap();
+        let mut confirmations = self
+            .confirmations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         confirmations.retain(|_, (_, at)| at.elapsed() < CONFIRMATION_TTL);
         confirmations.insert(
             id.clone(),
@@ -187,7 +198,11 @@ impl LiveTradingGuard {
         broker_id: &str,
         order: &NewOrderRequest,
     ) -> Result<(), String> {
-        let entry = self.confirmations.lock().unwrap().remove(id);
+        let entry = self
+            .confirmations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
         match entry {
             None => Err("Order was not confirmed. Review and confirm it first.".to_string()),
             Some((_, at)) if at.elapsed() >= CONFIRMATION_TTL => {
@@ -224,6 +239,25 @@ mod tests {
             max_orders_per_day: max_orders,
             max_qty_per_order: max_qty,
         })
+    }
+
+    #[test]
+    fn a_panic_while_holding_a_lock_does_not_stop_the_guard_working() {
+        let g = guard(5, 10.0);
+        std::thread::scope(|scope| {
+            let _ = scope
+                .spawn(|| {
+                    let _counter = g.counter.lock().unwrap();
+                    let _confirmations = g.confirmations.lock().unwrap();
+                    panic!("while holding the locks");
+                })
+                .join();
+        });
+        g.set_armed(false);
+        assert_eq!(g.orders_today(), 0);
+        g.reserve().unwrap().refund();
+        let (id, _) = g.issue_confirmation("zerodha", &order(1.0));
+        assert!(g.consume_confirmation(&id, "zerodha", &order(1.0)).is_ok());
     }
 
     #[test]

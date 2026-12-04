@@ -52,16 +52,12 @@ impl Worker {
                 .map_err(|e| e.to_string())?;
             self.input.flush().await.map_err(|e| e.to_string())?;
             let mut line = String::new();
-            self.output
+            let read = self
+                .output
                 .read_line(&mut line)
                 .await
                 .map_err(|e| e.to_string())?;
-            let result: Value = serde_json::from_str(&line)
-                .map_err(|e| format!("Strategy worker response: {e}"))?;
-            if let Some(error) = result.get("error") {
-                return Err(error.as_str().unwrap_or("Strategy failed").to_string());
-            }
-            Ok(result)
+            parse_reply(read, &line)
         })
         .await
         .map_err(|_| "Strategy callback timed out after 15 seconds".to_string())?
@@ -70,6 +66,19 @@ impl Worker {
         let _ = self.request(json!({"op":"stop"})).await;
         let _ = self.child.kill().await;
     }
+}
+
+/// One reply line from the worker; `read` is the number of bytes it came with.
+fn parse_reply(read: usize, line: &str) -> Result<Value, String> {
+    if read == 0 {
+        return Err("The strategy worker exited unexpectedly. Check the log output.".into());
+    }
+    let result: Value =
+        serde_json::from_str(line).map_err(|e| format!("Strategy worker response: {e}"))?;
+    if let Some(error) = result.get("error") {
+        return Err(error.as_str().unwrap_or("Strategy failed").to_string());
+    }
+    Ok(result)
 }
 
 fn accepts_quote(
@@ -945,6 +954,14 @@ pub fn list_strategy_session_details() -> Result<Vec<SessionInfo>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_worker_that_exited_is_reported_as_such() {
+        let error = parse_reply(0, "").unwrap_err();
+        assert!(error.contains("exited"), "{error}");
+        assert_eq!(parse_reply(9, "{\"error\":\"boom\"}").unwrap_err(), "boom");
+        assert!(parse_reply(13, "{\"signals\":[]}").is_ok());
+    }
+
     #[test]
     fn rejects_duplicate_backward_stale_and_future_quotes() {
         let now = Utc::now();

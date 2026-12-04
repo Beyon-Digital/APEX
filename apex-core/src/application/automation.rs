@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -149,11 +149,16 @@ impl AutomationEngine {
 
     /// Version every change to a rule's definition through `hook`.
     pub fn set_version_hook(&self, hook: Arc<dyn RuleVersionHook>) {
-        *self.hook.write().unwrap() = Some(hook);
+        *self.hook.write().unwrap_or_else(PoisonError::into_inner) = Some(hook);
     }
 
     fn notify(&self, action: &'static str, rule: &AutomationRule, deleted: bool) {
-        let Some(hook) = self.hook.read().unwrap().clone() else {
+        let Some(hook) = self
+            .hook
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+        else {
             return;
         };
         let change = RuleChange {
@@ -171,7 +176,7 @@ impl AutomationEngine {
     /// are kept; a rule that was deleted comes back with fresh counters.
     pub fn apply_restored(&self, restored: AutomationRule) -> AutomationRule {
         let merged = {
-            let mut rules = self.rules.write().unwrap();
+            let mut rules = self.rules.write().unwrap_or_else(PoisonError::into_inner);
             let merged = match rules.get(&restored.id) {
                 Some(current) => AutomationRule {
                     last_run_at: current.last_run_at,
@@ -209,7 +214,7 @@ impl AutomationEngine {
             };
             match serde_json::from_str::<Vec<AutomationRule>>(&raw) {
                 Ok(list) => {
-                    let mut rules = self.rules.write().unwrap();
+                    let mut rules = self.rules.write().unwrap_or_else(PoisonError::into_inner);
                     for r in list {
                         rules.insert(r.id.clone(), r);
                     }
@@ -223,7 +228,7 @@ impl AutomationEngine {
     }
 
     fn save(&self) {
-        let rules = self.rules.read().unwrap();
+        let rules = self.rules.read().unwrap_or_else(PoisonError::into_inner);
         let list: Vec<&AutomationRule> = rules.values().collect();
         if let Some(parent) = self.persist_path.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -275,14 +280,18 @@ impl AutomationEngine {
     }
 
     pub fn list(&self) -> Vec<AutomationRule> {
-        let rules = self.rules.read().unwrap();
+        let rules = self.rules.read().unwrap_or_else(PoisonError::into_inner);
         let mut v: Vec<AutomationRule> = rules.values().cloned().collect();
         v.sort_by(|a, b| a.created_at.cmp(&b.created_at));
         v
     }
 
     pub fn get(&self, id: &str) -> Option<AutomationRule> {
-        self.rules.read().unwrap().get(id).cloned()
+        self.rules
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -318,7 +327,7 @@ impl AutomationEngine {
         };
         self.rules
             .write()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .insert(rule.id.clone(), rule.clone());
         self.save();
         self.notify("create", &rule, false);
@@ -326,7 +335,11 @@ impl AutomationEngine {
     }
 
     pub fn remove_rule(&self, id: &str) -> bool {
-        let removed = self.rules.write().unwrap().remove(id);
+        let removed = self
+            .rules
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
         if let Some(rule) = &removed {
             self.save();
             self.notify("delete", rule, true);
@@ -335,7 +348,7 @@ impl AutomationEngine {
     }
 
     pub fn set_enabled(&self, id: &str, enabled: bool) -> bool {
-        let mut rules = self.rules.write().unwrap();
+        let mut rules = self.rules.write().unwrap_or_else(PoisonError::into_inner);
         match rules.get_mut(id) {
             Some(r) => {
                 let changed = r.enabled != enabled;
@@ -354,7 +367,7 @@ impl AutomationEngine {
 
     /// Allow or forbid short selling for a rule. False when the rule does not exist.
     pub fn set_allow_short(&self, id: &str, allow: bool) -> bool {
-        let mut rules = self.rules.write().unwrap();
+        let mut rules = self.rules.write().unwrap_or_else(PoisonError::into_inner);
         match rules.get_mut(id) {
             Some(r) => {
                 let changed = r.allow_short != allow;
@@ -376,7 +389,7 @@ impl AutomationEngine {
         let now = Utc::now();
         self.rules
             .read()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .values()
             .filter(|r| r.is_due(now))
             .cloned()
@@ -386,7 +399,12 @@ impl AutomationEngine {
     /// Whether the rule may place another order today (UTC), under `cap`.
     pub fn can_place_today(&self, id: &str, cap: u32) -> bool {
         let today = Utc::now().format("%Y-%m-%d").to_string();
-        match self.rules.read().unwrap().get(id) {
+        match self
+            .rules
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+        {
             Some(r) => r.orders_day.as_deref() != Some(today.as_str()) || r.orders_today < cap,
             None => false,
         }
@@ -396,7 +414,7 @@ impl AutomationEngine {
     /// (resets when the day rolls over).
     pub fn record_order(&self, id: &str) {
         let today = Utc::now().format("%Y-%m-%d").to_string();
-        let mut rules = self.rules.write().unwrap();
+        let mut rules = self.rules.write().unwrap_or_else(PoisonError::into_inner);
         if let Some(r) = rules.get_mut(id) {
             if r.orders_day.as_deref() != Some(today.as_str()) {
                 r.orders_day = Some(today);
@@ -410,7 +428,7 @@ impl AutomationEngine {
 
     /// Stamp a run outcome back onto the rule.
     pub fn record_run(&self, id: &str, result: String) {
-        let mut rules = self.rules.write().unwrap();
+        let mut rules = self.rules.write().unwrap_or_else(PoisonError::into_inner);
         if let Some(r) = rules.get_mut(id) {
             r.last_run_at = Some(Utc::now());
             r.last_result = Some(result.chars().take(400).collect());
@@ -428,6 +446,21 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("apex-auto-test-{}", Uuid::new_v4()));
         let path = dir.join("automations.json");
         (AutomationEngine::new(path.clone()), path)
+    }
+
+    #[test]
+    fn a_panic_while_holding_the_rules_does_not_poison_every_later_call() {
+        let (e, path) = engine();
+        std::thread::scope(|scope| {
+            let _ = scope
+                .spawn(|| {
+                    let _held = e.rules.write().unwrap();
+                    panic!("while holding the lock");
+                })
+                .join();
+        });
+        assert!(e.list().is_empty());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]
