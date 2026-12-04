@@ -2,15 +2,15 @@ use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
-use crate::commands::python_runtime::RuntimePaths;
 use crate::broker_runtime::{
     build_broker, paper_entry, BrokerCredentials, BrokerRuntimeEntry, BuiltBroker,
     CONFIGURABLE_BROKERS,
 };
+use crate::commands::python_runtime::RuntimePaths;
 use crate::config::CopilotConfig;
+use crate::config::{AppConfig, StorageBackendKind};
 use crate::live_guard::LiveTradingGuard;
 use crate::vault::Vault;
-use crate::config::{AppConfig, StorageBackendKind};
 use anyhow::{anyhow, Result};
 use apex_adapters::execution::paper_trading::PaperTradingAdapter;
 use apex_adapters::market_data::yahoo_finance::YahooFinanceAdapter;
@@ -23,7 +23,9 @@ use apex_core::application::graph_engine::GraphEngine;
 use apex_core::application::market_data_aggregator::MarketDataAggregator;
 use apex_core::application::metrics::Metrics;
 use apex_core::application::news_engine::{FeedType, NewsEngine, NewsFeed};
-use apex_core::application::order_trade_manager::{cancel_orphaned_paper_orders_audited, OrderTradeManager};
+use apex_core::application::order_trade_manager::{
+    cancel_orphaned_paper_orders_audited, OrderTradeManager,
+};
 use apex_core::application::risk_engine::{RiskConfig, RiskEngine};
 use apex_core::application::scanner::MarketScanner;
 use apex_core::bus::message_bus::{BusMessage, MessageBus, Topic};
@@ -113,7 +115,12 @@ async fn build_storage_or_fallback(
 ) -> Result<StorageBootstrap> {
     match build_storage(runtime_paths, config).await {
         Ok(storage) => Ok(storage),
-        Err(error) if matches!(config.storage.backend_kind(), Ok(StorageBackendKind::Timescale)) => {
+        Err(error)
+            if matches!(
+                config.storage.backend_kind(),
+                Ok(StorageBackendKind::Timescale)
+            ) =>
+        {
             // The chain can mention the connection URL; it is redacted before it is kept.
             let reason = format!("{error:#}");
             let reason = match config.storage.postgres_url() {
@@ -177,7 +184,15 @@ fn open_audit_ledger(runtime_paths: &RuntimePaths, configured_data_dir: &std::pa
                 tracing::warn!(%error, "startup audit reconcile");
             }
             let f = &started.files;
-            tracing::info!(adopted = f.adopted, external_edits = f.external_edits, removed = f.removed, completed_pending = f.completed_pending, datasets = started.datasets, models = started.models, "startup audit reconcile done");
+            tracing::info!(
+                adopted = f.adopted,
+                external_edits = f.external_edits,
+                removed = f.removed,
+                completed_pending = f.completed_pending,
+                datasets = started.datasets,
+                models = started.models,
+                "startup audit reconcile done"
+            );
             if started.recorded_changes() {
                 let entry = crate::activity::ActivityDto {
                     id: uuid::Uuid::new_v4().to_string(),
@@ -200,10 +215,19 @@ fn open_audit_ledger(runtime_paths: &RuntimePaths, configured_data_dir: &std::pa
         }
         let report = ledger.verify();
         if report.ok {
-            tracing::info!(records = report.checked_records, events = report.checked_events, blobs = report.checked_blobs, "audit ledger verified");
+            tracing::info!(
+                records = report.checked_records,
+                events = report.checked_events,
+                blobs = report.checked_blobs,
+                "audit ledger verified"
+            );
             return;
         }
-        let first = report.problems.first().map(|p| format!("{} at {}: {}", p.kind, p.location, p.detail)).unwrap_or_default();
+        let first = report
+            .problems
+            .first()
+            .map(|p| format!("{} at {}: {}", p.kind, p.location, p.detail))
+            .unwrap_or_default();
         tracing::error!(problems = report.problems.len(), %first, "audit ledger verification FAILED");
         let entry = crate::activity::ActivityDto {
             id: uuid::Uuid::new_v4().to_string(),
@@ -212,7 +236,10 @@ fn open_audit_ledger(runtime_paths: &RuntimePaths, configured_data_dir: &std::pa
             action: "ledger.verify_failed".into(),
             kind: "system".into(),
             target_id: "ledger".into(),
-            summary: format!("Audit ledger verification found {} problem(s)", report.problems.len()),
+            summary: format!(
+                "Audit ledger verification found {} problem(s)",
+                report.problems.len()
+            ),
             ok: false,
             details: Some(first),
         };
@@ -231,8 +258,15 @@ impl AppState {
         open_audit_ledger(&runtime_paths, &resolved_data_dir);
         let storage = build_storage_or_fallback(&runtime_paths, &config).await?;
         let startup_sink = crate::order_audit::LedgerOrderSink::global();
-        let cancelled = cancel_orphaned_paper_orders_audited(storage.storage.as_ref(), Some(&startup_sink)).await?;
-        if cancelled > 0 { tracing::info!(cancelled, "Cancelled paper orders from the previous session"); }
+        let cancelled =
+            cancel_orphaned_paper_orders_audited(storage.storage.as_ref(), Some(&startup_sink))
+                .await?;
+        if cancelled > 0 {
+            tracing::info!(
+                cancelled,
+                "Cancelled paper orders from the previous session"
+            );
+        }
 
         tracing::info!(
             bundled_runtime = runtime_paths.is_bundled(),
@@ -281,9 +315,8 @@ impl AppState {
             brokers.insert(broker_id.to_string(), built.entry);
         }
 
-        let vault = Arc::new(
-            Vault::open(&resolved_data_dir.join("vault.db")).map_err(|e| anyhow!(e))?,
-        );
+        let vault =
+            Arc::new(Vault::open(&resolved_data_dir.join("vault.db")).map_err(|e| anyhow!(e))?);
 
         otm_inner.set_quote_cache(aggregator_inner.quote_cache());
         let aggregator = Arc::new(aggregator_inner);
@@ -292,16 +325,24 @@ impl AppState {
         OrderTradeManager::start_live_order_sync(otm.clone(), std::time::Duration::from_secs(3));
 
         let alerts = Arc::new(AlertEngine::new(bus.clone()));
-        let alert_store = Arc::new(crate::commands::persistent_alerts::PersistentAlerts::load(
-            alerts.clone(),
-            aggregator.clone(),
-            resolved_data_dir.join("alerts.json"),
-        ).await);
+        let alert_store = Arc::new(
+            crate::commands::persistent_alerts::PersistentAlerts::load(
+                alerts.clone(),
+                aggregator.clone(),
+                resolved_data_dir.join("alerts.json"),
+            )
+            .await,
+        );
         // Alert rules that predate the audit ledger become version 1 of their ledger object.
         match alert_store.register_existing().await {
             Ok(0) => {}
-            Ok(n) => tracing::info!(registered = n, "recorded existing alert rules in the audit ledger"),
-            Err(error) => tracing::warn!(%error, "could not register existing alert rules in the audit ledger"),
+            Ok(n) => tracing::info!(
+                registered = n,
+                "recorded existing alert rules in the audit ledger"
+            ),
+            Err(error) => {
+                tracing::warn!(%error, "could not register existing alert rules in the audit ledger")
+            }
         }
         alerts.start();
 
@@ -460,7 +501,9 @@ impl AppState {
             .read()
             .expect("brokers lock poisoned")
             .iter()
-            .map(|(broker_id, broker)| broker.to_dto(broker_id, self.automations_cfg.allow_live_shorting))
+            .map(|(broker_id, broker)| {
+                broker.to_dto(broker_id, self.automations_cfg.allow_live_shorting)
+            })
             .collect();
 
         connections.sort_by_key(|broker| {
@@ -513,7 +556,9 @@ impl AppState {
         if !self.vault.is_unlocked() {
             return Ok(());
         }
-        self.vault.set_secret(broker_id, field, token).map_err(|e| anyhow!(e))?;
+        self.vault
+            .set_secret(broker_id, field, token)
+            .map_err(|e| anyhow!(e))?;
         self.set_token_expiry(broker_id, field, expires_at)
     }
 
@@ -525,7 +570,9 @@ impl AppState {
         if !self.vault.is_unlocked() {
             return Ok(());
         }
-        self.vault.delete_secret(broker_id, field).map_err(|e| anyhow!(e))?;
+        self.vault
+            .delete_secret(broker_id, field)
+            .map_err(|e| anyhow!(e))?;
         self.set_token_expiry(broker_id, field, None)
     }
 
@@ -546,7 +593,11 @@ impl AppState {
             None => settings.remove(&key),
         };
         self.vault
-            .set_config(broker_id, enabled, &serde_json::Value::Object(settings).to_string())
+            .set_config(
+                broker_id,
+                enabled,
+                &serde_json::Value::Object(settings).to_string(),
+            )
             .map_err(|e| anyhow!(e))
     }
 
@@ -593,7 +644,9 @@ impl AppState {
             }
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         }
-        Err(format!("No live quote for {symbol} yet. Check the symbol and the data feed."))
+        Err(format!(
+            "No live quote for {symbol} yet. Check the symbol and the data feed."
+        ))
     }
 
     /// Submit an order, applying the live-trading safeguards to non-paper brokers.
@@ -632,7 +685,10 @@ impl AppState {
                 LiveAuth::Manual(_) => Some(crate::order_audit::manual_source()),
                 LiveAuth::Unattended => Some(OrderSource::new("unattended", "")),
             });
-        let actor = source.as_ref().map(crate::order_audit::actor_for).unwrap_or("unattributed");
+        let actor = source
+            .as_ref()
+            .map(crate::order_audit::actor_for)
+            .unwrap_or("unattributed");
         let mut ctx = AuditContext::new(actor, source);
         if let (LiveAuth::Manual(confirmation), true) = (auth, broker_id != "paper") {
             ctx = ctx.confirmed(confirmation.is_some());
@@ -652,7 +708,11 @@ impl AppState {
     ) -> std::result::Result<apex_core::domain::models::OrderId, String> {
         let ctx = self.order_audit_context(&order, broker_id, &auth, source);
         if broker_id == "paper" {
-            return self.otm.submit_order_with(order, broker_id, ctx).await.map_err(|e| e.to_string());
+            return self
+                .otm
+                .submit_order_with(order, broker_id, ctx)
+                .await
+                .map_err(|e| e.to_string());
         }
         // The live guard's refusals (not armed, over the cap, unconfirmed, daily limit) come before
         // the order manager sees the order, so they are recorded here: an attempted live trade
@@ -663,14 +723,16 @@ impl AppState {
                 let id = confirmation.ok_or_else(|| {
                     "Order was not confirmed. Review and confirm it first.".to_string()
                 })?;
-                self.live_guard.consume_confirmation(id, broker_id, &order)?;
+                self.live_guard
+                    .consume_confirmation(id, broker_id, &order)?;
             }
             self.live_guard.reserve()
         })();
         let slot = match checked {
             Ok(slot) => slot,
             Err(reason) => {
-                self.otm.audit_refused_order(&order, broker_id, &ctx, "live_guard", &reason);
+                self.otm
+                    .audit_refused_order(&order, broker_id, &ctx, "live_guard", &reason);
                 return Err(reason);
             }
         };
@@ -679,7 +741,10 @@ impl AppState {
                 // The order was past the checks when the user pulled the plug (kill
                 // switch, disarm, or a risk halt). It is now at the broker, so cancel it.
                 if !self.live_guard.is_armed() || self.risk.is_halted() {
-                    let guard = AuditContext::new("system", Some(OrderSource::new("live_guard", "disarmed_during_placement")));
+                    let guard = AuditContext::new(
+                        "system",
+                        Some(OrderSource::new("live_guard", "disarmed_during_placement")),
+                    );
                     let _ = self.otm.cancel_order_with(&id, broker_id, guard).await;
                     return Err(
                         "Live trading was disarmed while this order was being placed; it was cancelled."
@@ -703,7 +768,8 @@ impl AppState {
         broker_id: &str,
         params: &apex_core::domain::models::ModifyParams,
     ) -> std::result::Result<(), String> {
-        self.guarded_modify_with(order_id, broker_id, params, None).await
+        self.guarded_modify_with(order_id, broker_id, params, None)
+            .await
     }
 
     /// [`guarded_modify`](Self::guarded_modify) with the origin of the change stated.
@@ -717,7 +783,10 @@ impl AppState {
         if broker_id != "paper" {
             self.live_guard.check_modify(params.quantity)?;
         }
-        let actor = source.as_ref().map(crate::order_audit::actor_for).unwrap_or("unattributed");
+        let actor = source
+            .as_ref()
+            .map(crate::order_audit::actor_for)
+            .unwrap_or("unattributed");
         let ctx = AuditContext::new(actor, source);
         self.otm
             .modify_order_with(order_id, broker_id, params, ctx)
@@ -728,7 +797,12 @@ impl AppState {
     /// Arm or disarm live trading and put it in the audit trail (`live_armed` / `live_disarmed`).
     /// Arming is refused when the event cannot be written: nothing may trade live unrecorded.
     /// Disarming always happens; its event is best effort. No event when nothing changes.
-    pub fn set_live_armed_audited(&self, armed: bool, actor: &str, reason: &str) -> std::result::Result<(), String> {
+    pub fn set_live_armed_audited(
+        &self,
+        armed: bool,
+        actor: &str,
+        reason: &str,
+    ) -> std::result::Result<(), String> {
         let was_armed = self.live_guard.is_armed();
         if armed == was_armed {
             return Ok(());
@@ -742,9 +816,9 @@ impl AppState {
             data: serde_json::json!({ "reason": reason }),
         };
         if armed {
-            self.otm
-                .record_audit_event(event)
-                .map_err(|e| format!("Live trading was not armed: the audit log could not record it ({e})."))?;
+            self.otm.record_audit_event(event).map_err(|e| {
+                format!("Live trading was not armed: the audit log could not record it ({e}).")
+            })?;
             self.live_guard.set_armed(true);
         } else {
             self.live_guard.set_armed(false);
@@ -779,7 +853,9 @@ impl AppState {
             data,
         };
         let was_armed = self.live_guard.is_armed();
-        if let Err(error) = self.otm.record_audit_event(kill_event(serde_json::json!({"phase": "start", "was_armed": was_armed}))) {
+        if let Err(error) = self.otm.record_audit_event(kill_event(
+            serde_json::json!({"phase": "start", "was_armed": was_armed}),
+        )) {
             tracing::error!(%error, "could not record the kill switch start; stopping anyway");
         }
         let _ = self.set_live_armed_audited(false, actor, "kill_switch");
@@ -804,7 +880,11 @@ impl AppState {
         let mut handled = std::collections::HashSet::new();
         for order in working {
             handled.insert((order.broker_id.clone(), order.id.0.clone()));
-            match self.otm.cancel_order_with(&order.id, &order.broker_id, ctx.clone()).await {
+            match self
+                .otm
+                .cancel_order_with(&order.id, &order.broker_id, ctx.clone())
+                .await
+            {
                 Ok(()) => cancelled.push(order.id.0.clone()),
                 Err(error) => failed.push(format!("{}: {error}", order.id.0)),
             }
@@ -815,7 +895,11 @@ impl AppState {
             if !handled.insert((order.broker_id.clone(), order.id.0.clone())) {
                 continue;
             }
-            match self.otm.cancel_order_with(&order.id, &order.broker_id, ctx.clone()).await {
+            match self
+                .otm
+                .cancel_order_with(&order.id, &order.broker_id, ctx.clone())
+                .await
+            {
                 Ok(()) => cancelled.push(order.id.0.clone()),
                 Err(error) => failed.push(format!("{}: {error}", order.id.0)),
             }
@@ -845,8 +929,16 @@ impl AppState {
                 }
             }
         }
-        for field in self.vault.secret_fields(broker_id).map_err(|e| anyhow!(e))? {
-            if let Some(value) = self.vault.get_secret(broker_id, &field).map_err(|e| anyhow!(e))? {
+        for field in self
+            .vault
+            .secret_fields(broker_id)
+            .map_err(|e| anyhow!(e))?
+        {
+            if let Some(value) = self
+                .vault
+                .get_secret(broker_id, &field)
+                .map_err(|e| anyhow!(e))?
+            {
                 creds.secrets.insert(field, value);
             }
         }
@@ -882,7 +974,9 @@ impl AppState {
         // The lock above prevents a lock_vault from interleaving; this catches one that
         // finished while we were decrypting.
         if !self.vault.is_unlocked() {
-            return Err(anyhow!("The vault was locked while applying; nothing was installed."));
+            return Err(anyhow!(
+                "The vault was locked while applying; nothing was installed."
+            ));
         }
         self.replace_broker(broker_id, built).await;
         Ok(())
@@ -905,7 +999,11 @@ impl AppState {
     }
 
     async fn reset_broker_locked(&self, broker_id: &str) -> Result<()> {
-        let built = build_broker(broker_id, &BrokerCredentials::default(), &self.market_data_feed)?;
+        let built = build_broker(
+            broker_id,
+            &BrokerCredentials::default(),
+            &self.market_data_feed,
+        )?;
         self.replace_broker(broker_id, built).await;
         Ok(())
     }
@@ -944,7 +1042,8 @@ impl AppState {
         }
 
         if let Some(execution) = built.execution {
-            self.otm.register_execution(broker_id.to_string(), execution);
+            self.otm
+                .register_execution(broker_id.to_string(), execution);
             self.otm.attach_order_stream(broker_id);
         }
         if let Some(handle) = &built.entry.market_data {
@@ -979,16 +1078,16 @@ impl AppState {
             let mut rx = bus.subscribe(Topic::Quote("*".into()));
             loop {
                 match rx.recv().await {
-                  Ok(BusMessage::QuoteData(quote)) => {
-                    // Matching and lifecycle updates are serialized by the order manager.
-                    if let Err(error) = otm.process_paper_quote(&quote).await {
-                        tracing::warn!(%error, "Paper quote processing failed");
+                    Ok(BusMessage::QuoteData(quote)) => {
+                        // Matching and lifecycle updates are serialized by the order manager.
+                        if let Err(error) = otm.process_paper_quote(&quote).await {
+                            tracing::warn!(%error, "Paper quote processing failed");
+                        }
+                        let dto = crate::dto::QuoteDto::from(&quote);
+                        let _ = handle.emit("quote-update", &dto);
                     }
-                    let dto = crate::dto::QuoteDto::from(&quote);
-                    let _ = handle.emit("quote-update", &dto);
-                  }
-                  Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                  Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }
         });
@@ -1141,14 +1240,20 @@ mod storage_fallback_tests {
         let mut config = AppConfig::default();
         config.storage.backend = "timescale".into();
         // Port 1 refuses connections immediately.
-        config.storage.postgres_url = Some("postgresql://apex:hunter2secret@127.0.0.1:1/apex".into());
+        config.storage.postgres_url =
+            Some("postgresql://apex:hunter2secret@127.0.0.1:1/apex".into());
         config.storage.sqlite_path = root.join("fallback.db").to_string_lossy().into_owned();
 
-        let bootstrap = build_storage_or_fallback(&paths, &config).await.expect("falls back");
+        let bootstrap = build_storage_or_fallback(&paths, &config)
+            .await
+            .expect("falls back");
         assert_eq!(bootstrap.backend, "sqlite");
         let notice = bootstrap.fallback_reason.expect("fallback is reported");
         assert!(notice.contains("local SQLite"), "{notice}");
-        assert!(!notice.contains("hunter2secret"), "password leaked: {notice}");
+        assert!(
+            !notice.contains("hunter2secret"),
+            "password leaked: {notice}"
+        );
         assert!(root.join("fallback.db").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1194,15 +1299,30 @@ mod storage_fallback_tests {
             &format!("data_dir = \"{}\"", other.display()),
             1,
         );
-        assert_ne!(raw, edited, "the test must actually change general.data_dir");
+        assert_ne!(
+            raw, edited,
+            "the test must actually change general.data_dir"
+        );
         std::fs::write(paths.config_file(), edited).unwrap();
-        assert_eq!(AppConfig::load(&paths).unwrap().resolved_data_dir(&paths).unwrap(), other);
+        assert_eq!(
+            AppConfig::load(&paths)
+                .unwrap()
+                .resolved_data_dir(&paths)
+                .unwrap(),
+            other
+        );
 
         let _state = AppState::init(paths.clone()).await.expect("AppState::init");
 
         // Models, datasets, provenance and the ledger commands all open the ledger at the runtime data dir.
-        assert!(paths.data_dir().join("ledger").is_dir(), "the ledger is at the runtime data directory");
-        assert!(!other.join("ledger").exists(), "no second ledger at the configured directory");
+        assert!(
+            paths.data_dir().join("ledger").is_dir(),
+            "the ledger is at the runtime data directory"
+        );
+        assert!(
+            !other.join("ledger").exists(),
+            "no second ledger at the configured directory"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

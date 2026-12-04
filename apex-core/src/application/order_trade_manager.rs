@@ -50,14 +50,20 @@ pub async fn cancel_orphaned_paper_orders_audited(
             if let Some(sink) = sink {
                 let mut data = order_snapshot(&order);
                 if let Some(map) = data.as_object_mut() {
-                    map.insert("reason".into(), "paper order left over from the previous session".into());
+                    map.insert(
+                        "reason".into(),
+                        "paper order left over from the previous session".into(),
+                    );
                 }
                 let result = sink.record(OrderAuditEvent {
                     order_id: order.id.0.clone(),
                     broker_id: "paper".into(),
                     event: "cancelled".into(),
                     actor: "system".into(),
-                    source: Some(crate::ports::audit::OrderAuditSource::new("startup_cleanup", "previous_session")),
+                    source: Some(crate::ports::audit::OrderAuditSource::new(
+                        "startup_cleanup",
+                        "previous_session",
+                    )),
                     data,
                 });
                 if let Err(reason) = result {
@@ -177,7 +183,10 @@ fn order_snapshot(order: &Order) -> serde_json::Value {
 }
 
 fn is_final(status: &OrderStatus) -> bool {
-    matches!(status, OrderStatus::Filled | OrderStatus::Cancelled | OrderStatus::Rejected)
+    matches!(
+        status,
+        OrderStatus::Filled | OrderStatus::Cancelled | OrderStatus::Rejected
+    )
 }
 
 /// Whether `incoming` is an older report than what was already seen (`status`, `filled`): fewer
@@ -185,7 +194,8 @@ fn is_final(status: &OrderStatus) -> bool {
 /// state with MORE filled units is not stale (an order cancelled locally can still turn out to have
 /// filled at the broker).
 fn is_stale_report(status: &OrderStatus, filled: f64, incoming: &Order) -> bool {
-    incoming.filled_qty < filled || (is_final(status) && !is_final(&incoming.status) && incoming.filled_qty <= filled)
+    incoming.filled_qty < filled
+        || (is_final(status) && !is_final(&incoming.status) && incoming.filled_qty <= filled)
 }
 
 /// Live market orders are valued from a quote no older than this.
@@ -235,8 +245,17 @@ impl OrderTradeManager {
     /// Record an event and log, but otherwise ignore, a failure. Used after the point where the
     /// action cannot be undone (the order is already at the broker) and for cancels, which must
     /// never be blocked by a broken audit log.
-    fn audit_event(&self, order_id: &str, broker_id: &str, event: &str, ctx: &AuditContext, data: serde_json::Value) {
-        let Some(sink) = self.audit_sink() else { return };
+    fn audit_event(
+        &self,
+        order_id: &str,
+        broker_id: &str,
+        event: &str,
+        ctx: &AuditContext,
+        data: serde_json::Value,
+    ) {
+        let Some(sink) = self.audit_sink() else {
+            return;
+        };
         let result = sink.record(OrderAuditEvent {
             order_id: order_id.to_string(),
             broker_id: broker_id.to_string(),
@@ -261,7 +280,12 @@ impl OrderTradeManager {
     /// in the opposite order to the one in which the state was recorded. A report that is older than
     /// what was already reported (fewer filled units, or a working state after a final one) is dropped,
     /// so a slow poll cannot make the trail go backwards or count a fill twice.
-    fn audit_order_state(&self, order: &Order, ctx: Option<&AuditContext>, extra: Option<serde_json::Value>) {
+    fn audit_order_state(
+        &self,
+        order: &Order,
+        ctx: Option<&AuditContext>,
+        extra: Option<serde_json::Value>,
+    ) {
         use dashmap::mapref::entry::Entry;
         if self.audit_sink().is_none() {
             return;
@@ -285,7 +309,10 @@ impl OrderTradeManager {
             let mut data = order_snapshot(order);
             if let Some(map) = data.as_object_mut() {
                 if event == "fill" {
-                    map.insert("delta_qty".into(), (order.filled_qty - previous_filled).into());
+                    map.insert(
+                        "delta_qty".into(),
+                        (order.filled_qty - previous_filled).into(),
+                    );
                 }
                 if acting.actor == "external" {
                     map.insert("external".into(), true.into());
@@ -320,7 +347,14 @@ impl OrderTradeManager {
         }
     }
 
-    fn audit_rejected(&self, broker_id: &str, ctx: &AuditContext, request_id: &str, stage: &str, reason: &str) {
+    fn audit_rejected(
+        &self,
+        broker_id: &str,
+        ctx: &AuditContext,
+        request_id: &str,
+        stage: &str,
+        reason: &str,
+    ) {
         self.audit_event(
             "",
             broker_id,
@@ -344,7 +378,8 @@ impl OrderTradeManager {
             .as_ref()
             .and_then(|cache| cache.get(&symbol.0).map(|q| q.clone()))
             .filter(|q| {
-                q.last > 0.0 && (chrono::Utc::now() - q.updated_at).num_seconds() <= MAX_QUOTE_AGE_SECS
+                q.last > 0.0
+                    && (chrono::Utc::now() - q.updated_at).num_seconds() <= MAX_QUOTE_AGE_SECS
             })
             .map(|q| q.last)
     }
@@ -381,7 +416,8 @@ impl OrderTradeManager {
     /// Submit a new order — risk check → journal → dispatch → update. The audit trail names the
     /// actor "unattributed"; use [`submit_order_with`](Self::submit_order_with) to say who is acting.
     pub async fn submit_order(&self, request: NewOrderRequest, broker_id: &str) -> Result<OrderId> {
-        self.submit_order_with(request, broker_id, AuditContext::unattributed()).await
+        self.submit_order_with(request, broker_id, AuditContext::unattributed())
+            .await
     }
 
     /// Submit a new order on behalf of `ctx`. Audit events, in order: `submitted` (before anything is
@@ -484,8 +520,10 @@ impl OrderTradeManager {
                 return Err(error);
             }
         };
-        self.order_ctx.insert(audit_key(broker_id, &order_id.0), ctx.clone());
-        self.order_request.insert(audit_key(broker_id, &order_id.0), request_id.clone());
+        self.order_ctx
+            .insert(audit_key(broker_id, &order_id.0), ctx.clone());
+        self.order_request
+            .insert(audit_key(broker_id, &order_id.0), request_id.clone());
         self.audit_event(
             &order_id.0,
             broker_id,
@@ -518,11 +556,14 @@ impl OrderTradeManager {
                 source: request.tag.clone().unwrap_or_else(|| "api".into()),
                 rejection_reason: None,
             };
-            self.open_orders.insert(order_id.0.clone(), placeholder.clone());
+            self.open_orders
+                .insert(order_id.0.clone(), placeholder.clone());
             self.audit_order_state(
                 &placeholder,
                 None,
-                Some(serde_json::json!({"status_unknown": true, "lookup_error": error.to_string()})),
+                Some(
+                    serde_json::json!({"status_unknown": true, "lookup_error": error.to_string()}),
+                ),
             );
             self.bus.publish(
                 Topic::OrderUpdate(order_id.0.clone()),
@@ -535,8 +576,10 @@ impl OrderTradeManager {
             self.open_orders.insert(order_id.0.clone(), order.clone());
             if order.broker_id != broker_id {
                 // Later events are looked up by the broker id the order reports.
-                self.order_ctx.insert(audit_key(&order.broker_id, &order_id.0), ctx.clone());
-                self.order_request.insert(audit_key(&order.broker_id, &order_id.0), request_id.clone());
+                self.order_ctx
+                    .insert(audit_key(&order.broker_id, &order_id.0), ctx.clone());
+                self.order_request
+                    .insert(audit_key(&order.broker_id, &order_id.0), request_id.clone());
             }
             self.audit_order_state(&order, None, None);
 
@@ -612,7 +655,9 @@ impl OrderTradeManager {
         ctx: &AuditContext,
         request_id: &str,
     ) -> Result<()> {
-        let Some(sink) = self.audit_sink() else { return Ok(()) };
+        let Some(sink) = self.audit_sink() else {
+            return Ok(());
+        };
         let live = broker_id != "paper";
         let event = OrderAuditEvent {
             order_id: String::new(),
@@ -654,13 +699,19 @@ impl OrderTradeManager {
     /// Cancel an order. The audit trail names the actor "unattributed"; see
     /// [`cancel_order_with`](Self::cancel_order_with).
     pub async fn cancel_order(&self, order_id: &OrderId, broker_id: &str) -> Result<()> {
-        self.cancel_order_with(order_id, broker_id, AuditContext::unattributed()).await
+        self.cancel_order_with(order_id, broker_id, AuditContext::unattributed())
+            .await
     }
 
     /// Cancel an order on behalf of `ctx`: `cancel_requested`, then `cancelled` (or `cancel_failed`).
     /// A cancel is never blocked by the audit log.
     #[tracing::instrument(skip(self, order_id, ctx), fields(order_id = %order_id.0))]
-    pub async fn cancel_order_with(&self, order_id: &OrderId, broker_id: &str, ctx: AuditContext) -> Result<()> {
+    pub async fn cancel_order_with(
+        &self,
+        order_id: &OrderId,
+        broker_id: &str,
+        ctx: AuditContext,
+    ) -> Result<()> {
         let _paper_guard = if broker_id == "paper" {
             Some(self.paper_operations.lock().await)
         } else {
@@ -668,7 +719,13 @@ impl OrderTradeManager {
         };
         let adapter = self.adapter(broker_id)?;
 
-        self.audit_event(&order_id.0, broker_id, "cancel_requested", &ctx, serde_json::json!({}));
+        self.audit_event(
+            &order_id.0,
+            broker_id,
+            "cancel_requested",
+            &ctx,
+            serde_json::json!({}),
+        );
         if let Err(error) = adapter.cancel_order(order_id).await {
             self.audit_event(
                 &order_id.0,
@@ -687,8 +744,10 @@ impl OrderTradeManager {
         match self.open_orders.get(&order_id.0).map(|o| o.clone()) {
             Some(order) => self.audit_order_state(&order, Some(&ctx), None),
             None => {
-                self.audit_last
-                    .insert(audit_key(broker_id, &order_id.0), (OrderStatus::Cancelled, 0.0, 0.0));
+                self.audit_last.insert(
+                    audit_key(broker_id, &order_id.0),
+                    (OrderStatus::Cancelled, 0.0, 0.0),
+                );
                 self.audit_event(
                     &order_id.0,
                     broker_id,
@@ -736,7 +795,8 @@ impl OrderTradeManager {
         broker_id: &str,
         params: &ModifyParams,
     ) -> Result<()> {
-        self.modify_order_with(order_id, broker_id, params, AuditContext::unattributed()).await
+        self.modify_order_with(order_id, broker_id, params, AuditContext::unattributed())
+            .await
     }
 
     /// Modify an existing order on behalf of `ctx`: a `modified` event with the requested changes and
@@ -760,7 +820,10 @@ impl OrderTradeManager {
             "price": params.price,
             "stop_price": params.stop_price,
         });
-        match self.modify_order_checked(&adapter, order_id, broker_id, params).await {
+        match self
+            .modify_order_checked(&adapter, order_id, broker_id, params)
+            .await
+        {
             Ok(order) => {
                 let mut data = order_snapshot(&order);
                 data["requested"] = requested;
@@ -793,7 +856,9 @@ impl OrderTradeManager {
             // A modify can turn a small confirmed order into a huge one, so it gets the
             // same risk check as a new order, and nothing changes while trading is halted.
             if self.risk_engine.is_halted() {
-                return Err(anyhow!("Trading is halted by the risk engine. Resolve it before modifying orders."));
+                return Err(anyhow!(
+                    "Trading is halted by the risk engine. Resolve it before modifying orders."
+                ));
             }
             if params.quantity.is_some() || params.price.is_some() || params.stop_price.is_some() {
                 let tracked = self.open_orders.get(&order_id.0).map(|o| o.clone());
@@ -807,7 +872,11 @@ impl OrderTradeManager {
                     .or(params.stop_price)
                     .or(existing.stop_price)
                     .or_else(|| self.reference_price(&existing.symbol))
-                    .ok_or_else(|| anyhow!("No price available to check the modified order against risk limits"))?;
+                    .ok_or_else(|| {
+                        anyhow!(
+                            "No price available to check the modified order against risk limits"
+                        )
+                    })?;
                 let check = NewOrderRequest {
                     symbol: existing.symbol.clone(),
                     side: existing.side.clone(),
@@ -819,7 +888,9 @@ impl OrderTradeManager {
                     broker_params: None,
                 };
                 let account = adapter.get_account_balance().await?;
-                if let RiskVerdict::Reject(reason) = self.risk_engine.check_resting(&check, &account) {
+                if let RiskVerdict::Reject(reason) =
+                    self.risk_engine.check_resting(&check, &account)
+                {
                     return Err(anyhow!("Risk check failed: {reason}"));
                 }
             }
@@ -976,7 +1047,9 @@ impl OrderTradeManager {
     /// Report a live broker's realized P&L change to the risk engine so the
     /// daily-loss halt covers live trading, not only paper.
     pub async fn sync_live_pnl(&self, broker_id: &str) {
-        let Ok(adapter) = self.adapter(broker_id) else { return };
+        let Ok(adapter) = self.adapter(broker_id) else {
+            return;
+        };
         // Brokers without a realized-P&L figure are accounted from fills instead
         // (see `account_fill_pnl`).
         if !adapter.reports_realized_pnl() {
@@ -1003,7 +1076,9 @@ impl OrderTradeManager {
     /// Realized P&L from a newly reported fill, for brokers that do not report it.
     /// Tracks a per-(broker, symbol) average cost and feeds closed P&L to the risk engine.
     pub fn account_fill_pnl(&self, order: &Order) {
-        let Ok(adapter) = self.adapter(&order.broker_id) else { return };
+        let Ok(adapter) = self.adapter(&order.broker_id) else {
+            return;
+        };
         if adapter.reports_realized_pnl() {
             return;
         }
@@ -1027,7 +1102,11 @@ impl OrderTradeManager {
             .insert(order.id.0.clone(), (order.filled_qty, order.avg_price));
         // Price of just the new part of the fill, from the cumulative averages.
         let delta_price = (order.filled_qty * order.avg_price - seen_qty * seen_avg) / delta_qty;
-        let signed = if order.side == OrderSide::Buy { delta_qty } else { -delta_qty };
+        let signed = if order.side == OrderSide::Buy {
+            delta_qty
+        } else {
+            -delta_qty
+        };
 
         let mut basis = self.cost_basis.lock().expect("cost basis lock poisoned");
         let entry = basis
@@ -1059,7 +1138,9 @@ impl OrderTradeManager {
             if broker_id == "paper" {
                 continue;
             }
-            let Ok(adapter) = self.adapter(&broker_id) else { continue };
+            let Ok(adapter) = self.adapter(&broker_id) else {
+                continue;
+            };
             match adapter.list_open_orders().await {
                 Ok(orders) => found.extend(orders),
                 Err(error) => warn!(broker = %broker_id, %error, "Could not list open orders"),
@@ -1116,7 +1197,10 @@ impl OrderTradeManager {
         }
         let key = audit_key(&order.broker_id, &order.id.0);
         for _ in 0..100 {
-            if self.submits_in_flight.load(std::sync::atomic::Ordering::SeqCst) == 0
+            if self
+                .submits_in_flight
+                .load(std::sync::atomic::Ordering::SeqCst)
+                == 0
                 || self.order_ctx.contains_key(&key)
                 || self.open_orders.contains_key(&order.id.0)
             {
@@ -1129,8 +1213,12 @@ impl OrderTradeManager {
     /// Follow a broker's push stream of order updates, if it offers one.
     /// Call after registering the adapter; the task ends when the adapter is dropped.
     pub fn attach_order_stream(self: &Arc<Self>, broker_id: &str) {
-        let Ok(adapter) = self.adapter(broker_id) else { return };
-        let Some(mut updates) = adapter.subscribe_order_updates() else { return };
+        let Ok(adapter) = self.adapter(broker_id) else {
+            return;
+        };
+        let Some(mut updates) = adapter.subscribe_order_updates() else {
+            return;
+        };
         let otm = self.clone();
         tokio::spawn(async move {
             loop {
@@ -1169,7 +1257,9 @@ impl OrderTradeManager {
             .map(|entry| entry.value().clone())
             .collect();
         for order in working {
-            let Ok(adapter) = self.adapter(&order.broker_id) else { continue };
+            let Ok(adapter) = self.adapter(&order.broker_id) else {
+                continue;
+            };
             if !adapter.is_authenticated() {
                 continue;
             }
@@ -1448,7 +1538,11 @@ mod tests {
             Ok(())
         }
         async fn get_order_status(&self, _: &OrderId) -> Result<Order> {
-            self.status.lock().unwrap().clone().ok_or_else(|| anyhow!("none"))
+            self.status
+                .lock()
+                .unwrap()
+                .clone()
+                .ok_or_else(|| anyhow!("none"))
         }
         async fn get_positions(&self) -> Result<Vec<Position>> {
             Ok(Vec::new())
@@ -1526,7 +1620,10 @@ mod tests {
     #[tokio::test]
     async fn live_market_order_without_quote_fails_closed() {
         let (otm, broker, _) = live_otm();
-        let err = otm.submit_order(market_buy("RELIANCE.NS"), "live").await.unwrap_err();
+        let err = otm
+            .submit_order(market_buy("RELIANCE.NS"), "live")
+            .await
+            .unwrap_err();
         assert!(err.to_string().contains("No live quote"));
         assert!(broker.placed.lock().unwrap().is_empty());
     }
@@ -1553,12 +1650,17 @@ mod tests {
         );
         otm.set_quote_cache(cache.clone());
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
-        otm.submit_order(market_buy("RELIANCE.NS"), "live").await.unwrap();
+        otm.submit_order(market_buy("RELIANCE.NS"), "live")
+            .await
+            .unwrap();
         assert_eq!(broker.placed.lock().unwrap().len(), 1);
 
         // 10 shares at a (huge) last price now exceeds max_order_value.
         cache.get_mut("RELIANCE.NS").unwrap().last = 1_000_000.0;
-        let err = otm.submit_order(market_buy("RELIANCE.NS"), "live").await.unwrap_err();
+        let err = otm
+            .submit_order(market_buy("RELIANCE.NS"), "live")
+            .await
+            .unwrap_err();
         assert!(err.to_string().contains("Risk check failed"));
     }
 
@@ -1567,12 +1669,15 @@ mod tests {
         let (otm, broker, risk) = live_otm();
         let mut rx = otm.bus.subscribe(Topic::OrderUpdate("*".into()));
 
-        otm.apply_broker_order_update(live_order(OrderStatus::Open, 0.0)).await;
-        otm.apply_broker_order_update(live_order(OrderStatus::Open, 0.0)).await; // duplicate
+        otm.apply_broker_order_update(live_order(OrderStatus::Open, 0.0))
+            .await;
+        otm.apply_broker_order_update(live_order(OrderStatus::Open, 0.0))
+            .await; // duplicate
         assert_eq!(otm.open_orders().len(), 1);
 
         *broker.realized.lock().unwrap() = -250.0;
-        otm.apply_broker_order_update(live_order(OrderStatus::Filled, 10.0)).await;
+        otm.apply_broker_order_update(live_order(OrderStatus::Filled, 10.0))
+            .await;
         assert_eq!(otm.open_orders()[0].status, OrderStatus::Filled);
         assert_eq!(risk.session_pnl(), -250.0);
 
@@ -1590,7 +1695,8 @@ mod tests {
     #[tokio::test]
     async fn polling_picks_up_fills_for_working_orders() {
         let (otm, broker, _) = live_otm();
-        otm.apply_broker_order_update(live_order(OrderStatus::Open, 0.0)).await;
+        otm.apply_broker_order_update(live_order(OrderStatus::Open, 0.0))
+            .await;
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Filled, 10.0));
         otm.poll_live_orders().await;
         assert_eq!(otm.open_orders()[0].status, OrderStatus::Filled);
@@ -1615,7 +1721,10 @@ mod tests {
         otm.handle_fill(fill("zerodha", 7.0)).await;
         assert_eq!(otm.get_positions().len(), 2);
         assert_eq!(otm.position("paper", "RELIANCE.NS").unwrap().quantity, 5.0);
-        assert_eq!(otm.position("zerodha", "RELIANCE.NS").unwrap().quantity, 7.0);
+        assert_eq!(
+            otm.position("zerodha", "RELIANCE.NS").unwrap().quantity,
+            7.0
+        );
         assert!(otm.position("binance", "RELIANCE.NS").is_none());
     }
 
@@ -1639,7 +1748,10 @@ mod tests {
     async fn a_tiny_caller_price_cannot_hide_a_large_market_order() {
         let (otm, broker, _) = live_otm();
         let cache = Arc::new(DashMap::new());
-        cache.insert("RELIANCE.NS".to_string(), quote_at("RELIANCE.NS", 1_000_000.0, 1));
+        cache.insert(
+            "RELIANCE.NS".to_string(),
+            quote_at("RELIANCE.NS", 1_000_000.0, 1),
+        );
         otm.set_quote_cache(cache);
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
         let mut order = market_buy("RELIANCE.NS");
@@ -1653,9 +1765,15 @@ mod tests {
     async fn a_stale_quote_is_not_used_to_value_a_live_order() {
         let (otm, broker, _) = live_otm();
         let cache = Arc::new(DashMap::new());
-        cache.insert("RELIANCE.NS".to_string(), quote_at("RELIANCE.NS", 100.0, 3600));
+        cache.insert(
+            "RELIANCE.NS".to_string(),
+            quote_at("RELIANCE.NS", 100.0, 3600),
+        );
         otm.set_quote_cache(cache);
-        let err = otm.submit_order(market_buy("RELIANCE.NS"), "live").await.unwrap_err();
+        let err = otm
+            .submit_order(market_buy("RELIANCE.NS"), "live")
+            .await
+            .unwrap_err();
         assert!(err.to_string().contains("No live quote"), "{err}");
         assert!(broker.placed.lock().unwrap().is_empty());
     }
@@ -1663,17 +1781,26 @@ mod tests {
     #[tokio::test]
     async fn modifying_a_live_order_is_risk_checked_and_blocked_when_halted() {
         let (otm, broker, risk) = live_otm();
-        otm.apply_broker_order_update(live_order(OrderStatus::Open, 0.0)).await;
+        otm.apply_broker_order_update(live_order(OrderStatus::Open, 0.0))
+            .await;
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
         let id = OrderId("live-1".into());
 
         // 10 -> 100000 shares at 100 is far over max_order_value.
-        let huge = ModifyParams { quantity: Some(100_000.0), price: None, stop_price: None };
+        let huge = ModifyParams {
+            quantity: Some(100_000.0),
+            price: None,
+            stop_price: None,
+        };
         let err = otm.modify_order(&id, "live", &huge).await.unwrap_err();
         assert!(err.to_string().contains("Risk check failed"), "{err}");
 
         // A sensible modify passes.
-        let ok = ModifyParams { quantity: Some(5.0), price: Some(99.0), stop_price: None };
+        let ok = ModifyParams {
+            quantity: Some(5.0),
+            price: Some(99.0),
+            stop_price: None,
+        };
         otm.modify_order(&id, "live", &ok).await.unwrap();
 
         // And nothing is modified while trading is halted.
@@ -1689,7 +1816,9 @@ mod tests {
         cache.insert("RELIANCE.NS".to_string(), quote_at("RELIANCE.NS", 100.0, 1));
         otm.set_quote_cache(cache);
         *broker.status.lock().unwrap() = None; // get_order_status errors
-        otm.submit_order(market_buy("RELIANCE.NS"), "live").await.unwrap();
+        otm.submit_order(market_buy("RELIANCE.NS"), "live")
+            .await
+            .unwrap();
         let tracked = otm.open_orders();
         assert_eq!(tracked.len(), 1, "the kill switch must be able to find it");
         assert_eq!(tracked[0].status, OrderStatus::Pending);
@@ -1717,14 +1846,29 @@ mod tests {
             source: "t".into(),
             rejection_reason: None,
         };
-        assert_eq!(otm.fill_pnl_delta(&fill("a", OrderSide::Buy, 10.0, 100.0)), 0.0);
-        assert_eq!(otm.fill_pnl_delta(&fill("b", OrderSide::Buy, 10.0, 110.0)), 0.0); // avg now 105
-        // Selling 10 at 95 realizes 10 * (95 - 105) = -100.
-        assert_eq!(otm.fill_pnl_delta(&fill("c", OrderSide::Sell, 10.0, 95.0)), -100.0);
+        assert_eq!(
+            otm.fill_pnl_delta(&fill("a", OrderSide::Buy, 10.0, 100.0)),
+            0.0
+        );
+        assert_eq!(
+            otm.fill_pnl_delta(&fill("b", OrderSide::Buy, 10.0, 110.0)),
+            0.0
+        ); // avg now 105
+           // Selling 10 at 95 realizes 10 * (95 - 105) = -100.
+        assert_eq!(
+            otm.fill_pnl_delta(&fill("c", OrderSide::Sell, 10.0, 95.0)),
+            -100.0
+        );
         // Re-reporting the same fill adds nothing.
-        assert_eq!(otm.fill_pnl_delta(&fill("c", OrderSide::Sell, 10.0, 95.0)), 0.0);
+        assert_eq!(
+            otm.fill_pnl_delta(&fill("c", OrderSide::Sell, 10.0, 95.0)),
+            0.0
+        );
         // Closing the rest at 115 realizes 10 * (115 - 105) = +100.
-        assert_eq!(otm.fill_pnl_delta(&fill("d", OrderSide::Sell, 10.0, 115.0)), 100.0);
+        assert_eq!(
+            otm.fill_pnl_delta(&fill("d", OrderSide::Sell, 10.0, 115.0)),
+            100.0
+        );
     }
 
     // ── audit trail ──
@@ -1739,10 +1883,18 @@ mod tests {
 
     impl Recorder {
         fn new() -> Arc<Self> {
-            Arc::new(Self { events: std::sync::Mutex::new(Vec::new()), fail: std::sync::atomic::AtomicBool::new(false) })
+            Arc::new(Self {
+                events: std::sync::Mutex::new(Vec::new()),
+                fail: std::sync::atomic::AtomicBool::new(false),
+            })
         }
         fn names(&self) -> Vec<String> {
-            self.events.lock().unwrap().iter().map(|e| e.event.clone()).collect()
+            self.events
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|e| e.event.clone())
+                .collect()
         }
         fn snapshot(&self) -> Vec<OrderAuditEvent> {
             self.events.lock().unwrap().clone()
@@ -1787,8 +1939,18 @@ mod tests {
     async fn a_live_order_records_submitted_risk_accepted_ack_and_state_in_order() {
         let (otm, broker, rec) = audited_live();
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
-        let id = otm.submit_order_with(market_buy("RELIANCE.NS"), "live", automation_ctx().confirmed(false)).await.unwrap();
-        assert_eq!(rec.names(), ["submitted", "risk_accepted", "broker_ack", "status"]);
+        let id = otm
+            .submit_order_with(
+                market_buy("RELIANCE.NS"),
+                "live",
+                automation_ctx().confirmed(false),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            rec.names(),
+            ["submitted", "risk_accepted", "broker_ack", "status"]
+        );
         let events = rec.snapshot();
         // The request, including broker params and the live flag, is in the first event.
         assert_eq!(events[0].order_id, "");
@@ -1806,7 +1968,10 @@ mod tests {
         for event in &events {
             assert_eq!(event.actor, "automation");
             let source = event.source.as_ref().unwrap();
-            assert_eq!((source.id.as_str(), source.version, source.hash.as_deref()), ("rule-7", Some(3), Some("abc123")));
+            assert_eq!(
+                (source.id.as_str(), source.version, source.hash.as_deref()),
+                ("rule-7", Some(3), Some("abc123"))
+            );
             assert_eq!(source.model_id.as_deref(), Some("model-1"));
         }
     }
@@ -1815,14 +1980,29 @@ mod tests {
     async fn a_partial_fill_then_a_full_fill_are_two_fill_events_and_earlier_events_stay_put() {
         let (otm, broker, rec) = audited_live();
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
-        otm.submit_order_with(market_buy("RELIANCE.NS"), "live", automation_ctx()).await.unwrap();
+        otm.submit_order_with(market_buy("RELIANCE.NS"), "live", automation_ctx())
+            .await
+            .unwrap();
         let before = rec.snapshot();
 
-        otm.apply_broker_order_update(live_order(OrderStatus::PartiallyFilled, 4.0)).await;
-        otm.apply_broker_order_update(live_order(OrderStatus::PartiallyFilled, 4.0)).await; // duplicate
-        otm.apply_broker_order_update(live_order(OrderStatus::Filled, 10.0)).await;
+        otm.apply_broker_order_update(live_order(OrderStatus::PartiallyFilled, 4.0))
+            .await;
+        otm.apply_broker_order_update(live_order(OrderStatus::PartiallyFilled, 4.0))
+            .await; // duplicate
+        otm.apply_broker_order_update(live_order(OrderStatus::Filled, 10.0))
+            .await;
 
-        assert_eq!(rec.names(), ["submitted", "risk_accepted", "broker_ack", "status", "fill", "fill"]);
+        assert_eq!(
+            rec.names(),
+            [
+                "submitted",
+                "risk_accepted",
+                "broker_ack",
+                "status",
+                "fill",
+                "fill"
+            ]
+        );
         let events = rec.snapshot();
         assert_eq!(events[4].data["status"], "partially_filled");
         assert_eq!(events[4].data["filled_qty"], 4.0);
@@ -1840,25 +2020,59 @@ mod tests {
     async fn a_stale_report_after_a_fill_adds_no_event_and_the_next_poll_adds_no_second_fill() {
         let (otm, broker, rec) = audited_live();
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
-        otm.submit_order_with(market_buy("RELIANCE.NS"), "live", automation_ctx()).await.unwrap();
+        otm.submit_order_with(market_buy("RELIANCE.NS"), "live", automation_ctx())
+            .await
+            .unwrap();
 
-        otm.apply_broker_order_update(live_order(OrderStatus::Filled, 10.0)).await; // the push
-        otm.apply_broker_order_update(live_order(OrderStatus::Open, 0.0)).await; // the slow poll, older
-        otm.apply_broker_order_update(live_order(OrderStatus::Filled, 10.0)).await; // the next poll
-        assert_eq!(rec.names(), ["submitted", "risk_accepted", "broker_ack", "status", "fill"]);
-        let fills: f64 = rec.snapshot().iter().filter(|e| e.event == "fill").map(|e| e.data["delta_qty"].as_f64().unwrap()).sum();
-        assert_eq!(fills, 10.0, "a 10 lot order shows 10 filled in the trail, not 20");
-        let tracked = otm.open_orders().into_iter().find(|o| o.id.0 == "live-1").unwrap();
-        assert_eq!((tracked.status, tracked.filled_qty), (OrderStatus::Filled, 10.0), "the stale report did not move the order back");
+        otm.apply_broker_order_update(live_order(OrderStatus::Filled, 10.0))
+            .await; // the push
+        otm.apply_broker_order_update(live_order(OrderStatus::Open, 0.0))
+            .await; // the slow poll, older
+        otm.apply_broker_order_update(live_order(OrderStatus::Filled, 10.0))
+            .await; // the next poll
+        assert_eq!(
+            rec.names(),
+            ["submitted", "risk_accepted", "broker_ack", "status", "fill"]
+        );
+        let fills: f64 = rec
+            .snapshot()
+            .iter()
+            .filter(|e| e.event == "fill")
+            .map(|e| e.data["delta_qty"].as_f64().unwrap())
+            .sum();
+        assert_eq!(
+            fills, 10.0,
+            "a 10 lot order shows 10 filled in the trail, not 20"
+        );
+        let tracked = otm
+            .open_orders()
+            .into_iter()
+            .find(|o| o.id.0 == "live-1")
+            .unwrap();
+        assert_eq!(
+            (tracked.status, tracked.filled_qty),
+            (OrderStatus::Filled, 10.0),
+            "the stale report did not move the order back"
+        );
     }
 
     #[tokio::test]
     async fn an_order_cancelled_here_that_filled_at_the_broker_still_records_the_fill() {
         let (otm, broker, rec) = audited_live();
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
-        let id = otm.submit_order_with(market_buy("RELIANCE.NS"), "live", AuditContext::new("user", None)).await.unwrap();
-        otm.cancel_order_with(&id, "live", AuditContext::new("user", None)).await.unwrap();
-        otm.apply_broker_order_update(live_order(OrderStatus::Filled, 10.0)).await;
+        let id = otm
+            .submit_order_with(
+                market_buy("RELIANCE.NS"),
+                "live",
+                AuditContext::new("user", None),
+            )
+            .await
+            .unwrap();
+        otm.cancel_order_with(&id, "live", AuditContext::new("user", None))
+            .await
+            .unwrap();
+        otm.apply_broker_order_update(live_order(OrderStatus::Filled, 10.0))
+            .await;
         let names = rec.names();
         assert_eq!(names.last().map(String::as_str), Some("fill"), "{names:?}");
     }
@@ -1868,7 +2082,10 @@ mod tests {
         let (otm, _broker, rec) = audited_live();
         let otm = Arc::new(otm);
         for round in 0..50 {
-            let order = Order { id: OrderId(format!("race-{round}")), ..live_order(OrderStatus::Filled, 10.0) };
+            let order = Order {
+                id: OrderId(format!("race-{round}")),
+                ..live_order(OrderStatus::Filled, 10.0)
+            };
             let threads: Vec<_> = (0..8)
                 .map(|_| {
                     let (otm, order) = (otm.clone(), order.clone());
@@ -1880,7 +2097,10 @@ mod tests {
             }
         }
         let fills = rec.snapshot().iter().filter(|e| e.event == "fill").count();
-        assert_eq!(fills, 50, "one fill event per order however many tasks reported it");
+        assert_eq!(
+            fills, 50,
+            "one fill event per order however many tasks reported it"
+        );
     }
 
     #[tokio::test]
@@ -1888,17 +2108,26 @@ mod tests {
         let (otm, broker, rec) = audited_live();
         let otm = Arc::new(otm);
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
-        let (entered, release) = (Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new()));
+        let (entered, release) = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
         *broker.gate.lock().unwrap() = Some((entered.clone(), release.clone()));
 
         let submit = tokio::spawn({
             let otm = otm.clone();
-            async move { otm.submit_order_with(market_buy("RELIANCE.NS"), "live", automation_ctx()).await }
+            async move {
+                otm.submit_order_with(market_buy("RELIANCE.NS"), "live", automation_ctx())
+                    .await
+            }
         });
         entered.notified().await; // the order is at the broker; the reply has not come back
         let push = tokio::spawn({
             let otm = otm.clone();
-            async move { otm.apply_broker_order_update(live_order(OrderStatus::PartiallyFilled, 4.0)).await }
+            async move {
+                otm.apply_broker_order_update(live_order(OrderStatus::PartiallyFilled, 4.0))
+                    .await
+            }
         });
         tokio::time::sleep(std::time::Duration::from_millis(80)).await; // the push is handled first
         release.notify_one();
@@ -1906,24 +2135,40 @@ mod tests {
         push.await.unwrap();
 
         let events = rec.snapshot();
-        let first_state = events.iter().find(|e| e.event == "fill" || e.event == "status").unwrap();
+        let first_state = events
+            .iter()
+            .find(|e| e.event == "fill" || e.event == "status")
+            .unwrap();
         assert_eq!(first_state.actor, "automation", "{:?}", rec.names());
         assert_eq!(first_state.source.as_ref().unwrap().id, "rule-7");
-        assert!(events.iter().all(|e| e.actor != "external"), "{:?}", rec.names());
+        assert!(
+            events.iter().all(|e| e.actor != "external"),
+            "{:?}",
+            rec.names()
+        );
     }
 
     #[tokio::test]
     async fn the_first_state_event_ties_the_order_to_its_request_even_if_the_ack_was_lost() {
         let (otm, broker, rec) = audited_live();
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
-        otm.submit_order_with(market_buy("RELIANCE.NS"), "live", automation_ctx()).await.unwrap();
+        otm.submit_order_with(market_buy("RELIANCE.NS"), "live", automation_ctx())
+            .await
+            .unwrap();
         let events = rec.snapshot();
         let request = events[0].data["request_id"].clone();
         let first_state = events.iter().find(|e| e.event == "status").unwrap();
         assert_eq!(first_state.data["request_id"], request);
         // Only the first one carries it.
-        otm.apply_broker_order_update(live_order(OrderStatus::Filled, 10.0)).await;
-        assert!(rec.snapshot().last().unwrap().data.get("request_id").is_none());
+        otm.apply_broker_order_update(live_order(OrderStatus::Filled, 10.0))
+            .await;
+        assert!(rec
+            .snapshot()
+            .last()
+            .unwrap()
+            .data
+            .get("request_id")
+            .is_none());
     }
 
     #[tokio::test]
@@ -1931,7 +2176,10 @@ mod tests {
         let (otm, broker, rec) = audited_live();
         let mut huge = market_buy("RELIANCE.NS");
         huge.quantity = 1_000_000.0;
-        let err = otm.submit_order_with(huge, "live", AuditContext::new("user", None)).await.unwrap_err();
+        let err = otm
+            .submit_order_with(huge, "live", AuditContext::new("user", None))
+            .await
+            .unwrap_err();
         assert!(err.to_string().contains("Risk check failed"));
         assert_eq!(rec.names(), ["submitted", "risk_rejected"]);
         let events = rec.snapshot();
@@ -1944,7 +2192,14 @@ mod tests {
     async fn a_broker_refusal_is_recorded_as_rejected() {
         let (otm, _broker, rec) = audited_live();
         // No quote cache entry for this symbol: the order cannot be valued, so it never reaches the broker.
-        let err = otm.submit_order_with(market_buy("NOQUOTE.NS"), "live", AuditContext::new("user", None)).await.unwrap_err();
+        let err = otm
+            .submit_order_with(
+                market_buy("NOQUOTE.NS"),
+                "live",
+                AuditContext::new("user", None),
+            )
+            .await
+            .unwrap_err();
         assert!(err.to_string().contains("No live quote"));
         assert_eq!(rec.names(), ["submitted", "rejected"]);
         assert_eq!(rec.snapshot()[1].data["stage"], "pre_risk");
@@ -1954,12 +2209,30 @@ mod tests {
     async fn a_cancel_records_request_then_cancelled_once() {
         let (otm, broker, rec) = audited_live();
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
-        let id = otm.submit_order_with(market_buy("RELIANCE.NS"), "live", AuditContext::new("user", None)).await.unwrap();
+        let id = otm
+            .submit_order_with(
+                market_buy("RELIANCE.NS"),
+                "live",
+                AuditContext::new("user", None),
+            )
+            .await
+            .unwrap();
         let kill = AuditContext::new("user", Some(OrderAuditSource::new("kill_switch", "")));
         otm.cancel_order_with(&id, "live", kill).await.unwrap();
         // The broker's own report of the cancel arrives later and adds nothing.
-        otm.apply_broker_order_update(live_order(OrderStatus::Cancelled, 0.0)).await;
-        assert_eq!(rec.names(), ["submitted", "risk_accepted", "broker_ack", "status", "cancel_requested", "cancelled"]);
+        otm.apply_broker_order_update(live_order(OrderStatus::Cancelled, 0.0))
+            .await;
+        assert_eq!(
+            rec.names(),
+            [
+                "submitted",
+                "risk_accepted",
+                "broker_ack",
+                "status",
+                "cancel_requested",
+                "cancelled"
+            ]
+        );
         let events = rec.snapshot();
         assert_eq!(events[5].source.as_ref().unwrap().kind, "kill_switch");
         assert_eq!(events[5].data["status"], "cancelled");
@@ -1969,15 +2242,28 @@ mod tests {
     #[tokio::test]
     async fn a_modify_records_what_was_asked_and_a_refused_modify_records_why() {
         let (otm, broker, rec) = audited_live();
-        otm.apply_broker_order_update(live_order(OrderStatus::Open, 0.0)).await;
+        otm.apply_broker_order_update(live_order(OrderStatus::Open, 0.0))
+            .await;
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
         let id = OrderId("live-1".into());
         let ctx = AuditContext::new("user", Some(OrderAuditSource::new("manual", "")));
 
-        let ok = ModifyParams { quantity: Some(5.0), price: Some(99.0), stop_price: None };
-        otm.modify_order_with(&id, "live", &ok, ctx.clone()).await.unwrap();
-        let huge = ModifyParams { quantity: Some(100_000.0), price: None, stop_price: None };
-        otm.modify_order_with(&id, "live", &huge, ctx).await.unwrap_err();
+        let ok = ModifyParams {
+            quantity: Some(5.0),
+            price: Some(99.0),
+            stop_price: None,
+        };
+        otm.modify_order_with(&id, "live", &ok, ctx.clone())
+            .await
+            .unwrap();
+        let huge = ModifyParams {
+            quantity: Some(100_000.0),
+            price: None,
+            stop_price: None,
+        };
+        otm.modify_order_with(&id, "live", &huge, ctx)
+            .await
+            .unwrap_err();
 
         let names = rec.names();
         assert_eq!(&names[names.len() - 2..], ["modified", "modify_failed"]);
@@ -1986,13 +2272,17 @@ mod tests {
         assert_eq!(modified.data["requested"]["quantity"], 5.0);
         assert_eq!(modified.data["requested"]["price"], 99.0);
         assert_eq!(modified.actor, "user");
-        assert!(events[events.len() - 1].data["reason"].as_str().unwrap().contains("Risk check failed"));
+        assert!(events[events.len() - 1].data["reason"]
+            .as_str()
+            .unwrap()
+            .contains("Risk check failed"));
     }
 
     #[tokio::test]
     async fn an_order_placed_outside_apex_is_recorded_as_external() {
         let (otm, _broker, rec) = audited_live();
-        otm.apply_broker_order_update(live_order(OrderStatus::Open, 0.0)).await;
+        otm.apply_broker_order_update(live_order(OrderStatus::Open, 0.0))
+            .await;
         let events = rec.snapshot();
         assert_eq!(rec.names(), ["status"]);
         assert_eq!(events[0].actor, "external");
@@ -2005,10 +2295,20 @@ mod tests {
         let (otm, broker, rec) = audited_live();
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
         rec.fail.store(true, std::sync::atomic::Ordering::SeqCst);
-        let err = otm.submit_order_with(market_buy("RELIANCE.NS"), "live", AuditContext::new("user", None)).await.unwrap_err();
+        let err = otm
+            .submit_order_with(
+                market_buy("RELIANCE.NS"),
+                "live",
+                AuditContext::new("user", None),
+            )
+            .await
+            .unwrap_err();
         assert!(err.to_string().contains("audit log"), "{err}");
         assert!(err.to_string().contains("not sent"), "{err}");
-        assert!(broker.placed.lock().unwrap().is_empty(), "nothing may reach the broker");
+        assert!(
+            broker.placed.lock().unwrap().is_empty(),
+            "nothing may reach the broker"
+        );
         assert!(otm.open_orders().is_empty());
     }
 
@@ -2025,7 +2325,9 @@ mod tests {
         otm.set_audit_sink(rec.clone());
         let mut order = market_buy("RELIANCE.NS");
         order.price = Some(100.0);
-        otm.submit_order_with(order, "paper", AuditContext::new("user", None)).await.unwrap();
+        otm.submit_order_with(order, "paper", AuditContext::new("user", None))
+            .await
+            .unwrap();
         assert_eq!(broker.placed.lock().unwrap().len(), 1);
     }
 
@@ -2033,9 +2335,18 @@ mod tests {
     async fn a_failing_sink_never_blocks_a_cancel() {
         let (otm, broker, rec) = audited_live();
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
-        let id = otm.submit_order_with(market_buy("RELIANCE.NS"), "live", AuditContext::new("user", None)).await.unwrap();
+        let id = otm
+            .submit_order_with(
+                market_buy("RELIANCE.NS"),
+                "live",
+                AuditContext::new("user", None),
+            )
+            .await
+            .unwrap();
         rec.fail.store(true, std::sync::atomic::Ordering::SeqCst);
-        otm.cancel_order_with(&id, "live", AuditContext::new("user", None)).await.unwrap();
+        otm.cancel_order_with(&id, "live", AuditContext::new("user", None))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
@@ -2045,7 +2356,9 @@ mod tests {
         cache.insert("RELIANCE.NS".to_string(), quote_at("RELIANCE.NS", 100.0, 1));
         otm.set_quote_cache(cache);
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
-        otm.submit_order(market_buy("RELIANCE.NS"), "live").await.unwrap();
+        otm.submit_order(market_buy("RELIANCE.NS"), "live")
+            .await
+            .unwrap();
         assert_eq!(broker.placed.lock().unwrap().len(), 1);
     }
 
@@ -2053,7 +2366,14 @@ mod tests {
     async fn a_fill_event_reports_price_and_commission_and_is_attributed() {
         let (otm, broker, rec) = audited_live();
         *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
-        let id = otm.submit_order_with(market_buy("RELIANCE.NS"), "live", AuditContext::new("copilot", Some(OrderAuditSource::new("copilot", "turn-9")))).await.unwrap();
+        let id = otm
+            .submit_order_with(
+                market_buy("RELIANCE.NS"),
+                "live",
+                AuditContext::new("copilot", Some(OrderAuditSource::new("copilot", "turn-9"))),
+            )
+            .await
+            .unwrap();
         otm.handle_fill(FillEvent {
             order_id: id.clone(),
             symbol: Symbol("RELIANCE.NS".into()),

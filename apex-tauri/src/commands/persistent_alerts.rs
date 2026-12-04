@@ -33,7 +33,8 @@ pub struct PersistentAlerts {
 
 /// Canonical JSON of a stored rule: the ledger content of an alert.
 pub(crate) fn alert_content(rule: &StoredAlert) -> Result<String, String> {
-    let value = serde_json::to_value(rule).map_err(|e| format!("could not encode the alert: {e}"))?;
+    let value =
+        serde_json::to_value(rule).map_err(|e| format!("could not encode the alert: {e}"))?;
     Ok(versioned_files::canonical_json(&value))
 }
 
@@ -127,10 +128,27 @@ impl PersistentAlerts {
         let content = alert_content(rule)?;
         let hash = Ledger::sha256_hex(content.as_bytes());
         match ledger.head(Kind::Alert, &rule.id) {
-            None => ledger.put(Kind::Alert, &rule.id, content.as_bytes(), "system", &format!("Registered existing alert {}", describe(rule))).map(Some),
-            Some(h) if !h.is_tombstone() && h.content_hash.as_deref() == Some(hash.as_str()) => Ok(None),
+            None => ledger
+                .put(
+                    Kind::Alert,
+                    &rule.id,
+                    content.as_bytes(),
+                    "system",
+                    &format!("Registered existing alert {}", describe(rule)),
+                )
+                .map(Some),
+            Some(h) if !h.is_tombstone() && h.content_hash.as_deref() == Some(hash.as_str()) => {
+                Ok(None)
+            }
             Some(_) => ledger
-                .put_as(Kind::Alert, &rule.id, content.as_bytes(), "external", "external", &format!("Alert found changed outside APEX: {}", describe(rule)))
+                .put_as(
+                    Kind::Alert,
+                    &rule.id,
+                    content.as_bytes(),
+                    "external",
+                    "external",
+                    &format!("Alert found changed outside APEX: {}", describe(rule)),
+                )
                 .map(Some),
         }
     }
@@ -158,7 +176,12 @@ impl PersistentAlerts {
         if self.load_error.is_none() && !shared_test_ledger {
             for object in ledger.objects(Kind::Alert, false) {
                 if !rules.iter().any(|rule| rule.id == object.object_id) {
-                    ledger.tombstone(Kind::Alert, &object.object_id, "external", "Alert is not in the alerts file (removed outside APEX, or never saved)")?;
+                    ledger.tombstone(
+                        Kind::Alert,
+                        &object.object_id,
+                        "external",
+                        "Alert is not in the alerts file (removed outside APEX, or never saved)",
+                    )?;
                     added += 1;
                 }
             }
@@ -171,7 +194,8 @@ impl PersistentAlerts {
     fn compensate(ledger: &Ledger, id: &str, before: Option<&StoredAlert>, why: &str) {
         let summary = format!("Reverted: the change could not be saved ({why})");
         let result = match before {
-            Some(rule) => alert_content(rule).and_then(|c| ledger.put(Kind::Alert, id, c.as_bytes(), "system", &summary)),
+            Some(rule) => alert_content(rule)
+                .and_then(|c| ledger.put(Kind::Alert, id, c.as_bytes(), "system", &summary)),
             None => ledger.tombstone(Kind::Alert, id, "system", &summary),
         };
         if let Err(error) = result {
@@ -206,14 +230,27 @@ impl PersistentAlerts {
             }
         }
         let mut rules = self.engine.get_rules().await;
-        let before = rules.iter().find(|existing| existing.id == rule.id).cloned();
+        let before = rules
+            .iter()
+            .find(|existing| existing.id == rule.id)
+            .cloned();
         if let Some(existing) = &before {
             // A rule that predates the ledger is recorded before it is replaced, so it is not lost.
             Self::sync_head(&ledger, existing)?;
         }
         let content = alert_content(&rule)?;
-        let verb = if before.is_some() { "Updated" } else { "Created" };
-        ledger.put(Kind::Alert, &rule.id, content.as_bytes(), actor, &format!("{verb} alert {}", describe(&rule)))?;
+        let verb = if before.is_some() {
+            "Updated"
+        } else {
+            "Created"
+        };
+        ledger.put(
+            Kind::Alert,
+            &rule.id,
+            content.as_bytes(),
+            actor,
+            &format!("{verb} alert {}", describe(&rule)),
+        )?;
         rules.retain(|existing| existing.id != rule.id);
         rules.push(rule.clone());
         if let Err(error) = persist(&self.path, &rules).await {
@@ -234,7 +271,12 @@ impl PersistentAlerts {
         };
         let ledger = self.ledger()?;
         Self::sync_head(&ledger, &before)?;
-        ledger.tombstone(Kind::Alert, id, actor, &format!("Deleted alert {}", describe(&before)))?;
+        ledger.tombstone(
+            Kind::Alert,
+            id,
+            actor,
+            &format!("Deleted alert {}", describe(&before)),
+        )?;
         rules.retain(|rule| rule.id != id);
         if let Err(error) = persist(&self.path, &rules).await {
             Self::compensate(&ledger, id, Some(&before), &error);
@@ -245,14 +287,23 @@ impl PersistentAlerts {
     }
 
     /// Bring an older version of a rule back as a NEW version and make it the live rule again.
-    pub async fn restore(&self, ledger: &Ledger, id: &str, version: u32, actor: &str) -> Result<VersionRecord, String> {
+    pub async fn restore(
+        &self,
+        ledger: &Ledger,
+        id: &str,
+        version: u32,
+        actor: &str,
+    ) -> Result<VersionRecord, String> {
         let _guard = self.guard.lock().await;
         self.check_loaded()?;
         // Read and check the old content first so a version that cannot be used fails before anything is written.
         let bytes = ledger.content(Kind::Alert, id, version)?;
-        let rule: StoredAlert = serde_json::from_slice(&bytes).map_err(|e| format!("version {version} of alert {id} could not be read: {e}"))?;
+        let rule: StoredAlert = serde_json::from_slice(&bytes)
+            .map_err(|e| format!("version {version} of alert {id} could not be read: {e}"))?;
         if rule.id != id {
-            return Err(format!("version {version} of alert {id} holds a different rule id"));
+            return Err(format!(
+                "version {version} of alert {id} holds a different rule id"
+            ));
         }
         let mut rules = self.engine.get_rules().await;
         let before = rules.iter().find(|existing| existing.id == id).cloned();
@@ -322,7 +373,9 @@ mod tests {
     }
     async fn store(path: &Path, ledger: &Ledger) -> (PersistentAlerts, Arc<AlertEngine>) {
         let (engine, aggregator) = engines();
-        let store = PersistentAlerts::load(engine.clone(), aggregator, path.to_path_buf()).await.with_ledger(ledger.clone());
+        let store = PersistentAlerts::load(engine.clone(), aggregator, path.to_path_buf())
+            .await
+            .with_ledger(ledger.clone());
         (store, engine)
     }
     fn rule(id: &str) -> StoredAlert {
@@ -334,10 +387,17 @@ mod tests {
         }
     }
     fn rule_with(id: &str, threshold: f64) -> StoredAlert {
-        StoredAlert { rule: AlertRule::DailyPnl { threshold }, ..rule(id) }
+        StoredAlert {
+            rule: AlertRule::DailyPnl { threshold },
+            ..rule(id)
+        }
     }
     fn history(ledger: &Ledger, id: &str) -> Vec<(u32, String, String)> {
-        ledger.history(Kind::Alert, id).into_iter().map(|r| (r.version, r.action, r.actor)).collect()
+        ledger
+            .history(Kind::Alert, id)
+            .into_iter()
+            .map(|r| (r.version, r.action, r.actor))
+            .collect()
     }
 
     #[tokio::test]
@@ -369,7 +429,10 @@ mod tests {
         assert!(store.list().await.is_err());
         assert!(store.add(rule("one"), "user").await.is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"not json");
-        assert!(ledger.history(Kind::Alert, "one").is_empty(), "a refused change leaves no version");
+        assert!(
+            ledger.history(Kind::Alert, "one").is_empty(),
+            "a refused change leaves no version"
+        );
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
@@ -385,9 +448,14 @@ mod tests {
         assert!(engine.get_rules().await.is_empty());
         // The ledger was written first, so it also says what happened: created, then reverted.
         let h = history(&ledger, "not-saved");
-        assert_eq!(h.iter().map(|(_, a, _)| a.as_str()).collect::<Vec<_>>(), ["create", "delete"]);
+        assert_eq!(
+            h.iter().map(|(_, a, _)| a.as_str()).collect::<Vec<_>>(),
+            ["create", "delete"]
+        );
         assert_eq!(h[1].2, "system");
-        assert!(ledger.history(Kind::Alert, "not-saved")[1].summary.starts_with("Reverted"));
+        assert!(ledger.history(Kind::Alert, "not-saved")[1]
+            .summary
+            .starts_with("Reverted"));
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
@@ -400,13 +468,24 @@ mod tests {
         let before = std::fs::read(&path).unwrap();
         // Over the ledger's size limit, so the ledger write fails.
         let too_big = StoredAlert {
-            rule: AlertRule::NewsKeyword { pattern: "x".repeat(crate::ledger::MAX_BLOB_BYTES + 1), symbols: vec![] },
+            rule: AlertRule::NewsKeyword {
+                pattern: "x".repeat(crate::ledger::MAX_BLOB_BYTES + 1),
+                symbols: vec![],
+            },
             ..rule("huge")
         };
         let error = store.add(too_big, "user").await.unwrap_err();
         assert!(error.contains("ledger limit"), "{error}");
-        assert_eq!(std::fs::read(&path).unwrap(), before, "the alerts file is untouched");
-        assert_eq!(engine.get_rules().await.len(), 1, "the running rules are untouched");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            before,
+            "the alerts file is untouched"
+        );
+        assert_eq!(
+            engine.get_rules().await.len(),
+            1,
+            "the running rules are untouched"
+        );
         assert!(ledger.history(Kind::Alert, "huge").is_empty());
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
@@ -422,19 +501,33 @@ mod tests {
         assert!(engine.get_rules().await.is_empty());
         assert_eq!(
             history(&ledger, "a1"),
-            [(1, "create".into(), "user".into()), (2, "update".into(), "copilot".into()), (3, "delete".into(), "user".into())]
+            [
+                (1, "create".into(), "user".into()),
+                (2, "update".into(), "copilot".into()),
+                (3, "delete".into(), "user".into())
+            ]
         );
         // The content is the canonical JSON of the stored rule, and old versions stay readable.
         let v1 = String::from_utf8(ledger.content(Kind::Alert, "a1", 1).unwrap()).unwrap();
-        assert_eq!(v1, r#"{"delivery":["InApp"],"enabled":true,"id":"a1","rule":{"DailyPnl":{"threshold":-100.0}}}"#);
+        assert_eq!(
+            v1,
+            r#"{"delivery":["InApp"],"enabled":true,"id":"a1","rule":{"DailyPnl":{"threshold":-100.0}}}"#
+        );
         // Restore version 1: a NEW version 4, and the rule is live again (also after a reload).
         let record = store.restore(&ledger, "a1", 1, "user").await.unwrap();
-        assert_eq!((record.version, record.action.as_str(), record.restored_from), (4, "restore", Some(1)));
+        assert_eq!(
+            (record.version, record.action.as_str(), record.restored_from),
+            (4, "restore", Some(1))
+        );
         assert_eq!(engine.get_rules().await.len(), 1);
         let (reloaded, _) = store_reload(&path, &ledger).await;
         let listed = reloaded.list().await.unwrap();
         assert_eq!(alert_content(&listed[0]).unwrap(), v1);
-        assert_eq!(ledger.history(Kind::Alert, "a1").len(), 4, "nothing was erased");
+        assert_eq!(
+            ledger.history(Kind::Alert, "a1").len(),
+            4,
+            "nothing was erased"
+        );
         assert!(ledger.verify().ok);
         // A version that does not exist is an error, and changes nothing.
         assert!(store.restore(&ledger, "a1", 9, "user").await.is_err());
@@ -446,17 +539,35 @@ mod tests {
     async fn existing_rules_register_as_version_one_once_and_outside_changes_are_external() {
         let path = path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, serde_json::to_vec(&vec![rule_with("old1", -1.0), rule_with("old2", -2.0)]).unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&vec![rule_with("old1", -1.0), rule_with("old2", -2.0)]).unwrap(),
+        )
+        .unwrap();
         let ledger = ledger_for(&path);
         let (store, _) = store(&path, &ledger).await;
         assert_eq!(store.register_existing().await.unwrap(), 2);
-        assert_eq!(store.register_existing().await.unwrap(), 0, "registering twice adds nothing");
-        assert_eq!(history(&ledger, "old1"), [(1, "create".into(), "system".into())]);
+        assert_eq!(
+            store.register_existing().await.unwrap(),
+            0,
+            "registering twice adds nothing"
+        );
+        assert_eq!(
+            history(&ledger, "old1"),
+            [(1, "create".into(), "system".into())]
+        );
         // The file changes while the app is not running.
-        std::fs::write(&path, serde_json::to_vec(&vec![rule_with("old1", -9.0), rule_with("old2", -2.0)]).unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&vec![rule_with("old1", -9.0), rule_with("old2", -2.0)]).unwrap(),
+        )
+        .unwrap();
         let (store, _) = store_reload(&path, &ledger).await;
         assert_eq!(store.register_existing().await.unwrap(), 1);
-        assert_eq!(history(&ledger, "old1")[1], (2, "external".into(), "external".into()));
+        assert_eq!(
+            history(&ledger, "old1")[1],
+            (2, "external".into(), "external".into())
+        );
         assert_eq!(ledger.history(Kind::Alert, "old2").len(), 1);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
@@ -469,17 +580,37 @@ mod tests {
         store.add(rule_with("hand", -1.0), "user").await.unwrap();
         store.add(rule_with("kept", -2.0), "user").await.unwrap();
         // Crash between the ledger write and the file write: a live head for a rule the file never got.
-        ledger.put(Kind::Alert, "never-saved", alert_content(&rule("never-saved")).unwrap().as_bytes(), "user", "Created alert").unwrap();
+        ledger
+            .put(
+                Kind::Alert,
+                "never-saved",
+                alert_content(&rule("never-saved")).unwrap().as_bytes(),
+                "user",
+                "Created alert",
+            )
+            .unwrap();
         // The user removes a rule from the file by hand while the app is stopped.
-        std::fs::write(&path, serde_json::to_vec(&vec![rule_with("kept", -2.0)]).unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&vec![rule_with("kept", -2.0)]).unwrap(),
+        )
+        .unwrap();
         let (store, _) = store_reload(&path, &ledger).await;
         assert_eq!(store.register_existing().await.unwrap(), 2);
         for id in ["hand", "never-saved"] {
             let head = ledger.head(Kind::Alert, id).unwrap();
             assert!(head.is_tombstone(), "{id}");
-            assert_eq!((head.action.as_str(), head.actor.as_str()), ("delete", "external"), "{id}");
+            assert_eq!(
+                (head.action.as_str(), head.actor.as_str()),
+                ("delete", "external"),
+                "{id}"
+            );
         }
-        assert_eq!(ledger.history(Kind::Alert, "hand").len(), 2, "the history stays");
+        assert_eq!(
+            ledger.history(Kind::Alert, "hand").len(),
+            2,
+            "the history stays"
+        );
         assert_eq!(ledger.history(Kind::Alert, "kept").len(), 1);
         assert_eq!(store.register_existing().await.unwrap(), 0, "once");
         // An alerts file that cannot be read says nothing about the rules: nothing is marked deleted.
@@ -494,14 +625,34 @@ mod tests {
     async fn replacing_or_deleting_a_rule_that_predates_the_ledger_keeps_its_old_content() {
         let path = path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, serde_json::to_vec(&vec![rule_with("pre", -1.0), rule_with("pre2", -2.0)]).unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&vec![rule_with("pre", -1.0), rule_with("pre2", -2.0)]).unwrap(),
+        )
+        .unwrap();
         let ledger = ledger_for(&path);
         let (store, _) = store(&path, &ledger).await;
         store.add(rule_with("pre", -5.0), "user").await.unwrap();
         assert!(store.remove("pre2", "user").await.unwrap());
-        assert_eq!(history(&ledger, "pre").iter().map(|(v, a, _)| (*v, a.as_str())).collect::<Vec<_>>(), [(1, "create"), (2, "update")]);
-        assert!(String::from_utf8(ledger.content(Kind::Alert, "pre", 1).unwrap()).unwrap().contains("-1.0"));
-        assert_eq!(history(&ledger, "pre2").iter().map(|(_, a, _)| a.as_str()).collect::<Vec<_>>(), ["create", "delete"]);
+        assert_eq!(
+            history(&ledger, "pre")
+                .iter()
+                .map(|(v, a, _)| (*v, a.as_str()))
+                .collect::<Vec<_>>(),
+            [(1, "create"), (2, "update")]
+        );
+        assert!(
+            String::from_utf8(ledger.content(Kind::Alert, "pre", 1).unwrap())
+                .unwrap()
+                .contains("-1.0")
+        );
+        assert_eq!(
+            history(&ledger, "pre2")
+                .iter()
+                .map(|(_, a, _)| a.as_str())
+                .collect::<Vec<_>>(),
+            ["create", "delete"]
+        );
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }

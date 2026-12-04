@@ -33,7 +33,9 @@ pub struct FetchPolicy {
 
 impl FetchPolicy {
     pub fn public_only() -> Self {
-        Self { allow_loopback: false }
+        Self {
+            allow_loopback: false,
+        }
     }
 }
 
@@ -127,8 +129,14 @@ pub fn html_to_text(html: &str) -> (Option<String>, String) {
             for tag in ["script", "style", "noscript", "svg"] {
                 if lower[i..].starts_with(&format!("<{tag}")) {
                     let close = format!("</{tag}");
-                    i = lower[i..].find(&close).map(|p| i + p).unwrap_or(bytes.len());
-                    i = lower[i..].find('>').map(|p| i + p + 1).unwrap_or(bytes.len());
+                    i = lower[i..]
+                        .find(&close)
+                        .map(|p| i + p)
+                        .unwrap_or(bytes.len());
+                    i = lower[i..]
+                        .find('>')
+                        .map(|p| i + p + 1)
+                        .unwrap_or(bytes.len());
                     skipped = true;
                     break;
                 }
@@ -137,13 +145,38 @@ pub fn html_to_text(html: &str) -> (Option<String>, String) {
                 continue;
             }
             if lower[i..].starts_with("<!--") {
-                i = lower[i..].find("-->").map(|p| i + p + 3).unwrap_or(bytes.len());
+                i = lower[i..]
+                    .find("-->")
+                    .map(|p| i + p + 3)
+                    .unwrap_or(bytes.len());
                 continue;
             }
-            let end = lower[i..].find('>').map(|p| i + p + 1).unwrap_or(bytes.len());
+            let end = lower[i..]
+                .find('>')
+                .map(|p| i + p + 1)
+                .unwrap_or(bytes.len());
             let tag = &lower[i + 1..end.saturating_sub(1).max(i + 1)];
-            let name = tag.trim_start_matches('/').split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("");
-            if matches!(name, "p" | "div" | "br" | "li" | "tr" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "section" | "article" | "table") {
+            let name = tag
+                .trim_start_matches('/')
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .next()
+                .unwrap_or("");
+            if matches!(
+                name,
+                "p" | "div"
+                    | "br"
+                    | "li"
+                    | "tr"
+                    | "h1"
+                    | "h2"
+                    | "h3"
+                    | "h4"
+                    | "h5"
+                    | "h6"
+                    | "section"
+                    | "article"
+                    | "table"
+            ) {
                 out.push('\n');
             } else {
                 out.push(' ');
@@ -198,7 +231,11 @@ fn truncate_chars(text: &str, max: usize) -> (String, bool) {
 }
 
 /// Fetch a page and return its text. `max_chars` is clamped to a safe range.
-pub async fn web_fetch(raw_url: &str, max_chars: Option<usize>, policy: FetchPolicy) -> Result<Value, String> {
+pub async fn web_fetch(
+    raw_url: &str,
+    max_chars: Option<usize>,
+    policy: FetchPolicy,
+) -> Result<Value, String> {
     let max_chars = max_chars.unwrap_or(DEFAULT_CHARS).clamp(500, MAX_CHARS);
     let mut url = parse_url(raw_url)?;
 
@@ -215,7 +252,10 @@ pub async fn web_fetch(raw_url: &str, max_chars: Option<usize>, policy: FetchPol
             .map_err(|e| format!("http client error: {e}"))?;
         let mut response = client
             .get(url.clone())
-            .header("Accept", "text/html,text/plain,application/json,application/xml;q=0.9,*/*;q=0.1")
+            .header(
+                "Accept",
+                "text/html,text/plain,application/json,application/xml;q=0.9,*/*;q=0.1",
+            )
             .send()
             .await
             .map_err(|e| format!("request failed: {e}"))?;
@@ -230,7 +270,11 @@ pub async fn web_fetch(raw_url: &str, max_chars: Option<usize>, policy: FetchPol
                 .and_then(|v| v.to_str().ok())
                 .ok_or("redirect without a location")?;
             // Relative redirects resolve against the current URL; the next loop re-checks the host.
-            url = parse_url(url.join(location).map_err(|e| format!("bad redirect: {e}"))?.as_str())?;
+            url = parse_url(
+                url.join(location)
+                    .map_err(|e| format!("bad redirect: {e}"))?
+                    .as_str(),
+            )?;
             continue;
         }
 
@@ -247,12 +291,18 @@ pub async fn web_fetch(raw_url: &str, max_chars: Option<usize>, policy: FetchPol
             || content_type.contains("xml")
             || content_type.contains("javascript");
         if !textual {
-            return Err(format!("unsupported content type `{content_type}` (only text, HTML, JSON and XML)"));
+            return Err(format!(
+                "unsupported content type `{content_type}` (only text, HTML, JSON and XML)"
+            ));
         }
 
         let mut body: Vec<u8> = Vec::new();
         let mut cut_by_size = false;
-        while let Some(chunk) = response.chunk().await.map_err(|e| format!("read failed: {e}"))? {
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|e| format!("read failed: {e}"))?
+        {
             if body.len() + chunk.len() > MAX_BODY_BYTES {
                 body.extend_from_slice(&chunk[..MAX_BODY_BYTES - body.len()]);
                 cut_by_size = true;
@@ -262,7 +312,12 @@ pub async fn web_fetch(raw_url: &str, max_chars: Option<usize>, policy: FetchPol
         }
         let raw = String::from_utf8_lossy(&body).into_owned();
         // Servers sometimes label HTML as text/plain, so look at the start of the body too.
-        let head: String = raw.trim_start().chars().take(1024).collect::<String>().to_ascii_lowercase();
+        let head: String = raw
+            .trim_start()
+            .chars()
+            .take(1024)
+            .collect::<String>()
+            .to_ascii_lowercase();
         let looks_like_html = head.starts_with("<!doctype html") || head.contains("<html");
         let (title, text) = if content_type.contains("html") || looks_like_html {
             html_to_text(&raw)
@@ -290,18 +345,37 @@ mod tests {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    const TEST: FetchPolicy = FetchPolicy { allow_loopback: true };
+    const TEST: FetchPolicy = FetchPolicy {
+        allow_loopback: true,
+    };
 
     #[test]
     fn private_and_local_addresses_are_blocked() {
         for ip in [
-            "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "0.0.0.0",
-            "100.64.0.1", "224.0.0.1", "::1", "fe80::1", "fc00::1", "fd12::1", "::ffff:127.0.0.1",
-            "::ffff:10.0.0.1", "::",
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "100.64.0.1",
+            "224.0.0.1",
+            "::1",
+            "fe80::1",
+            "fc00::1",
+            "fd12::1",
+            "::ffff:127.0.0.1",
+            "::ffff:10.0.0.1",
+            "::",
         ] {
             assert!(ip_blocked(ip.parse().unwrap()), "{ip} should be blocked");
         }
-        for ip in ["8.8.8.8", "1.1.1.1", "93.184.216.34", "2606:4700:4700::1111"] {
+        for ip in [
+            "8.8.8.8",
+            "1.1.1.1",
+            "93.184.216.34",
+            "2606:4700:4700::1111",
+        ] {
             assert!(!ip_blocked(ip.parse().unwrap()), "{ip} should be allowed");
         }
     }
@@ -325,7 +399,9 @@ mod tests {
         assert_eq!(title.as_deref(), Some("Q3 & results"));
         assert!(text.contains("Headline") && text.contains("Revenue rose 5%"));
         assert!(text.contains("one") && text.contains("two"));
-        assert!(!text.contains("secret") && !text.contains("color:red") && !text.contains("hidden"));
+        assert!(
+            !text.contains("secret") && !text.contains("color:red") && !text.contains("hidden")
+        );
     }
 
     #[test]
@@ -336,20 +412,40 @@ mod tests {
 
     #[tokio::test]
     async fn local_and_metadata_hosts_are_refused_by_default() {
-        for url in ["http://127.0.0.1:8080/", "http://localhost/", "http://169.254.169.254/latest/meta-data/", "http://[::1]/"] {
-            let err = web_fetch(url, None, FetchPolicy::public_only()).await.unwrap_err();
-            assert!(err.contains("private or local") || err.contains("resolve"), "{url}: {err}");
+        for url in [
+            "http://127.0.0.1:8080/",
+            "http://localhost/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::1]/",
+        ] {
+            let err = web_fetch(url, None, FetchPolicy::public_only())
+                .await
+                .unwrap_err();
+            assert!(
+                err.contains("private or local") || err.contains("resolve"),
+                "{url}: {err}"
+            );
         }
     }
 
     #[tokio::test]
     async fn fetches_text_and_truncates() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/page"))
-            .respond_with(ResponseTemplate::new(200).insert_header("content-type", "text/html")
-                .set_body_string(format!("<html><title>T</title><body><p>{}</p></body></html>", "word ".repeat(2000))))
-            .mount(&server).await;
-        let v = web_fetch(&format!("{}/page", server.uri()), Some(600), TEST).await.unwrap();
+        Mock::given(method("GET"))
+            .and(path("/page"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/html")
+                    .set_body_string(format!(
+                        "<html><title>T</title><body><p>{}</p></body></html>",
+                        "word ".repeat(2000)
+                    )),
+            )
+            .mount(&server)
+            .await;
+        let v = web_fetch(&format!("{}/page", server.uri()), Some(600), TEST)
+            .await
+            .unwrap();
         assert_eq!(v["status"], 200);
         assert_eq!(v["title"], "T");
         assert_eq!(v["truncated"], true);
@@ -360,43 +456,88 @@ mod tests {
     #[tokio::test]
     async fn follows_redirects_but_rechecks_each_hop() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/old"))
-            .respond_with(ResponseTemplate::new(302).insert_header("location", "/new")).mount(&server).await;
-        Mock::given(method("GET")).and(path("/new"))
-            .respond_with(ResponseTemplate::new(200).insert_header("content-type", "text/plain").set_body_string("hello")).mount(&server).await;
-        let v = web_fetch(&format!("{}/old", server.uri()), None, TEST).await.unwrap();
+        Mock::given(method("GET"))
+            .and(path("/old"))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", "/new"))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/new"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/plain")
+                    .set_body_string("hello"),
+            )
+            .mount(&server)
+            .await;
+        let v = web_fetch(&format!("{}/old", server.uri()), None, TEST)
+            .await
+            .unwrap();
         assert_eq!(v["text"], "hello");
         assert!(v["url"].as_str().unwrap().ends_with("/new"));
 
         // A page that redirects to the cloud-metadata address must be stopped on the second hop,
         // even though the first hop (the loopback mock) was allowed.
-        Mock::given(method("GET")).and(path("/evil"))
-            .respond_with(ResponseTemplate::new(302).insert_header("location", "http://169.254.169.254/latest/meta-data/")).mount(&server).await;
-        let err = web_fetch(&format!("{}/evil", server.uri()), None, TEST).await.unwrap_err();
-        assert!(err.contains("private or local") && err.contains("169.254.169.254"), "{err}");
+        Mock::given(method("GET"))
+            .and(path("/evil"))
+            .respond_with(
+                ResponseTemplate::new(302)
+                    .insert_header("location", "http://169.254.169.254/latest/meta-data/"),
+            )
+            .mount(&server)
+            .await;
+        let err = web_fetch(&format!("{}/evil", server.uri()), None, TEST)
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains("private or local") && err.contains("169.254.169.254"),
+            "{err}"
+        );
     }
 
     #[tokio::test]
     async fn binary_content_is_refused_and_redirect_loops_end() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/img"))
-            .respond_with(ResponseTemplate::new(200).insert_header("content-type", "image/png").set_body_bytes(vec![0u8; 10])).mount(&server).await;
-        let err = web_fetch(&format!("{}/img", server.uri()), None, TEST).await.unwrap_err();
+        Mock::given(method("GET"))
+            .and(path("/img"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "image/png")
+                    .set_body_bytes(vec![0u8; 10]),
+            )
+            .mount(&server)
+            .await;
+        let err = web_fetch(&format!("{}/img", server.uri()), None, TEST)
+            .await
+            .unwrap_err();
         assert!(err.contains("unsupported content type"), "{err}");
 
-        Mock::given(method("GET")).and(path("/loop"))
-            .respond_with(ResponseTemplate::new(302).insert_header("location", "/loop")).mount(&server).await;
-        let err = web_fetch(&format!("{}/loop", server.uri()), None, TEST).await.unwrap_err();
+        Mock::given(method("GET"))
+            .and(path("/loop"))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", "/loop"))
+            .mount(&server)
+            .await;
+        let err = web_fetch(&format!("{}/loop", server.uri()), None, TEST)
+            .await
+            .unwrap_err();
         assert!(err.contains("too many redirects"), "{err}");
     }
 
     #[tokio::test]
     async fn oversized_bodies_are_cut_off() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/big"))
-            .respond_with(ResponseTemplate::new(200).insert_header("content-type", "text/plain")
-                .set_body_string("a".repeat(MAX_BODY_BYTES + 5000))).mount(&server).await;
-        let v = web_fetch(&format!("{}/big", server.uri()), Some(MAX_CHARS), TEST).await.unwrap();
+        Mock::given(method("GET"))
+            .and(path("/big"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/plain")
+                    .set_body_string("a".repeat(MAX_BODY_BYTES + 5000)),
+            )
+            .mount(&server)
+            .await;
+        let v = web_fetch(&format!("{}/big", server.uri()), Some(MAX_CHARS), TEST)
+            .await
+            .unwrap();
         assert_eq!(v["truncated"], true);
     }
 }

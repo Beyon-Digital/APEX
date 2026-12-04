@@ -87,9 +87,11 @@ impl InstrumentMaster {
         let Some(header) = lines.next() else { return 0 };
         let columns: Vec<&str> = header.split(',').collect();
         let idx = |name: &str| columns.iter().position(|c| *c == name);
-        let (Some(i_token), Some(i_sym), Some(i_exch)) =
-            (idx("instrument_token"), idx("tradingsymbol"), idx("exchange"))
-        else {
+        let (Some(i_token), Some(i_sym), Some(i_exch)) = (
+            idx("instrument_token"),
+            idx("tradingsymbol"),
+            idx("exchange"),
+        ) else {
             return 0;
         };
         let i_name = idx("name");
@@ -134,8 +136,12 @@ impl InstrumentMaster {
         let by_key = self.by_key.read().unwrap();
         by_key.get(&parsed.key()).cloned().or_else(|| {
             let bare = !symbol.0.contains(':') && !symbol.0.contains('.');
-            bare.then(|| by_key.get(&format!("BSE:{}", parsed.tradingsymbol)).cloned())
-                .flatten()
+            bare.then(|| {
+                by_key
+                    .get(&format!("BSE:{}", parsed.tradingsymbol))
+                    .cloned()
+            })
+            .flatten()
         })
     }
 
@@ -171,8 +177,15 @@ impl InstrumentMaster {
                 Some((rank + exchange_penalty, i))
             })
             .collect();
-        scored.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.tradingsymbol.cmp(&b.1.tradingsymbol)));
-        scored.into_iter().take(limit).map(|(_, i)| i.clone()).collect()
+        scored.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.tradingsymbol.cmp(&b.1.tradingsymbol))
+        });
+        scored
+            .into_iter()
+            .take(limit)
+            .map(|(_, i)| i.clone())
+            .collect()
     }
 }
 
@@ -213,8 +226,14 @@ mod tests {
         let nse = master.resolve(&Symbol("RELIANCE.NS".into())).unwrap();
         assert_eq!(nse.token, 738561);
         assert_eq!(nse.name, "RELIANCE INDUSTRIES, LTD");
-        assert_eq!(master.resolve(&Symbol("RELIANCE.BO".into())).unwrap().token, 128083204);
-        assert_eq!(master.by_token(738561).unwrap().apex_symbol(), "RELIANCE.NS");
+        assert_eq!(
+            master.resolve(&Symbol("RELIANCE.BO".into())).unwrap().token,
+            128083204
+        );
+        assert_eq!(
+            master.by_token(738561).unwrap().apex_symbol(),
+            "RELIANCE.NS"
+        );
         assert!(master.resolve(&Symbol("AAPL".into())).is_none());
     }
 

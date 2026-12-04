@@ -47,10 +47,14 @@ pub fn decode_frame(frame: &[u8], instruments: &InstrumentMaster) -> Vec<TickerQ
     let count = u16::from_be_bytes([frame[0], frame[1]]) as usize;
     let mut offset = 2;
     for _ in 0..count {
-        let Some(len_bytes) = frame.get(offset..offset + 2) else { break };
+        let Some(len_bytes) = frame.get(offset..offset + 2) else {
+            break;
+        };
         let len = u16::from_be_bytes([len_bytes[0], len_bytes[1]]) as usize;
         offset += 2;
-        let Some(packet) = frame.get(offset..offset + len) else { break };
+        let Some(packet) = frame.get(offset..offset + len) else {
+            break;
+        };
         offset += len;
         if let Some(quote) = decode_packet(packet, instruments) {
             out.push(quote);
@@ -95,7 +99,11 @@ fn decode_packet(p: &[u8], instruments: &InstrumentMaster) -> Option<TickerQuote
             open: price(16),
             close: price(20),
             volume: None,
-            exchange_ts: if p.len() == 32 { be_u32(p, 28).map(i64::from) } else { None },
+            exchange_ts: if p.len() == 32 {
+                be_u32(p, 28).map(i64::from)
+            } else {
+                None
+            },
         }),
         // Quote (44) and full (184): ltp, last_qty, avg, volume, buy_q, sell_q, o, h, l, c
         44 | 184 => {

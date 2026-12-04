@@ -42,7 +42,12 @@ pub(crate) static SIGN_IN_PENDING: AtomicBool = AtomicBool::new(false);
 /// signed in, without recording who. `None` when there is no usable domain.
 pub(crate) fn email_domain(email: &str) -> Option<String> {
     let domain = email.rsplit_once('@')?.1.trim().to_ascii_lowercase();
-    (!domain.is_empty() && domain.len() <= 100 && domain.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')).then_some(domain)
+    (!domain.is_empty()
+        && domain.len() <= 100
+        && domain
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'))
+    .then_some(domain)
 }
 
 fn account_text(email: Option<&str>) -> String {
@@ -56,16 +61,36 @@ fn account_text(email: Option<&str>) -> String {
 /// while it is still going. `sign_in_error` is the failure message of the sign-in itself: when a
 /// refresh token from an earlier sign-in is stored the status stays `connected` after a failed
 /// attempt, so the status alone cannot tell a failed re-sign-in from a completed one.
-fn sign_in_outcome(status: &chatgpt_auth::ChatGptStatus, sign_in_error: Option<&str>) -> Option<(String, bool, Option<String>)> {
-    let failed = |message: Option<&str>| ("ChatGPT sign-in failed".to_string(), false, message.map(|m| crate::commands::settings::scrub_error(m, &[])));
+fn sign_in_outcome(
+    status: &chatgpt_auth::ChatGptStatus,
+    sign_in_error: Option<&str>,
+) -> Option<(String, bool, Option<String>)> {
+    let failed = |message: Option<&str>| {
+        (
+            "ChatGPT sign-in failed".to_string(),
+            false,
+            message.map(|m| crate::commands::settings::scrub_error(m, &[])),
+        )
+    };
     Some(match status.state.as_str() {
         "waiting" => return None,
         "connected" => match sign_in_error {
             Some(message) => failed(Some(message)),
-            None => (format!("ChatGPT sign-in completed{}", account_text(status.email.as_deref())), true, None),
+            None => (
+                format!(
+                    "ChatGPT sign-in completed{}",
+                    account_text(status.email.as_deref())
+                ),
+                true,
+                None,
+            ),
         },
         "error" => failed(status.message.as_deref()),
-        "signed_out" => ("ChatGPT sign-in ended without signing in".to_string(), false, None),
+        "signed_out" => (
+            "ChatGPT sign-in ended without signing in".to_string(),
+            false,
+            None,
+        ),
         _ => return None,
     })
 }
@@ -77,9 +102,23 @@ pub(crate) fn note_sign_in_outcome(state: &AppState, status: &chatgpt_auth::Chat
         return;
     }
     let error = chatgpt_auth::sign_in_error(state);
-    let Some((summary, ok, details)) = sign_in_outcome(status, error.as_deref()) else { return };
-    if SIGN_IN_PENDING.compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
-        crate::activity::record(state, "user", "chatgpt.sign_in", "system", "chatgpt", &summary, ok, details);
+    let Some((summary, ok, details)) = sign_in_outcome(status, error.as_deref()) else {
+        return;
+    };
+    if SIGN_IN_PENDING
+        .compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok()
+    {
+        crate::activity::record(
+            state,
+            "user",
+            "chatgpt.sign_in",
+            "system",
+            "chatgpt",
+            &summary,
+            ok,
+            details,
+        );
     }
 }
 
@@ -110,7 +149,16 @@ pub async fn chatgpt_sign_in(state: State<'_, AppState>) -> Result<String, Strin
         }
     };
     SIGN_IN_PENDING.store(true, Ordering::SeqCst);
-    crate::activity::record(&state, "user", "chatgpt.sign_in", "system", "chatgpt", "ChatGPT sign-in started in the browser", true, None);
+    crate::activity::record(
+        &state,
+        "user",
+        "chatgpt.sign_in",
+        "system",
+        "chatgpt",
+        "ChatGPT sign-in started in the browser",
+        true,
+        None,
+    );
     if let Err(error) = open_in_browser(&url) {
         tracing::warn!(%error, "Could not open the system browser for ChatGPT sign-in");
     }
@@ -120,10 +168,21 @@ pub async fn chatgpt_sign_in(state: State<'_, AppState>) -> Result<String, Strin
 
 /// Abandon a pending browser sign-in.
 #[tauri::command]
-pub async fn chatgpt_cancel_sign_in(state: State<'_, AppState>) -> Result<ChatGptStatusDto, String> {
+pub async fn chatgpt_cancel_sign_in(
+    state: State<'_, AppState>,
+) -> Result<ChatGptStatusDto, String> {
     chatgpt_auth::cancel_sign_in(&state);
     if SIGN_IN_PENDING.swap(false, Ordering::SeqCst) {
-        crate::activity::record(&state, "user", "chatgpt.sign_in", "system", "chatgpt", "ChatGPT sign-in cancelled", false, None);
+        crate::activity::record(
+            &state,
+            "user",
+            "chatgpt.sign_in",
+            "system",
+            "chatgpt",
+            "ChatGPT sign-in cancelled",
+            false,
+            None,
+        );
     }
     Ok(status_dto(&state))
 }
@@ -143,7 +202,16 @@ pub(crate) async fn sign_out_audited(state: &AppState, actor: &str) -> Result<St
     }
     .await;
     match &result {
-        Ok(_) => crate::activity::record(state, actor, "chatgpt.sign_out", "system", "chatgpt", &format!("ChatGPT signed out{account}"), true, None),
+        Ok(_) => crate::activity::record(
+            state,
+            actor,
+            "chatgpt.sign_out",
+            "system",
+            "chatgpt",
+            &format!("ChatGPT signed out{account}"),
+            true,
+            None,
+        ),
         Err(error) => crate::activity::record(
             state,
             actor,
@@ -159,7 +227,9 @@ pub(crate) async fn sign_out_audited(state: &AppState, actor: &str) -> Result<St
 }
 
 #[tauri::command]
-pub async fn chatgpt_list_models(state: State<'_, AppState>) -> Result<Vec<ChatGptModelDto>, String> {
+pub async fn chatgpt_list_models(
+    state: State<'_, AppState>,
+) -> Result<Vec<ChatGptModelDto>, String> {
     Ok(chatgpt_auth::list_models(&state)
         .await?
         .into_iter()
@@ -195,13 +265,17 @@ fn openable(url: &str) -> bool {
     // Whitespace, quotes and control characters have no place in these URLs and are
     // what shells and argument parsers trip over.
     if url.len() > 4096
-        || url
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '>' | '^' | '|' | '\\'))
+        || url.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(c, '"' | '\'' | '`' | '<' | '>' | '^' | '|' | '\\')
+        })
     {
         return false;
     }
-    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     !host.contains('@') && !host.contains(':') && OPENABLE_HOSTS.contains(&host)
 }
@@ -221,7 +295,11 @@ fn open_in_browser(url: &str) -> Result<(), String> {
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut command = std::process::Command::new("xdg-open");
-    command.arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    command
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Open an allowlisted https page in the system browser.
@@ -236,19 +314,32 @@ mod tests {
     use crate::chatgpt_auth::ChatGptStatus;
 
     fn status(state: &str, email: Option<&str>) -> ChatGptStatus {
-        ChatGptStatus { state: state.into(), email: email.map(String::from), plan_usage: true, message: None }
+        ChatGptStatus {
+            state: state.into(),
+            email: email.map(String::from),
+            plan_usage: true,
+            message: None,
+        }
     }
 
     #[test]
     fn a_failed_re_sign_in_is_not_recorded_as_completed() {
         // Already signed in (refresh token stored): the status stays connected after a failed attempt.
-        let (summary, ok, details) = sign_in_outcome(&status("connected", Some("a@b.com")), Some("State mismatch")).unwrap();
+        let (summary, ok, details) = sign_in_outcome(
+            &status("connected", Some("a@b.com")),
+            Some("State mismatch"),
+        )
+        .unwrap();
         assert!(!ok, "{summary}");
         assert!(summary.contains("failed"), "{summary}");
         assert_eq!(details.as_deref(), Some("State mismatch"));
         // A real completion still is one, and a pending sign-in records nothing yet.
-        let (summary, ok, _) = sign_in_outcome(&status("connected", Some("a@b.com")), None).unwrap();
-        assert!(ok && summary.contains("completed") && summary.contains("b.com"), "{summary}");
+        let (summary, ok, _) =
+            sign_in_outcome(&status("connected", Some("a@b.com")), None).unwrap();
+        assert!(
+            ok && summary.contains("completed") && summary.contains("b.com"),
+            "{summary}"
+        );
         assert!(sign_in_outcome(&status("waiting", None), None).is_none());
         // First sign-in with no stored token: the status itself says error.
         let mut failed = status("error", None);
@@ -260,8 +351,12 @@ mod tests {
 
     #[test]
     fn only_allowlisted_https_hosts_open() {
-        assert!(openable("https://auth.openai.com/api/accounts/authorize?client_id=x"));
-        assert!(openable("https://kite.zerodha.com/connect/login?v=3&api_key=k"));
+        assert!(openable(
+            "https://auth.openai.com/api/accounts/authorize?client_id=x"
+        ));
+        assert!(openable(
+            "https://kite.zerodha.com/connect/login?v=3&api_key=k"
+        ));
         assert!(!openable("http://auth.openai.com/x"));
         assert!(!openable("https://evil.example/auth.openai.com"));
         assert!(!openable("https://auth.openai.com@evil.example/"));

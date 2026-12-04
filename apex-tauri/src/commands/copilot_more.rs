@@ -10,16 +10,16 @@
 
 use super::python_runtime::RuntimePaths;
 use super::{
-    copilot_tools, copilot_web, graph, health, market, ml, ml_datasets, ml_estimators, ml_features, ml_recipes, news, notebook,
-    orderbook, quant,
+    copilot_tools, copilot_web, graph, health, market, ml, ml_datasets, ml_estimators, ml_features,
+    ml_recipes, news, notebook, orderbook, quant,
 };
 use crate::dto::{
-    BuildDatasetRequestDto, DatasetInfoDto, MLTrainingResultDto, ModelDetailDto, NotebookCellDto, NotebookDocumentDto,
-    NotebookRunRequestDto, RecipeDto, RecipeModelDto,
+    BuildDatasetRequestDto, DatasetInfoDto, MLTrainingResultDto, ModelDetailDto, NotebookCellDto,
+    NotebookDocumentDto, NotebookRunRequestDto, RecipeDto, RecipeModelDto,
 };
-use std::path::Path;
 use crate::state::AppState;
 use serde_json::{json, Value};
+use std::path::Path;
 use tauri::Manager;
 
 /// Tools here that change state or execute code.
@@ -352,7 +352,12 @@ pub fn describe(name: &str, args: &Value) -> Option<String> {
     if let Some(text) = super::ledger_cmds::describe(name, args) {
         return Some(text);
     }
-    let s = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or("?").to_string();
+    let s = |k: &str| {
+        args.get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("?")
+            .to_string()
+    };
     Some(match name {
         "web_fetch" => format!("Fetch {}", s("url")),
         "set_symbol_provider" => format!(
@@ -517,10 +522,21 @@ fn recipe_text(args: &Value) -> String {
     let steps: Vec<&str> = spec
         .get("steps")
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|st| st.get("kind").and_then(|k| k.as_str())).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|st| st.get("kind").and_then(|k| k.as_str()))
+                .collect()
+        })
         .unwrap_or_default();
-    let steps = if steps.is_empty() { "no preprocessing".to_string() } else { steps.join(" > ") };
-    let model = spec.get("model").map(model_text).unwrap_or_else(|| "?".into());
+    let steps = if steps.is_empty() {
+        "no preprocessing".to_string()
+    } else {
+        steps.join(" > ")
+    };
+    let model = spec
+        .get("model")
+        .map(model_text)
+        .unwrap_or_else(|| "?".into());
     let calibrate = spec
         .get("calibrate")
         .and_then(|v| v.as_str())
@@ -533,32 +549,52 @@ fn recipe_text(args: &Value) -> String {
 fn algorithm_ids(members: Option<&Value>) -> String {
     members
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|m| m.get("algorithm").and_then(|x| x.as_str())).collect::<Vec<_>>().join(", "))
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| m.get("algorithm").and_then(|x| x.as_str()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| "?".into())
 }
 
 fn model_text(model: &Value) -> String {
-    let single = |v: &Value| v.get("algorithm").and_then(|x| x.as_str()).unwrap_or("?").to_string();
+    let single = |v: &Value| {
+        v.get("algorithm")
+            .and_then(|x| x.as_str())
+            .unwrap_or("?")
+            .to_string()
+    };
     match model.get("kind").and_then(|v| v.as_str()) {
         Some("single") => single(model),
         Some("voting") => format!(
             "{} voting of {}",
-            model.get("voting").and_then(|v| v.as_str()).unwrap_or("soft"),
+            model
+                .get("voting")
+                .and_then(|v| v.as_str())
+                .unwrap_or("soft"),
             algorithm_ids(model.get("members"))
         ),
         Some("stacking") => format!(
             "stacking of {} into {} ({} blocks)",
             algorithm_ids(model.get("members")),
             model.get("final").map(single).unwrap_or_else(|| "?".into()),
-            model.get("blocks").and_then(|v| v.as_u64()).map(|b| b.to_string()).unwrap_or_else(|| "?".into())
+            model
+                .get("blocks")
+                .and_then(|v| v.as_u64())
+                .map(|b| b.to_string())
+                .unwrap_or_else(|| "?".into())
         ),
         _ => "?".to_string(),
     }
 }
 
 fn app(state: &AppState) -> Result<&tauri::AppHandle, String> {
-    state.app.get().ok_or_else(|| "the app is still starting; try again in a moment".to_string())
+    state
+        .app
+        .get()
+        .ok_or_else(|| "the app is still starting; try again in a moment".to_string())
 }
 
 fn req_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -610,9 +646,14 @@ fn truncate(text: &str, max: usize) -> String {
 pub async fn exec(name: &str, args: &Value, state: &AppState) -> Option<Result<Value, String>> {
     Some(match name {
         "web_fetch" => {
-            let max = args.get("max_chars").and_then(|v| v.as_u64()).map(|v| v as usize);
+            let max = args
+                .get("max_chars")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as usize);
             match req_str(args, "url") {
-                Ok(url) => copilot_web::web_fetch(url, max, copilot_web::FetchPolicy::public_only()).await,
+                Ok(url) => {
+                    copilot_web::web_fetch(url, max, copilot_web::FetchPolicy::public_only()).await
+                }
                 Err(e) => Err(e),
             }
         }
@@ -636,7 +677,9 @@ async fn indicator(args: &Value, state: &AppState) -> Result<Value, String> {
     let result = quant::compute_indicator(
         req_str(args, "symbol")?.to_string(),
         req_str(args, "indicator")?.to_string(),
-        args.get("timeframe").and_then(|v| v.as_str()).map(String::from),
+        args.get("timeframe")
+            .and_then(|v| v.as_str())
+            .map(String::from),
         args.get("params").cloned().filter(|v| v.is_object()),
         handle.state::<AppState>(),
     )
@@ -644,7 +687,11 @@ async fn indicator(args: &Value, state: &AppState) -> Result<Value, String> {
     let mut out = to_value(&result)?;
     if let Some(series) = out.get_mut("series").and_then(|s| s.as_array_mut()) {
         for s in series.iter_mut() {
-            let last = s.get("points").and_then(|p| p.as_array()).and_then(|p| p.last()).cloned();
+            let last = s
+                .get("points")
+                .and_then(|p| p.as_array())
+                .and_then(|p| p.last())
+                .cloned();
             keep_last(s, "points", 20);
             s["latest"] = last.unwrap_or(Value::Null);
         }
@@ -654,7 +701,11 @@ async fn indicator(args: &Value, state: &AppState) -> Result<Value, String> {
 
 async fn order_book(args: &Value, state: &AppState) -> Result<Value, String> {
     let handle = app(state)?;
-    let book = orderbook::get_order_book(req_str(args, "symbol")?.to_string(), handle.state::<AppState>()).await?;
+    let book = orderbook::get_order_book(
+        req_str(args, "symbol")?.to_string(),
+        handle.state::<AppState>(),
+    )
+    .await?;
     let mut out = to_value(&book)?;
     keep_first(&mut out, "bids", 8);
     keep_first(&mut out, "asks", 8);
@@ -673,8 +724,16 @@ fn correlation_pairs(graph: &Value, limit: usize) -> Vec<Value> {
         graph
             .get("nodes")
             .and_then(|n| n.as_array())
-            .and_then(|nodes| nodes.iter().find(|n| n.get("id").and_then(|i| i.as_str()) == Some(id)))
-            .and_then(|n| n.get("symbol").and_then(|s| s.as_str()).or_else(|| n.get("label").and_then(|l| l.as_str())))
+            .and_then(|nodes| {
+                nodes
+                    .iter()
+                    .find(|n| n.get("id").and_then(|i| i.as_str()) == Some(id))
+            })
+            .and_then(|n| {
+                n.get("symbol")
+                    .and_then(|s| s.as_str())
+                    .or_else(|| n.get("label").and_then(|l| l.as_str()))
+            })
             .unwrap_or(id)
             .to_string()
     };
@@ -687,28 +746,47 @@ fn correlation_pairs(graph: &Value, limit: usize) -> Vec<Value> {
             let weight = edge.get("data")?.get("weight")?.as_f64()?;
             let a = label_of(edge.get("source")?.as_str()?);
             let b = label_of(edge.get("target")?.as_str()?);
-            Some((weight, json!({"a": a, "b": b, "correlation": (weight * 1000.0).round() / 1000.0})))
+            Some((
+                weight,
+                json!({"a": a, "b": b, "correlation": (weight * 1000.0).round() / 1000.0}),
+            ))
         })
         .collect();
-    pairs.sort_by(|x, y| y.0.abs().partial_cmp(&x.0.abs()).unwrap_or(std::cmp::Ordering::Equal));
+    pairs.sort_by(|x, y| {
+        y.0.abs()
+            .partial_cmp(&x.0.abs())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     pairs.into_iter().take(limit).map(|(_, v)| v).collect()
 }
 
 async fn correlations(args: &Value, state: &AppState) -> Result<Value, String> {
     let handle = app(state)?;
     let symbols = symbols_arg(args)?;
-    let window = args.get("window_days").and_then(|v| v.as_u64()).map(|v| v.clamp(5, 750) as u32);
-    let graph = graph::compute_correlations(symbols.clone(), window, handle.state::<AppState>()).await?;
+    let window = args
+        .get("window_days")
+        .and_then(|v| v.as_u64())
+        .map(|v| v.clamp(5, 750) as u32);
+    let graph =
+        graph::compute_correlations(symbols.clone(), window, handle.state::<AppState>()).await?;
     let graph = to_value(&graph)?;
-    Ok(json!({"symbols": symbols, "window_days": window.unwrap_or(90), "pairs": correlation_pairs(&graph, 40)}))
+    Ok(
+        json!({"symbols": symbols, "window_days": window.unwrap_or(90), "pairs": correlation_pairs(&graph, 40)}),
+    )
 }
 
 async fn search_news(args: &Value, state: &AppState) -> Result<Value, String> {
     let handle = app(state)?;
-    let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(10).clamp(1, 15) as usize;
+    let limit = args
+        .get("limit")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(10)
+        .clamp(1, 15) as usize;
     let items = news::search_news(
         req_str(args, "query")?.to_string(),
-        args.get("symbol").and_then(|v| v.as_str()).map(String::from),
+        args.get("symbol")
+            .and_then(|v| v.as_str())
+            .map(String::from),
         Some(limit),
         handle.state::<AppState>(),
     )
@@ -733,12 +811,22 @@ async fn symbol_feeds(args: &Value, state: &AppState) -> Result<Value, String> {
 async fn set_provider(args: &Value, state: &AppState) -> Result<Value, String> {
     let handle = app(state)?;
     let symbol = req_str(args, "symbol")?.to_string();
-    let adapter = args.get("adapter_id").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
-    market::set_symbol_provider(symbol.clone(), adapter.clone(), handle.state::<AppState>()).await?;
-    Ok(json!({"symbol": symbol, "pinned_to": adapter, "mode": if adapter.is_some() { "pinned" } else { "automatic" }}))
+    let adapter = args
+        .get("adapter_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+    market::set_symbol_provider(symbol.clone(), adapter.clone(), handle.state::<AppState>())
+        .await?;
+    Ok(
+        json!({"symbol": symbol, "pinned_to": adapter, "mode": if adapter.is_some() { "pinned" } else { "automatic" }}),
+    )
 }
 
-fn runtime_paths(state: &AppState) -> Result<tauri::State<'_, super::python_runtime::RuntimePaths>, String> {
+fn runtime_paths(
+    state: &AppState,
+) -> Result<tauri::State<'_, super::python_runtime::RuntimePaths>, String> {
     Ok(app(state)?.state::<super::python_runtime::RuntimePaths>())
 }
 
@@ -748,7 +836,8 @@ async fn list_notebooks(state: &AppState) -> Result<Value, String> {
 }
 
 async fn read_notebook(args: &Value, state: &AppState) -> Result<Value, String> {
-    let doc = notebook::load_notebook(req_str(args, "path")?.to_string(), runtime_paths(state)?).await?;
+    let doc =
+        notebook::load_notebook(req_str(args, "path")?.to_string(), runtime_paths(state)?).await?;
     let mut out = to_value(&doc)?;
     if let Some(cells) = out.get_mut("cells").and_then(|c| c.as_array_mut()) {
         for cell in cells.iter_mut() {
@@ -763,8 +852,14 @@ async fn read_notebook(args: &Value, state: &AppState) -> Result<Value, String> 
 }
 
 /// Cells for a notebook from the model's arguments, validated.
-fn cells_from_args(args: &Value, new_id: impl Fn() -> String) -> Result<Vec<NotebookCellDto>, String> {
-    let raw = args.get("cells").and_then(|v| v.as_array()).ok_or("missing `cells`")?;
+fn cells_from_args(
+    args: &Value,
+    new_id: impl Fn() -> String,
+) -> Result<Vec<NotebookCellDto>, String> {
+    let raw = args
+        .get("cells")
+        .and_then(|v| v.as_array())
+        .ok_or("missing `cells`")?;
     if raw.len() > MAX_NOTEBOOK_CELLS {
         return Err(format!("too many cells (max {MAX_NOTEBOOK_CELLS})"));
     }
@@ -775,11 +870,21 @@ fn cells_from_args(args: &Value, new_id: impl Fn() -> String) -> Result<Vec<Note
             if kind != "code" && kind != "markdown" {
                 return Err(format!("cell {i}: kind must be `code` or `markdown`"));
             }
-            let content = cell.get("content").and_then(|v| v.as_str()).ok_or_else(|| format!("cell {i}: missing `content`"))?;
+            let content = cell
+                .get("content")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| format!("cell {i}: missing `content`"))?;
             if content.chars().count() > MAX_CELL_CHARS {
-                return Err(format!("cell {i} is too long (max {MAX_CELL_CHARS} characters)"));
+                return Err(format!(
+                    "cell {i} is too long (max {MAX_CELL_CHARS} characters)"
+                ));
             }
-            Ok(NotebookCellDto { id: new_id(), kind: kind.to_string(), content: content.to_string(), output: None })
+            Ok(NotebookCellDto {
+                id: new_id(),
+                kind: kind.to_string(),
+                content: content.to_string(),
+                output: None,
+            })
         })
         .collect()
 }
@@ -787,24 +892,45 @@ fn cells_from_args(args: &Value, new_id: impl Fn() -> String) -> Result<Vec<Note
 async fn write_notebook(args: &Value, state: &AppState) -> Result<Value, String> {
     let path = req_str(args, "path")?.to_string();
     let cells = cells_from_args(args, || format!("cell-{}", uuid::Uuid::new_v4()))?;
-    let title = args.get("title").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).unwrap_or("Research Notebook").to_string();
+    let title = args
+        .get("title")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Research Notebook")
+        .to_string();
     let saved = notebook::save_notebook(
-        NotebookDocumentDto { title, path, cells, updated_at: chrono::Utc::now().to_rfc3339() },
+        NotebookDocumentDto {
+            title,
+            path,
+            cells,
+            updated_at: chrono::Utc::now().to_rfc3339(),
+        },
         runtime_paths(state)?,
     )
     .await?;
-    Ok(json!({"path": saved.path, "title": saved.title, "cells": saved.cells.iter().map(|c| json!({"id": c.id, "kind": c.kind})).collect::<Vec<_>>()}))
+    Ok(
+        json!({"path": saved.path, "title": saved.title, "cells": saved.cells.iter().map(|c| json!({"id": c.id, "kind": c.kind})).collect::<Vec<_>>()}),
+    )
 }
 
 async fn run_cell(args: &Value, state: &AppState) -> Result<Value, String> {
     let path = req_str(args, "path")?.to_string();
     let cell_id = req_str(args, "cell_id")?.to_string();
     let doc = notebook::load_notebook(path.clone(), runtime_paths(state)?).await?;
-    if !doc.cells.iter().any(|c| c.id == cell_id && c.kind == "code") {
+    if !doc
+        .cells
+        .iter()
+        .any(|c| c.id == cell_id && c.kind == "code")
+    {
         return Err(format!("no code cell `{cell_id}` in {path}"));
     }
     let run = notebook::run_notebook_cell(
-        NotebookRunRequestDto { path, cells: doc.cells, cell_id },
+        NotebookRunRequestDto {
+            path,
+            cells: doc.cells,
+            cell_id,
+        },
         runtime_paths(state)?,
     )
     .await?;
@@ -876,7 +1002,12 @@ pub fn key_results(d: &ModelDetailDto) -> serde_json::Map<String, Value> {
     if let (Some(a), Some(b)) = (accuracy, baseline) {
         out.insert("accuracy_vs_baseline".into(), json!(round4(a - b)));
     }
-    let fold_acc: Vec<f64> = d.cv_folds.iter().map(|f| f.accuracy).filter(|a| a.is_finite()).collect();
+    let fold_acc: Vec<f64> = d
+        .cv_folds
+        .iter()
+        .map(|f| f.accuracy)
+        .filter(|a| a.is_finite())
+        .collect();
     let mut spread = None;
     if !fold_acc.is_empty() {
         let min = fold_acc.iter().cloned().fold(f64::INFINITY, f64::min);
@@ -890,17 +1021,26 @@ pub fn key_results(d: &ModelDetailDto) -> serde_json::Map<String, Value> {
     let mut flags: Vec<String> = Vec::new();
     if let Some(rows) = d.rows {
         if rows < SMALL_SAMPLE_ROWS {
-            flags.push(format!("small sample: {rows} rows, scores are mostly noise"));
+            flags.push(format!(
+                "small sample: {rows} rows, scores are mostly noise"
+            ));
         }
     }
     if let (Some(a), Some(b)) = (accuracy, baseline) {
         if a <= b + 0.01 {
-            flags.push(format!("accuracy {:.1}% does not beat the baseline {:.1}%", a * 100.0, b * 100.0));
+            flags.push(format!(
+                "accuracy {:.1}% does not beat the baseline {:.1}%",
+                a * 100.0,
+                b * 100.0
+            ));
         }
     }
     if let Some(s) = spread {
         if s > UNSTABLE_FOLD_SPREAD {
-            flags.push(format!("unstable: fold accuracy ranges over {:.1} points", s * 100.0));
+            flags.push(format!(
+                "unstable: fold accuracy ranges over {:.1} points",
+                s * 100.0
+            ));
         }
     }
     match &d.trading {
@@ -912,7 +1052,10 @@ pub fn key_results(d: &ModelDetailDto) -> serde_json::Map<String, Value> {
                 ));
             }
             if t.trades < FEW_TRADES {
-                flags.push(format!("only {} trades, too few to trust the trading result", t.trades));
+                flags.push(format!(
+                    "only {} trades, too few to trust the trading result",
+                    t.trades
+                ));
             }
         }
         None => flags.push("no trading result (train from a dataset to get one)".into()),
@@ -926,7 +1069,11 @@ pub fn key_results(d: &ModelDetailDto) -> serde_json::Map<String, Value> {
         out.insert("holdout".into(), json!(h));
         if let Some(b) = h.baseline_accuracy {
             if h.accuracy <= b + 0.01 {
-                flags.push(format!("hold-out accuracy {:.1}% does not beat its baseline {:.1}%", h.accuracy * 100.0, b * 100.0));
+                flags.push(format!(
+                    "hold-out accuracy {:.1}% does not beat its baseline {:.1}%",
+                    h.accuracy * 100.0,
+                    b * 100.0
+                ));
             }
         }
         if let Some(t) = &h.trading {
@@ -995,7 +1142,13 @@ pub fn model_summary(d: &ModelDetailDto) -> Value {
         ("context_symbols", json!(d.context_symbols)),
         ("fee_pct", json!(d.fee_pct)),
         ("estimator_file", json!(d.estimator_file)),
-        ("recipe", d.recipe.as_ref().map(recipe_for_model).unwrap_or(Value::Null)),
+        (
+            "recipe",
+            d.recipe
+                .as_ref()
+                .map(recipe_for_model)
+                .unwrap_or(Value::Null),
+        ),
         ("feature_count", json!(d.feature_names.len())),
         ("folds", json!(folds)),
         ("top_importances", json!(importances)),
@@ -1019,13 +1172,20 @@ pub fn train_summary(result: &MLTrainingResultDto, detail: Option<&ModelDetailDt
             m
         }
     };
-    let shown: Vec<&String> = result.feature_names.iter().take(MAX_FEATURE_NAMES).collect();
+    let shown: Vec<&String> = result
+        .feature_names
+        .iter()
+        .take(MAX_FEATURE_NAMES)
+        .collect();
     out.insert("model_id".into(), json!(result.model_id));
     out.insert("status".into(), json!(result.status));
     out.insert("duration_secs".into(), json!(result.duration_secs));
     out.insert("feature_count".into(), json!(result.feature_names.len()));
     out.insert("features".into(), json!(shown));
-    out.insert("next".into(), json!("Call get_model for per-fold results and feature importances."));
+    out.insert(
+        "next".into(),
+        json!("Call get_model for per-fold results and feature importances."),
+    );
     Value::Object(out)
 }
 
@@ -1166,10 +1326,15 @@ fn recipe_from_args(args: &Value) -> Result<RecipeDto, String> {
 pub fn recipe_summary(r: &RecipeDto) -> Value {
     let (members, extra): (Vec<&str>, Value) = match &r.model {
         RecipeModelDto::Single { algorithm, .. } => (vec![algorithm.as_str()], json!({})),
-        RecipeModelDto::Voting { voting, members } => {
-            (members.iter().map(|m| m.algorithm.as_str()).collect(), json!({"voting": voting}))
-        }
-        RecipeModelDto::Stacking { members, final_estimator, blocks } => (
+        RecipeModelDto::Voting { voting, members } => (
+            members.iter().map(|m| m.algorithm.as_str()).collect(),
+            json!({"voting": voting}),
+        ),
+        RecipeModelDto::Stacking {
+            members,
+            final_estimator,
+            blocks,
+        } => (
             members.iter().map(|m| m.algorithm.as_str()).collect(),
             json!({"final": final_estimator.algorithm, "blocks": blocks}),
         ),
@@ -1225,19 +1390,26 @@ pub fn blocks_summary(blocks: &Value) -> Value {
 }
 
 fn timeframe_arg(args: &Value) -> &str {
-    args.get("timeframe").and_then(|v| v.as_str()).map(str::trim).filter(|t| !t.is_empty()).unwrap_or("1d")
+    args.get("timeframe")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or("1d")
 }
 
 async fn check_expression(args: &Value, state: &AppState) -> Result<Value, String> {
     let expr = req_str(args, "expr")?;
     let symbol = req_str(args, "symbol")?;
-    let check = ml_datasets::check_expression_core(&state.storage, expr, symbol, timeframe_arg(args)).await?;
+    let check =
+        ml_datasets::check_expression_core(&state.storage, expr, symbol, timeframe_arg(args))
+            .await?;
     to_value(&check)
 }
 
 async fn list_symbol_data(args: &Value, state: &AppState) -> Result<Value, String> {
     let symbols = symbols_arg(args)?;
-    let rows = ml_datasets::list_symbol_data_core(&state.storage, &symbols, timeframe_arg(args)).await?;
+    let rows =
+        ml_datasets::list_symbol_data_core(&state.storage, &symbols, timeframe_arg(args)).await?;
     Ok(json!({
         "timeframe": timeframe_arg(args),
         "symbols": rows,
@@ -1251,7 +1423,14 @@ async fn fetch_history(args: &Value, state: &AppState) -> Result<Value, String> 
         None | Some(Value::Null) => DEFAULT_DATASET_BARS,
         Some(v) => v.as_u64().ok_or("`bars` must be a positive integer")? as usize,
     };
-    let stored = ml_datasets::fetch_symbol_history_inner(state, symbol, timeframe_arg(args), bars, "copilot").await?;
+    let stored = ml_datasets::fetch_symbol_history_inner(
+        state,
+        symbol,
+        timeframe_arg(args),
+        bars,
+        "copilot",
+    )
+    .await?;
     to_value(&stored)
 }
 
@@ -1286,11 +1465,23 @@ fn list_estimators(args: &Value, state: &AppState, paths: &RuntimePaths) -> Resu
             "updated_at": f.updated_at, "approved_for_training": !ml_estimators::needs_approval(state, root, &f.name),
         })
     };
-    if let Some(name) = args.get("name").and_then(|v| v.as_str()).map(str::trim).filter(|n| !n.is_empty()) {
-        let file = files.iter().find(|f| f.name == name).ok_or_else(|| format!("no estimator file `{name}`; see list_estimator_files"))?;
+    if let Some(name) = args
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+    {
+        let file = files
+            .iter()
+            .find(|f| f.name == name)
+            .ok_or_else(|| format!("no estimator file `{name}`; see list_estimator_files"))?;
         let total = file.content.chars().count();
         let mut out = summary(file);
-        out["content"] = json!(file.content.chars().take(MAX_ESTIMATOR_CHARS_SHOWN).collect::<String>());
+        out["content"] = json!(file
+            .content
+            .chars()
+            .take(MAX_ESTIMATOR_CHARS_SHOWN)
+            .collect::<String>());
         out["truncated"] = json!(total > MAX_ESTIMATOR_CHARS_SHOWN);
         return Ok(out);
     }
@@ -1303,7 +1494,10 @@ const MAX_ESTIMATOR_CHARS_SHOWN: usize = 12_000;
 fn save_estimator(args: &Value, state: &AppState, paths: &RuntimePaths) -> Result<Value, String> {
     let name = req_str(args, "name")?;
     // Not trimmed: the content is saved exactly as sent, and the hash covers exactly that.
-    let content = args.get("content").and_then(|v| v.as_str()).ok_or("missing `content`")?;
+    let content = args
+        .get("content")
+        .and_then(|v| v.as_str())
+        .ok_or("missing `content`")?;
     let saved = ml_estimators::save_inner(state, paths.work_root(), name, content, "copilot")?;
     copilot_tools::note_estimator_authored(state, &saved.name, content);
     Ok(json!({
@@ -1319,7 +1513,9 @@ fn delete_estimator(args: &Value, state: &AppState, paths: &RuntimePaths) -> Res
         copilot_tools::forget_estimator(state, name);
         Ok(json!({"deleted": name}))
     } else {
-        Err(format!("no estimator file `{name}`; see list_estimator_files"))
+        Err(format!(
+            "no estimator file `{name}`; see list_estimator_files"
+        ))
     }
 }
 
@@ -1339,7 +1535,11 @@ fn update_model(args: &Value, state: &AppState, models_dir: &Path) -> Result<Val
         Some(Value::Array(items)) => Some(
             items
                 .iter()
-                .map(|v| v.as_str().map(String::from).ok_or("`tags` must be a list of strings"))
+                .map(|v| {
+                    v.as_str()
+                        .map(String::from)
+                        .ok_or("`tags` must be a list of strings")
+                })
                 .collect::<Result<_, _>>()?,
         ),
         Some(_) => return Err("`tags` must be a list of strings".into()),
@@ -1347,8 +1547,18 @@ fn update_model(args: &Value, state: &AppState, models_dir: &Path) -> Result<Val
     if name.is_none() && notes.is_none() && tags.is_none() {
         return Err("give at least one of display_name, notes, tags".into());
     }
-    let d = ml::update_ml_model_inner(state, models_dir, id, name.as_deref(), notes.as_deref(), tags.as_deref(), "copilot")?;
-    Ok(json!({"model_id": d.model_id, "display_name": d.display_name, "notes": d.notes, "tags": d.tags}))
+    let d = ml::update_ml_model_inner(
+        state,
+        models_dir,
+        id,
+        name.as_deref(),
+        notes.as_deref(),
+        tags.as_deref(),
+        "copilot",
+    )?;
+    Ok(
+        json!({"model_id": d.model_id, "display_name": d.display_name, "notes": d.notes, "tags": d.tags}),
+    )
 }
 
 #[cfg(test)]
@@ -1358,14 +1568,20 @@ mod tests {
     #[test]
     fn schemas_are_well_formed_and_cover_the_write_list() {
         let schemas = schemas();
-        let names: Vec<&str> = schemas.iter().filter_map(|s| s["function"]["name"].as_str()).collect();
+        let names: Vec<&str> = schemas
+            .iter()
+            .filter_map(|s| s["function"]["name"].as_str())
+            .collect();
         for write in WRITE_TOOLS {
             assert!(names.contains(write), "{write} missing a schema");
         }
         for s in &schemas {
             assert_eq!(s["type"], "function");
             assert_eq!(s["function"]["parameters"]["type"], "object");
-            assert!(!s["function"]["description"].as_str().unwrap_or("").is_empty());
+            assert!(!s["function"]["description"]
+                .as_str()
+                .unwrap_or("")
+                .is_empty());
         }
         let mut sorted = names.clone();
         sorted.sort();
@@ -1376,12 +1592,12 @@ mod tests {
     #[test]
     fn correlation_pairs_are_strongest_first_and_use_symbols() {
         let graph = json!({
-            "nodes": [{"id": "n1", "symbol": "AAA", "label": "Aaa"}, {"id": "n2", "symbol": "BBB"}, {"id": "n3", "label": "Ccc"}],
-            "edges": [
-                {"source": "n1", "target": "n2", "data": {"weight": 0.2}},
-                {"source": "n1", "target": "n3", "data": {"weight": -0.9}},
-                {"source": "n2", "target": "n3", "data": {"weight": 0.5}},
-            ]});
+        "nodes": [{"id": "n1", "symbol": "AAA", "label": "Aaa"}, {"id": "n2", "symbol": "BBB"}, {"id": "n3", "label": "Ccc"}],
+        "edges": [
+            {"source": "n1", "target": "n2", "data": {"weight": 0.2}},
+            {"source": "n1", "target": "n3", "data": {"weight": -0.9}},
+            {"source": "n2", "target": "n3", "data": {"weight": 0.5}},
+        ]});
         let pairs = correlation_pairs(&graph, 2);
         assert_eq!(pairs.len(), 2);
         assert_eq!(pairs[0]["a"], "AAA");
@@ -1395,10 +1611,20 @@ mod tests {
         let id = || "c".to_string();
         let ok = cells_from_args(&json!({"cells": [{"kind": "markdown", "content": "# hi"}, {"kind": "code", "content": "print(1)"}]}), id).unwrap();
         assert_eq!(ok.len(), 2);
-        assert!(cells_from_args(&json!({"cells": [{"kind": "shell", "content": "rm -rf /"}]}), id).is_err());
+        assert!(cells_from_args(
+            &json!({"cells": [{"kind": "shell", "content": "rm -rf /"}]}),
+            id
+        )
+        .is_err());
         assert!(cells_from_args(&json!({"cells": [{"kind": "code"}]}), id).is_err());
-        assert!(cells_from_args(&json!({"cells": [{"kind": "code", "content": "x".repeat(MAX_CELL_CHARS + 1)}]}), id).is_err());
-        let many: Vec<Value> = (0..=MAX_NOTEBOOK_CELLS).map(|_| json!({"kind": "code", "content": "1"})).collect();
+        assert!(cells_from_args(
+            &json!({"cells": [{"kind": "code", "content": "x".repeat(MAX_CELL_CHARS + 1)}]}),
+            id
+        )
+        .is_err());
+        let many: Vec<Value> = (0..=MAX_NOTEBOOK_CELLS)
+            .map(|_| json!({"kind": "code", "content": "1"}))
+            .collect();
         assert!(cells_from_args(&json!({"cells": many}), id).is_err());
         assert!(cells_from_args(&json!({}), id).is_err());
     }
@@ -1413,48 +1639,121 @@ mod tests {
         assert!(truncate(&"é".repeat(50), 10).chars().count() < 30);
     }
 
-    use crate::dto::{CvFoldDto, FeatureImportanceDto, LabelSpecDto, ModelUsageDto, TradingSummaryDto};
+    use crate::dto::{
+        CvFoldDto, FeatureImportanceDto, LabelSpecDto, ModelUsageDto, TradingSummaryDto,
+    };
 
     fn detail() -> ModelDetailDto {
         let fold = |n: usize, acc: f64| CvFoldDto {
-            fold: n, train_rows: 100, test_rows: 50, accuracy: acc, f1: 0.5, precision: 0.5, recall: 0.5,
-            baseline_accuracy: Some(0.5), trade_return_pct: Some(1.0), hit_rate: Some(0.5), trades: Some(10),
+            fold: n,
+            train_rows: 100,
+            test_rows: 50,
+            accuracy: acc,
+            f1: 0.5,
+            precision: 0.5,
+            recall: 0.5,
+            baseline_accuracy: Some(0.5),
+            trade_return_pct: Some(1.0),
+            hit_rate: Some(0.5),
+            trades: Some(10),
         };
         ModelDetailDto {
-            model_id: "m1".into(), algorithm: "random_forest".into(), status: "completed".into(),
-            metrics: [("accuracy".to_string(), 0.6), ("baseline_accuracy".to_string(), 0.5)].into_iter().collect(),
-            feature_names: vec!["ret_1".into(); 30], created_at: "2026-01-01".into(), data_path: "x.csv".into(),
-            target_column: "target".into(), display_name: "My".into(), notes: "n".repeat(900), tags: vec!["a".into()],
-            source: "copilot".into(), hyperparams: [("max_depth".to_string(), json!(4))].into_iter().collect(),
-            n_splits: 3, lag_periods: vec![], dataset: Some("ds".into()), symbols: vec!["SPY".into()],
+            model_id: "m1".into(),
+            algorithm: "random_forest".into(),
+            status: "completed".into(),
+            metrics: [
+                ("accuracy".to_string(), 0.6),
+                ("baseline_accuracy".to_string(), 0.5),
+            ]
+            .into_iter()
+            .collect(),
+            feature_names: vec!["ret_1".into(); 30],
+            created_at: "2026-01-01".into(),
+            data_path: "x.csv".into(),
+            target_column: "target".into(),
+            display_name: "My".into(),
+            notes: "n".repeat(900),
+            tags: vec!["a".into()],
+            source: "copilot".into(),
+            hyperparams: [("max_depth".to_string(), json!(4))].into_iter().collect(),
+            n_splits: 3,
+            lag_periods: vec![],
+            dataset: Some("ds".into()),
+            symbols: vec!["SPY".into()],
             timeframe: Some("1d".into()),
-            label: Some(LabelSpecDto { horizon_bars: 5, kind: "direction".into(), threshold_pct: 0.0, ..Default::default() }),
-            rows: Some(2000), duration_secs: Some(2.0), artifact_bytes: Some(10),
+            label: Some(LabelSpecDto {
+                horizon_bars: 5,
+                kind: "direction".into(),
+                threshold_pct: 0.0,
+                ..Default::default()
+            }),
+            rows: Some(2000),
+            duration_secs: Some(2.0),
+            artifact_bytes: Some(10),
             library_versions: Default::default(),
             cv_folds: vec![fold(1, 0.6), fold(2, 0.62), fold(3, 0.58)],
-            feature_importance: (0..12).map(|i| FeatureImportanceDto { feature: format!("f{i}"), importance: 1.0 / (i + 1) as f64 }).collect(),
-            trading: Some(TradingSummaryDto { strategy_return_pct: 8.0, buy_hold_return_pct: 5.0, hit_rate: 0.55, trades: 60, max_drawdown_pct: -4.0, sharpe: 1.1 }),
+            feature_importance: (0..12)
+                .map(|i| FeatureImportanceDto {
+                    feature: format!("f{i}"),
+                    importance: 1.0 / (i + 1) as f64,
+                })
+                .collect(),
+            trading: Some(TradingSummaryDto {
+                strategy_return_pct: 8.0,
+                buy_hold_return_pct: 5.0,
+                hit_rate: 0.55,
+                trades: 60,
+                max_drawdown_pct: -4.0,
+                sharpe: 1.1,
+            }),
             log_tail: "LOG".repeat(1000),
-            used_by: vec![ModelUsageDto { kind: "automation".into(), id: "a1".into(), name: "Auto".into(), enabled: true, symbol: "SPY".into() }],
+            used_by: vec![ModelUsageDto {
+                kind: "automation".into(),
+                id: "a1".into(),
+                name: "Auto".into(),
+                enabled: true,
+                symbol: "SPY".into(),
+            }],
             ..Default::default()
         }
     }
 
     fn flags(d: &ModelDetailDto) -> Vec<String> {
-        key_results(d)["flags"].as_array().unwrap().iter().filter_map(|v| v.as_str().map(String::from)).collect()
+        key_results(d)["flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str().map(String::from))
+            .collect()
     }
 
     #[test]
     fn ml_schemas_cover_every_new_tool() {
         let schemas = schemas();
-        let names: Vec<&str> = schemas.iter().filter_map(|s| s["function"]["name"].as_str()).collect();
-        for tool in ["list_feature_catalog", "build_dataset", "list_datasets", "preview_dataset", "delete_dataset", "get_model", "update_model"] {
+        let names: Vec<&str> = schemas
+            .iter()
+            .filter_map(|s| s["function"]["name"].as_str())
+            .collect();
+        for tool in [
+            "list_feature_catalog",
+            "build_dataset",
+            "list_datasets",
+            "preview_dataset",
+            "delete_dataset",
+            "get_model",
+            "update_model",
+        ] {
             assert!(names.contains(&tool), "{tool} missing");
         }
         for tool in ["build_dataset", "delete_dataset", "update_model"] {
             assert!(WRITE_TOOLS.contains(&tool), "{tool} is write-class");
         }
-        for tool in ["list_feature_catalog", "list_datasets", "preview_dataset", "get_model"] {
+        for tool in [
+            "list_feature_catalog",
+            "list_datasets",
+            "preview_dataset",
+            "get_model",
+        ] {
             assert!(!WRITE_TOOLS.contains(&tool), "{tool} is read-only");
         }
     }
@@ -1473,33 +1772,77 @@ mod tests {
     #[test]
     fn recipe_schemas_are_well_formed_and_split_into_reads_and_writes() {
         let schemas = schemas();
-        let by_name = |n: &str| schemas.iter().find(|s| s["function"]["name"] == n).unwrap_or_else(|| panic!("{n} has no schema")).clone();
-        for name in ["list_recipes", "get_recipe", "recipe_building_blocks", "validate_recipe", "save_recipe", "delete_recipe"] {
+        let by_name = |n: &str| {
+            schemas
+                .iter()
+                .find(|s| s["function"]["name"] == n)
+                .unwrap_or_else(|| panic!("{n} has no schema"))
+                .clone()
+        };
+        for name in [
+            "list_recipes",
+            "get_recipe",
+            "recipe_building_blocks",
+            "validate_recipe",
+            "save_recipe",
+            "delete_recipe",
+        ] {
             let f = &by_name(name)["function"];
-            assert!(!f["description"].as_str().unwrap_or("").is_empty(), "{name}");
+            assert!(
+                !f["description"].as_str().unwrap_or("").is_empty(),
+                "{name}"
+            );
             assert_eq!(f["parameters"]["type"], "object", "{name}");
             for field in f["parameters"]["required"].as_array().into_iter().flatten() {
-                assert!(f["parameters"]["properties"].get(field.as_str().unwrap()).is_some(), "{name}: required {field} is not a property");
+                assert!(
+                    f["parameters"]["properties"]
+                        .get(field.as_str().unwrap())
+                        .is_some(),
+                    "{name}: required {field} is not a property"
+                );
             }
         }
         for write in ["save_recipe", "delete_recipe"] {
             assert!(WRITE_TOOLS.contains(&write), "{write} changes state");
         }
-        for read in ["list_recipes", "get_recipe", "recipe_building_blocks", "validate_recipe"] {
+        for read in [
+            "list_recipes",
+            "get_recipe",
+            "recipe_building_blocks",
+            "validate_recipe",
+        ] {
             assert!(!WRITE_TOOLS.contains(&read), "{read} is read-only");
         }
         // save and validate take the same recipe, and the model's kinds and member ids are the backend's.
         let mut save_params = by_name("save_recipe")["function"]["parameters"].clone();
         assert_eq!(save_params["properties"]["overwrite"]["type"], "boolean");
-        save_params["properties"].as_object_mut().unwrap().remove("overwrite");
-        assert_eq!(save_params, by_name("validate_recipe")["function"]["parameters"]);
+        save_params["properties"]
+            .as_object_mut()
+            .unwrap()
+            .remove("overwrite");
+        assert_eq!(
+            save_params,
+            by_name("validate_recipe")["function"]["parameters"]
+        );
         let recipe = &by_name("save_recipe")["function"]["parameters"];
         assert_eq!(recipe["required"], json!(["name", "label", "model"]));
-        assert_eq!(recipe["properties"]["model"]["properties"]["kind"]["enum"], json!(["single", "voting", "stacking"]));
-        let member_ids = recipe["properties"]["model"]["properties"]["members"]["items"]["properties"]["algorithm"]["enum"].as_array().unwrap();
-        assert!(member_ids.iter().all(|v| v != "custom" && v != "recipe"), "members are built-in algorithms only");
+        assert_eq!(
+            recipe["properties"]["model"]["properties"]["kind"]["enum"],
+            json!(["single", "voting", "stacking"])
+        );
+        let member_ids = recipe["properties"]["model"]["properties"]["members"]["items"]
+            ["properties"]["algorithm"]["enum"]
+            .as_array()
+            .unwrap();
+        assert!(
+            member_ids.iter().all(|v| v != "custom" && v != "recipe"),
+            "members are built-in algorithms only"
+        );
         assert!(member_ids.iter().any(|v| v == "random_forest"));
-        assert_eq!(recipe["properties"]["calibrate"]["enum"], json!(["none", "sigmoid", "isotonic"]));
+        assert_eq!(
+            recipe["properties"]["calibrate"]["enum"],
+            json!(["none", "sigmoid", "isotonic"])
+        );
         // Every schema the tool set offers must also serialise as one JSON document.
         assert!(serde_json::to_string(&schemas).is_ok());
     }
@@ -1507,31 +1850,75 @@ mod tests {
     #[test]
     fn recipe_cards_say_what_is_assembled_and_that_no_code_runs() {
         let save = describe("save_recipe", &voting_recipe_args()).unwrap();
-        assert!(save.starts_with("Save algorithm recipe calm_vote"), "{save}");
+        assert!(
+            save.starts_with("Save algorithm recipe calm_vote"),
+            "{save}"
+        );
         assert!(save.contains("clip_outliers > standard_scaler"), "{save}");
-        assert!(save.contains("soft voting of random_forest, logistic_regression"), "{save}");
-        assert!(save.contains("sigmoid calibration") && save.contains("no code runs") && !save.contains("replaces"), "{save}");
+        assert!(
+            save.contains("soft voting of random_forest, logistic_regression"),
+            "{save}"
+        );
+        assert!(
+            save.contains("sigmoid calibration")
+                && save.contains("no code runs")
+                && !save.contains("replaces"),
+            "{save}"
+        );
         let mut with_overwrite = voting_recipe_args();
         with_overwrite["overwrite"] = json!(true);
-        assert!(describe("save_recipe", &with_overwrite).unwrap().contains("replaces a saved one"));
+        assert!(describe("save_recipe", &with_overwrite)
+            .unwrap()
+            .contains("replaces a saved one"));
 
         let stack = describe("save_recipe", &json!({"name": "st", "model": {"kind": "stacking", "blocks": 4,
             "members": [{"algorithm": "extra_trees"}, {"algorithm": "gradient_boosting"}], "final": {"algorithm": "logistic_regression"}}})).unwrap();
         assert!(stack.contains("no preprocessing then stacking of extra_trees, gradient_boosting into logistic_regression (4 blocks)"), "{stack}");
-        let single = describe("validate_recipe", &json!({"name": "s", "model": {"kind": "single", "algorithm": "xgboost"}})).unwrap();
-        assert!(single.starts_with("Check algorithm recipe s") && single.contains("then xgboost"), "{single}");
+        let single = describe(
+            "validate_recipe",
+            &json!({"name": "s", "model": {"kind": "single", "algorithm": "xgboost"}}),
+        )
+        .unwrap();
+        assert!(
+            single.starts_with("Check algorithm recipe s") && single.contains("then xgboost"),
+            "{single}"
+        );
         // A recipe wrapped in a `recipe` key, or with nothing usable, still gets a card.
-        assert!(describe("save_recipe", &json!({"name": "w", "recipe": voting_recipe_args()})).unwrap().contains("voting"));
-        assert!(describe("save_recipe", &json!({})).unwrap().contains("Save algorithm recipe ?"));
+        assert!(describe(
+            "save_recipe",
+            &json!({"name": "w", "recipe": voting_recipe_args()})
+        )
+        .unwrap()
+        .contains("voting"));
+        assert!(describe("save_recipe", &json!({}))
+            .unwrap()
+            .contains("Save algorithm recipe ?"));
 
         assert_eq!(describe("delete_recipe", &json!({"name": "calm_vote"})).unwrap(), "Delete algorithm recipe calm_vote (marked deleted; the history stays and can be restored; models already trained with it keep their copy)");
-        assert_eq!(describe("get_recipe", &json!({"name": "a"})).unwrap(), "Read algorithm recipe a");
-        assert_eq!(describe("list_recipes", &json!({})).unwrap(), "List saved algorithm recipes");
+        assert_eq!(
+            describe("get_recipe", &json!({"name": "a"})).unwrap(),
+            "Read algorithm recipe a"
+        );
+        assert_eq!(
+            describe("list_recipes", &json!({})).unwrap(),
+            "List saved algorithm recipes"
+        );
 
-        let train = describe("train_ml_model", &json!({"algorithm": "recipe", "recipe": "calm_vote", "dataset": "spy_5d",
-            "hyperparams": {"max_depth": 3}, "holdout_pct": 20})).unwrap();
-        assert_eq!(train, "Train algorithm recipe calm_vote on dataset spy_5d [20% hold-out]", "hyperparams are ignored for a recipe");
-        let plain = describe("train_ml_model", &json!({"algorithm": "random_forest", "dataset": "d", "hyperparams": {"max_depth": 3}})).unwrap();
+        let train = describe(
+            "train_ml_model",
+            &json!({"algorithm": "recipe", "recipe": "calm_vote", "dataset": "spy_5d",
+            "hyperparams": {"max_depth": 3}, "holdout_pct": 20}),
+        )
+        .unwrap();
+        assert_eq!(
+            train, "Train algorithm recipe calm_vote on dataset spy_5d [20% hold-out]",
+            "hyperparams are ignored for a recipe"
+        );
+        let plain = describe(
+            "train_ml_model",
+            &json!({"algorithm": "random_forest", "dataset": "d", "hyperparams": {"max_depth": 3}}),
+        )
+        .unwrap();
         assert_eq!(plain, "Train random_forest on dataset d, max_depth=3");
     }
 
@@ -1541,16 +1928,32 @@ mod tests {
         args["created_at"] = json!("2001-01-01T00:00:00Z");
         args["updated_at"] = json!("2001-01-01T00:00:00Z");
         let r = recipe_from_args(&args).unwrap();
-        assert_eq!((r.name.as_str(), r.steps.len(), r.calibrate.as_str()), ("calm_vote", 2, "sigmoid"));
-        assert!(r.created_at.is_none() && r.updated_at.is_none(), "timestamps belong to the store");
-        assert!(matches!(r.model, RecipeModelDto::Voting { ref members, .. } if members.len() == 2 && members[0].weight == Some(2.0)));
+        assert_eq!(
+            (r.name.as_str(), r.steps.len(), r.calibrate.as_str()),
+            ("calm_vote", 2, "sigmoid")
+        );
+        assert!(
+            r.created_at.is_none() && r.updated_at.is_none(),
+            "timestamps belong to the store"
+        );
+        assert!(
+            matches!(r.model, RecipeModelDto::Voting { ref members, .. } if members.len() == 2 && members[0].weight == Some(2.0))
+        );
         let wrapped = recipe_from_args(&json!({"recipe": voting_recipe_args()})).unwrap();
         assert_eq!(wrapped.name, "calm_vote");
         let stacked = recipe_from_args(&json!({"name": "s", "label": "S", "model": {"kind": "stacking", "blocks": 3,
             "members": [{"algorithm": "random_forest"}, {"algorithm": "extra_trees"}], "final": {"algorithm": "logistic_regression"}}})).unwrap();
-        assert!(matches!(stacked.model, RecipeModelDto::Stacking { blocks: 3, .. }));
+        assert!(matches!(
+            stacked.model,
+            RecipeModelDto::Stacking { blocks: 3, .. }
+        ));
         // Malformed input names the problem instead of panicking.
-        for bad in [json!({"name": "x"}), json!({"name": "x", "model": {"kind": "bagging"}}), json!({"name": 3, "model": {"kind": "single", "algorithm": "xgboost"}}), json!("text")] {
+        for bad in [
+            json!({"name": "x"}),
+            json!({"name": "x", "model": {"kind": "bagging"}}),
+            json!({"name": 3, "model": {"kind": "single", "algorithm": "xgboost"}}),
+            json!("text"),
+        ] {
             let e = recipe_from_args(&bad).unwrap_err();
             assert!(!e.is_empty(), "{bad}");
         }
@@ -1561,16 +1964,39 @@ mod tests {
         let r = recipe_from_args(&voting_recipe_args()).unwrap();
         let s = recipe_summary(&r);
         assert_eq!(s["steps"], json!(["clip_outliers", "standard_scaler"]));
-        assert_eq!((s["model"].as_str(), s["voting"].as_str(), s["calibrate"].as_str()), (Some("voting"), Some("soft"), Some("sigmoid")));
-        assert_eq!(s["algorithms"], json!(["random_forest", "logistic_regression"]));
-        assert!(s.get("params").is_none() && s["steps"][0].is_string(), "parameters stay out of the list");
+        assert_eq!(
+            (
+                s["model"].as_str(),
+                s["voting"].as_str(),
+                s["calibrate"].as_str()
+            ),
+            (Some("voting"), Some("soft"), Some("sigmoid"))
+        );
+        assert_eq!(
+            s["algorithms"],
+            json!(["random_forest", "logistic_regression"])
+        );
+        assert!(
+            s.get("params").is_none() && s["steps"][0].is_string(),
+            "parameters stay out of the list"
+        );
         let mut long = r.clone();
         long.description = "d".repeat(2000);
-        assert_eq!(recipe_summary(&long)["description"].as_str().unwrap().chars().count(), MAX_RECIPE_DESCRIPTION_SHOWN);
+        assert_eq!(
+            recipe_summary(&long)["description"]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count(),
+            MAX_RECIPE_DESCRIPTION_SHOWN
+        );
         let stack = recipe_from_args(&json!({"name": "s", "label": "S", "model": {"kind": "stacking", "blocks": 5,
             "members": [{"algorithm": "random_forest"}, {"algorithm": "extra_trees"}], "final": {"algorithm": "logistic_regression"}}})).unwrap();
         let s = recipe_summary(&stack);
-        assert_eq!((s["final"].as_str(), s["blocks"].as_u64()), (Some("logistic_regression"), Some(5)));
+        assert_eq!(
+            (s["final"].as_str(), s["blocks"].as_u64()),
+            (Some("logistic_regression"), Some(5))
+        );
 
         let blocks = json!({
             "steps": [
@@ -1582,11 +2008,20 @@ mod tests {
             "limits": {"max_steps": 8, "max_members": 6}});
         let t = blocks_summary(&blocks);
         assert_eq!(t["members"], json!(["random_forest", "xgboost"]));
-        assert_eq!(t["steps"][0]["params"], json!({"output_distribution": "uniform", "n_quantiles": 200}));
-        assert_eq!(t["steps"][0]["allowed"], json!({"output_distribution": "uniform|normal", "n_quantiles": "10 to 2000"}));
+        assert_eq!(
+            t["steps"][0]["params"],
+            json!({"output_distribution": "uniform", "n_quantiles": 200})
+        );
+        assert_eq!(
+            t["steps"][0]["allowed"],
+            json!({"output_distribution": "uniform|normal", "n_quantiles": "10 to 2000"})
+        );
         assert_eq!(t["steps"][1]["params"], json!({}));
         assert_eq!(t["limits"]["max_members"], 6);
-        assert!(!t.to_string().contains("long help text"), "help text stays in the UI");
+        assert!(
+            !t.to_string().contains("long help text"),
+            "help text stays in the UI"
+        );
     }
 
     #[test]
@@ -1598,16 +2033,29 @@ mod tests {
         let m = model_summary(&d);
         assert_eq!(m["algorithm"], "recipe");
         assert_eq!(m["recipe"]["name"], "calm_vote");
-        assert_eq!(m["recipe"]["model"]["kind"], "voting", "a small spec is shown in full");
+        assert_eq!(
+            m["recipe"]["model"]["kind"], "voting",
+            "a small spec is shown in full"
+        );
         // A huge one is cut down to its summary.
         let mut big = d.recipe.clone().unwrap();
         big.description = "x".repeat(900);
         for i in 0..40 {
-            big.steps.push(serde_json::from_value(json!({"kind": "clip_outliers", "params": {format!("k{i}"): "y".repeat(100)}})).unwrap());
+            big.steps.push(
+                serde_json::from_value(
+                    json!({"kind": "clip_outliers", "params": {format!("k{i}"): "y".repeat(100)}}),
+                )
+                .unwrap(),
+            );
         }
         d.recipe = Some(big);
         let m = model_summary(&d);
-        assert!(m["recipe"]["model"].is_string() && m["recipe"]["steps"].as_array().unwrap().len() == 42, "{}", m["recipe"]);
+        assert!(
+            m["recipe"]["model"].is_string()
+                && m["recipe"]["steps"].as_array().unwrap().len() == 42,
+            "{}",
+            m["recipe"]
+        );
     }
 
     #[test]
@@ -1615,11 +2063,20 @@ mod tests {
         let d = detail();
         let v = model_summary(&d);
         assert_eq!(v["model_id"], "m1");
-        assert_eq!(v["top_importances"].as_array().unwrap().len(), TOP_IMPORTANCES);
+        assert_eq!(
+            v["top_importances"].as_array().unwrap().len(),
+            TOP_IMPORTANCES
+        );
         assert_eq!(v["top_importances"][0]["feature"], "f0");
-        assert_eq!(v["notes"].as_str().unwrap().chars().count(), MAX_NOTES_FOR_MODEL);
+        assert_eq!(
+            v["notes"].as_str().unwrap().chars().count(),
+            MAX_NOTES_FOR_MODEL
+        );
         assert_eq!(v["feature_count"], 30);
-        assert!(v.get("log_tail").is_none() && v.get("feature_names").is_none(), "bulky fields stay out");
+        assert!(
+            v.get("log_tail").is_none() && v.get("feature_names").is_none(),
+            "bulky fields stay out"
+        );
         assert_eq!(v["folds"].as_array().unwrap().len(), 3);
         assert_eq!(v["folds"][0]["trades"], 10);
         assert_eq!(v["used_by"][0]["id"], "a1");
@@ -1644,7 +2101,9 @@ mod tests {
 
         let mut d = detail();
         d.metrics.insert("accuracy".into(), 0.505);
-        assert!(flags(&d).iter().any(|f| f.contains("does not beat the baseline")));
+        assert!(flags(&d)
+            .iter()
+            .any(|f| f.contains("does not beat the baseline")));
 
         let mut d = detail();
         d.cv_folds[0].accuracy = 0.9;
@@ -1689,7 +2148,10 @@ mod tests {
     #[test]
     fn build_dataset_arguments_get_defaults_and_bad_ones_are_named() {
         let req = build_request(&json!({"name": "spy_5d", "symbols": ["SPY"], "features": ["ret_1", "rsi_14"], "label": {"horizon_bars": 5}})).unwrap();
-        assert_eq!((req.timeframe.as_str(), req.bars), ("1d", DEFAULT_DATASET_BARS));
+        assert_eq!(
+            (req.timeframe.as_str(), req.bars),
+            ("1d", DEFAULT_DATASET_BARS)
+        );
         assert_eq!(req.label.kind, "direction");
         assert_eq!(req.label.horizon_bars, 5);
         // The defaulted request passes the shared validation.
@@ -1697,31 +2159,57 @@ mod tests {
 
         let full = build_request(&json!({"name": "a", "symbols": ["SPY", "QQQ"], "timeframe": "1h", "bars": 300, "features": ["ret_1"],
             "label": {"horizon_bars": 3, "kind": "return_threshold", "threshold_pct": 0.5}})).unwrap();
-        assert_eq!((full.timeframe.as_str(), full.bars, full.symbols.len()), ("1h", 300, 2));
+        assert_eq!(
+            (full.timeframe.as_str(), full.bars, full.symbols.len()),
+            ("1h", 300, 2)
+        );
         assert_eq!(full.label.threshold_pct, 0.5);
 
-        let no_label = build_request(&json!({"name": "a", "symbols": ["SPY"], "features": ["ret_1"]})).unwrap_err();
+        let no_label =
+            build_request(&json!({"name": "a", "symbols": ["SPY"], "features": ["ret_1"]}))
+                .unwrap_err();
         assert!(no_label.contains("label"), "{no_label}");
-        let no_horizon = build_request(&json!({"name": "a", "symbols": ["SPY"], "features": ["ret_1"], "label": {}})).unwrap_err();
+        let no_horizon = build_request(
+            &json!({"name": "a", "symbols": ["SPY"], "features": ["ret_1"], "label": {}}),
+        )
+        .unwrap_err();
         assert!(no_horizon.contains("horizon_bars"), "{no_horizon}");
         assert!(build_request(&json!("nope")).is_err());
         // An unknown feature is caught by the shared validation with a pointer to the catalog.
         let bad = build_request(&json!({"name": "a", "symbols": ["SPY"], "features": ["ret_99"], "label": {"horizon_bars": 1}})).unwrap();
-        assert!(ml_datasets::normalize_request(&bad).unwrap_err().contains("list_feature_catalog"));
+        assert!(ml_datasets::normalize_request(&bad)
+            .unwrap_err()
+            .contains("list_feature_catalog"));
     }
 
     #[test]
     fn a_dataset_result_exposes_its_name_for_the_artifact_link() {
         let info = DatasetInfoDto {
-            name: "spy_5d".into(), path: "data/datasets/spy_5d.csv".into(), rows: 900, symbols: vec!["SPY".into()],
-            timeframe: "1d".into(), features: vec!["ret_1".into()],
-            label: LabelSpecDto { horizon_bars: 5, kind: "direction".into(), threshold_pct: 0.0, ..Default::default() },
-            class_counts: Default::default(), created_at: "now".into(), first_time: None, last_time: None, source: "copilot".into(),
+            name: "spy_5d".into(),
+            path: "data/datasets/spy_5d.csv".into(),
+            rows: 900,
+            symbols: vec!["SPY".into()],
+            timeframe: "1d".into(),
+            features: vec!["ret_1".into()],
+            label: LabelSpecDto {
+                horizon_bars: 5,
+                kind: "direction".into(),
+                threshold_pct: 0.0,
+                ..Default::default()
+            },
+            class_counts: Default::default(),
+            created_at: "now".into(),
+            first_time: None,
+            last_time: None,
+            source: "copilot".into(),
             ..Default::default()
         };
         let v = dataset_json(&info);
         assert_eq!(v["name"], "spy_5d");
-        assert_eq!(super::super::copilot_tools::audit::artifact("build_dataset", &json!({}), &v), Some(("dataset", "spy_5d".into())));
+        assert_eq!(
+            super::super::copilot_tools::audit::artifact("build_dataset", &json!({}), &v),
+            Some(("dataset", "spy_5d".into()))
+        );
     }
 
     #[test]
@@ -1730,33 +2218,100 @@ mod tests {
             "features": ["ret_1", "rsi_14"], "label": {"horizon_bars": 5, "kind": "return_threshold", "threshold_pct": 1.0}})).unwrap();
         assert_eq!(build, "Build dataset spy_5d: SPY, QQQ 1h, 500 bars, 2 features, return_threshold label 5 bars ahead");
         let defaults = describe("build_dataset", &json!({"name": "d", "symbols": ["SPY"], "features": ["ret_1"], "label": {"horizon_bars": 1}})).unwrap();
-        assert!(defaults.contains("1d, 1000 bars") && defaults.contains("direction label 1 bars ahead"), "{defaults}");
-        assert!(describe("delete_dataset", &json!({"name": "old"})).unwrap().contains("old"));
-        assert_eq!(describe("update_model", &json!({"model_id": "m9", "notes": "x", "tags": []})).unwrap(), "Edit model m9: notes, tags");
-        assert_eq!(describe("get_model", &json!({"model_id": "m9"})).unwrap(), "Read model m9");
-        assert!(describe("preview_dataset", &json!({"name": "d"})).unwrap().contains("d"));
+        assert!(
+            defaults.contains("1d, 1000 bars") && defaults.contains("direction label 1 bars ahead"),
+            "{defaults}"
+        );
+        assert!(describe("delete_dataset", &json!({"name": "old"}))
+            .unwrap()
+            .contains("old"));
+        assert_eq!(
+            describe(
+                "update_model",
+                &json!({"model_id": "m9", "notes": "x", "tags": []})
+            )
+            .unwrap(),
+            "Edit model m9: notes, tags"
+        );
+        assert_eq!(
+            describe("get_model", &json!({"model_id": "m9"})).unwrap(),
+            "Read model m9"
+        );
+        assert!(describe("preview_dataset", &json!({"name": "d"}))
+            .unwrap()
+            .contains("d"));
     }
 
     #[test]
     fn descriptions_name_the_target() {
-        assert!(describe("run_notebook_cell", &json!({"path": "a.apexnb.json", "cell_id": "c1"})).unwrap().contains("Python"));
-        assert!(describe("set_symbol_provider", &json!({"symbol": "TCS.NS"})).unwrap().contains("automatic"));
+        assert!(describe(
+            "run_notebook_cell",
+            &json!({"path": "a.apexnb.json", "cell_id": "c1"})
+        )
+        .unwrap()
+        .contains("Python"));
+        assert!(
+            describe("set_symbol_provider", &json!({"symbol": "TCS.NS"}))
+                .unwrap()
+                .contains("automatic")
+        );
         assert!(describe("get_quote", &json!({})).is_none());
     }
 
     #[test]
     fn new_tool_descriptions_name_what_will_happen() {
-        let d = |name: &str, args: Value| describe(name, &args).unwrap_or_else(|| panic!("{name} has no description"));
-        assert!(d("check_expression", json!({"expr": "sma(close, 5)", "symbol": "spy"})).contains("sma(close, 5)"));
-        assert!(d("check_expression", json!({"expr": "x".repeat(400), "symbol": "spy"})).len() < 200, "long formulas are cut");
-        assert_eq!(d("list_symbol_data", json!({"symbols": ["SPY", "QQQ"], "timeframe": "1h"})), "List stored 1h bars for SPY, QQQ");
-        let fetch = d("fetch_symbol_history", json!({"symbol": "spy", "bars": 2000}));
-        assert!(fetch.contains("SPY") && fetch.contains("2000") && fetch.contains("Download"), "{fetch}");
+        let d = |name: &str, args: Value| {
+            describe(name, &args).unwrap_or_else(|| panic!("{name} has no description"))
+        };
+        assert!(d(
+            "check_expression",
+            json!({"expr": "sma(close, 5)", "symbol": "spy"})
+        )
+        .contains("sma(close, 5)"));
+        assert!(
+            d(
+                "check_expression",
+                json!({"expr": "x".repeat(400), "symbol": "spy"})
+            )
+            .len()
+                < 200,
+            "long formulas are cut"
+        );
+        assert_eq!(
+            d(
+                "list_symbol_data",
+                json!({"symbols": ["SPY", "QQQ"], "timeframe": "1h"})
+            ),
+            "List stored 1h bars for SPY, QQQ"
+        );
+        let fetch = d(
+            "fetch_symbol_history",
+            json!({"symbol": "spy", "bars": 2000}),
+        );
+        assert!(
+            fetch.contains("SPY") && fetch.contains("2000") && fetch.contains("Download"),
+            "{fetch}"
+        );
         assert!(d("list_algorithms", json!({})).contains("algorithms"));
-        assert_eq!(d("list_estimator_files", json!({})), "List custom estimator files");
-        assert_eq!(d("list_estimator_files", json!({"name": "a.py"})), "Read estimator file a.py");
-        let save = d("save_estimator_file", json!({"name": "mine.py", "content": "def make_estimator(params):\n    return None\n"}));
-        assert!(save.contains("mine.py") && save.contains("hash ") && save.contains("make_estimator") && save.contains("runs on your machine"), "{save}");
+        assert_eq!(
+            d("list_estimator_files", json!({})),
+            "List custom estimator files"
+        );
+        assert_eq!(
+            d("list_estimator_files", json!({"name": "a.py"})),
+            "Read estimator file a.py"
+        );
+        let save = d(
+            "save_estimator_file",
+            json!({"name": "mine.py", "content": "def make_estimator(params):\n    return None\n"}),
+        );
+        assert!(
+            save.contains("mine.py")
+                && save.contains("hash ")
+                && save.contains("make_estimator")
+                && save.contains("runs on your machine"),
+            "{save}"
+        );
         assert!(d("delete_estimator_file", json!({"name": "mine.py"})).contains("mine.py"));
     }
 
@@ -1765,14 +2320,27 @@ mod tests {
         let build = describe("build_dataset", &json!({"name": "d", "symbols": ["SPY"], "features": ["ret_1"], "label": {"horizon_bars": 5},
             "custom_features": [{"name": "a", "expr": "close"}, {"name": "b", "expr": "open"}], "context_symbols": ["QQQ"],
             "from": "2024-01-01", "fee_pct": 0.1})).unwrap();
-        for needle in ["2 custom formula(s)", "context QQQ", "dates 2024-01-01 to latest", "fee 0.1%"] {
+        for needle in [
+            "2 custom formula(s)",
+            "context QQQ",
+            "dates 2024-01-01 to latest",
+            "fee 0.1%",
+        ] {
             assert!(build.contains(needle), "{build}");
         }
-        let custom = describe("train_ml_model", &json!({"algorithm": "custom", "estimator_file": "mine.py", "dataset": "d",
-            "trade_mode": "long_short", "holdout_pct": 20, "random_state": 7})).unwrap();
+        let custom = describe(
+            "train_ml_model",
+            &json!({"algorithm": "custom", "estimator_file": "mine.py", "dataset": "d",
+            "trade_mode": "long_short", "holdout_pct": 20, "random_state": 7}),
+        )
+        .unwrap();
         assert_eq!(custom, "Train custom estimator mine.py (runs its Python) on dataset d [long_short, 20% hold-out, seed 7]");
         // Plain training keeps its short card.
-        let plain = describe("train_ml_model", &json!({"algorithm": "extra_trees", "dataset": "d", "holdout_pct": 0})).unwrap();
+        let plain = describe(
+            "train_ml_model",
+            &json!({"algorithm": "extra_trees", "dataset": "d", "holdout_pct": 0}),
+        )
+        .unwrap();
         assert_eq!(plain, "Train extra_trees on dataset d");
     }
 
@@ -1780,22 +2348,54 @@ mod tests {
     fn the_algorithm_catalog_is_trimmed_to_names_and_defaults() {
         use crate::dto::{AlgorithmDto, ParamDefDto};
         let param = |key: &str, default: Value| ParamDefDto {
-            key: key.into(), label: "Long label".into(), kind: "int".into(), default, min: Some(1.0), max: Some(9.0),
-            choices: None, help: "A long help text that the model does not need".into(),
+            key: key.into(),
+            label: "Long label".into(),
+            kind: "int".into(),
+            default,
+            min: Some(1.0),
+            max: Some(9.0),
+            choices: None,
+            help: "A long help text that the model does not need".into(),
         };
         let catalog = vec![
-            AlgorithmDto { id: "random_forest".into(), label: "Random forest".into(), description: "Trees".into(),
-                params: vec![param("n_estimators", json!(100)), param("max_depth", Value::Null)], accepts_extra_params: true },
-            AlgorithmDto { id: "custom".into(), label: "Custom".into(), description: "Your file".into(), params: vec![], accepts_extra_params: true },
+            AlgorithmDto {
+                id: "random_forest".into(),
+                label: "Random forest".into(),
+                description: "Trees".into(),
+                params: vec![
+                    param("n_estimators", json!(100)),
+                    param("max_depth", Value::Null),
+                ],
+                accepts_extra_params: true,
+            },
+            AlgorithmDto {
+                id: "custom".into(),
+                label: "Custom".into(),
+                description: "Your file".into(),
+                params: vec![],
+                accepts_extra_params: true,
+            },
         ];
         let v = algorithm_summary(&catalog);
         let first = &v["algorithms"][0];
         assert_eq!(first["id"], "random_forest");
         assert_eq!(first["params"]["n_estimators"], 100);
-        assert!(first["params"]["max_depth"].is_null() && first["params"].as_object().unwrap().contains_key("max_depth"));
+        assert!(
+            first["params"]["max_depth"].is_null()
+                && first["params"]
+                    .as_object()
+                    .unwrap()
+                    .contains_key("max_depth")
+        );
         let text = v.to_string();
-        assert!(!text.contains("Long label") && !text.contains("help text"), "labels and help stay in the UI");
-        assert!(v["algorithms"][1]["needs"].as_str().unwrap().contains("approval"));
+        assert!(
+            !text.contains("Long label") && !text.contains("help text"),
+            "labels and help stay in the UI"
+        );
+        assert!(v["algorithms"][1]["needs"]
+            .as_str()
+            .unwrap()
+            .contains("approval"));
         assert!(first.get("needs").is_none());
     }
 
@@ -1805,19 +2405,46 @@ mod tests {
         assert!(key_results(&d).get("holdout").is_none());
         d.trade_mode = "long_short".into();
         d.holdout = Some(crate::dto::HoldoutDto {
-            rows: 100, accuracy: 0.5, baseline_accuracy: Some(0.52),
-            trading: Some(TradingSummaryDto { strategy_return_pct: -1.0, buy_hold_return_pct: 2.0, hit_rate: 0.4, trades: 20, max_drawdown_pct: -5.0, sharpe: -0.2 }),
+            rows: 100,
+            accuracy: 0.5,
+            baseline_accuracy: Some(0.52),
+            trading: Some(TradingSummaryDto {
+                strategy_return_pct: -1.0,
+                buy_hold_return_pct: 2.0,
+                hit_rate: 0.4,
+                trades: 20,
+                max_drawdown_pct: -5.0,
+                sharpe: -0.2,
+            }),
         });
         let out = key_results(&d);
         assert_eq!(out["trade_mode"], "long_short");
         assert_eq!(out["holdout"]["rows"], 100);
         let raised = flags(&d);
-        assert!(raised.iter().any(|f| f.starts_with("hold-out accuracy 50.0% does not beat its baseline 52.0%")), "{raised:?}");
-        assert!(raised.iter().any(|f| f.starts_with("hold-out strategy return -1.00% does not beat buy and hold 2.00%")), "{raised:?}");
+        assert!(
+            raised
+                .iter()
+                .any(|f| f.starts_with("hold-out accuracy 50.0% does not beat its baseline 52.0%")),
+            "{raised:?}"
+        );
+        assert!(
+            raised.iter().any(|f| f
+                .starts_with("hold-out strategy return -1.00% does not beat buy and hold 2.00%")),
+            "{raised:?}"
+        );
         // A good hold-out raises nothing.
         d.holdout = Some(crate::dto::HoldoutDto {
-            rows: 100, accuracy: 0.6, baseline_accuracy: Some(0.5),
-            trading: Some(TradingSummaryDto { strategy_return_pct: 4.0, buy_hold_return_pct: 2.0, hit_rate: 0.6, trades: 20, max_drawdown_pct: -2.0, sharpe: 1.0 }),
+            rows: 100,
+            accuracy: 0.6,
+            baseline_accuracy: Some(0.5),
+            trading: Some(TradingSummaryDto {
+                strategy_return_pct: 4.0,
+                buy_hold_return_pct: 2.0,
+                hit_rate: 0.6,
+                trades: 20,
+                max_drawdown_pct: -2.0,
+                sharpe: 1.0,
+            }),
         });
         assert!(flags_of_holdout(&flags(&d)).is_empty());
     }
@@ -1829,12 +2456,22 @@ mod tests {
     #[test]
     fn the_model_summary_carries_the_data_choices() {
         let mut d = detail();
-        d.custom_features = vec![crate::dto::CustomFeatureDto { name: "gap".into(), expr: "open/shift(close,1)-1".into() }];
+        d.custom_features = vec![crate::dto::CustomFeatureDto {
+            name: "gap".into(),
+            expr: "open/shift(close,1)-1".into(),
+        }];
         d.context_symbols = vec!["QQQ".into()];
         d.fee_pct = 0.1;
         d.estimator_file = Some("mine.py".into());
         let v = model_summary(&d);
         assert_eq!(v["custom_features"][0]["name"], "gap");
-        assert_eq!((v["context_symbols"][0].as_str(), v["fee_pct"].as_f64(), v["estimator_file"].as_str()), (Some("QQQ"), Some(0.1), Some("mine.py")));
+        assert_eq!(
+            (
+                v["context_symbols"][0].as_str(),
+                v["fee_pct"].as_f64(),
+                v["estimator_file"].as_str()
+            ),
+            (Some("QQQ"), Some(0.1), Some("mine.py"))
+        );
     }
 }

@@ -31,11 +31,27 @@ static FAILED_CHANGE: AtomicU32 = AtomicU32::new(0);
 
 /// One finished vault action as an activity entry. A failure records `ok=false` and the running count,
 /// with no details (an error text could hint at the passphrase).
-fn record_attempt(state: &AppState, actor: &str, action: &str, label: &str, counter: &AtomicU32, ok: bool) {
+fn record_attempt(
+    state: &AppState,
+    actor: &str,
+    action: &str,
+    label: &str,
+    counter: &AtomicU32,
+    ok: bool,
+) {
     if ok {
         let before = counter.swap(0, Ordering::SeqCst);
         let details = (before > 0).then(|| format!("failed_attempts_before={before}"));
-        crate::activity::record(state, actor, action, "system", "vault", &format!("Vault {label}"), true, details);
+        crate::activity::record(
+            state,
+            actor,
+            action,
+            "system",
+            "vault",
+            &format!("Vault {label}"),
+            true,
+            details,
+        );
     } else {
         let n = counter.fetch_add(1, Ordering::SeqCst).saturating_add(1);
         crate::activity::record(
@@ -60,9 +76,20 @@ pub async fn vault_init(
     vault_init_as(&state, &passphrase, "user").await
 }
 
-pub(crate) async fn vault_init_as(state: &AppState, passphrase: &str, actor: &str) -> Result<VaultStatusDto, String> {
+pub(crate) async fn vault_init_as(
+    state: &AppState,
+    passphrase: &str,
+    actor: &str,
+) -> Result<VaultStatusDto, String> {
     let result = state.vault.init(passphrase);
-    record_attempt(state, actor, "vault.init", "created", &FAILED_INIT, result.is_ok());
+    record_attempt(
+        state,
+        actor,
+        "vault.init",
+        "created",
+        &FAILED_INIT,
+        result.is_ok(),
+    );
     result?;
     state.apply_all_brokers().await;
     Ok(status_dto(state))
@@ -77,9 +104,20 @@ pub async fn vault_unlock(
     vault_unlock_as(&state, &passphrase, "user").await
 }
 
-pub(crate) async fn vault_unlock_as(state: &AppState, passphrase: &str, actor: &str) -> Result<VaultStatusDto, String> {
+pub(crate) async fn vault_unlock_as(
+    state: &AppState,
+    passphrase: &str,
+    actor: &str,
+) -> Result<VaultStatusDto, String> {
     let result = state.vault.unlock(passphrase);
-    record_attempt(state, actor, "vault.unlock", "unlocked", &FAILED_UNLOCK, result.is_ok());
+    record_attempt(
+        state,
+        actor,
+        "vault.unlock",
+        "unlocked",
+        &FAILED_UNLOCK,
+        result.is_ok(),
+    );
     result?;
     state.apply_all_brokers().await;
     Ok(status_dto(state))
@@ -93,7 +131,16 @@ pub async fn vault_lock(state: State<'_, AppState>) -> Result<VaultStatusDto, St
 
 pub(crate) async fn vault_lock_as(state: &AppState, actor: &str) -> Result<VaultStatusDto, String> {
     state.lock_vault().await;
-    crate::activity::record(state, actor, "vault.lock", "system", "vault", "Vault locked", true, None);
+    crate::activity::record(
+        state,
+        actor,
+        "vault.lock",
+        "system",
+        "vault",
+        "Vault locked",
+        true,
+        None,
+    );
     Ok(status_dto(state))
 }
 
@@ -112,8 +159,17 @@ pub(crate) async fn vault_change_passphrase_as(
     new_passphrase: &str,
     actor: &str,
 ) -> Result<VaultStatusDto, String> {
-    let result = state.vault.change_passphrase(old_passphrase, new_passphrase);
-    record_attempt(state, actor, "vault.change_passphrase", "passphrase changed", &FAILED_CHANGE, result.is_ok());
+    let result = state
+        .vault
+        .change_passphrase(old_passphrase, new_passphrase);
+    record_attempt(
+        state,
+        actor,
+        "vault.change_passphrase",
+        "passphrase changed",
+        &FAILED_CHANGE,
+        result.is_ok(),
+    );
     result?;
     // Changing the passphrase leaves the vault unlocked. If it was locked before,
     // bring the adapters online like a normal unlock would.
@@ -180,7 +236,11 @@ pub async fn import_env_credentials(
         format!("llm:{}", state.llm.active)
     };
     for (var, adapter_id, field, secret) in ENV_IMPORT_MAP {
-        let adapter_id: &str = if *adapter_id == "llm:@active" { llm_slot.as_str() } else { adapter_id };
+        let adapter_id: &str = if *adapter_id == "llm:@active" {
+            llm_slot.as_str()
+        } else {
+            adapter_id
+        };
         let Some(value) = vars.get(*var).filter(|v| !is_placeholder(v)) else {
             continue;
         };
@@ -198,9 +258,11 @@ pub async fn import_env_credentials(
                 .get_config(adapter_id)?
                 .map(|c| c.enabled)
                 .unwrap_or(true);
-            state
-                .vault
-                .set_config(adapter_id, enabled, &serde_json::Value::Object(settings).to_string())?;
+            state.vault.set_config(
+                adapter_id,
+                enabled,
+                &serde_json::Value::Object(settings).to_string(),
+            )?;
         }
         imported.push((*var).to_string());
         if !touched.iter().any(|t| t == adapter_id) {
@@ -222,7 +284,10 @@ pub async fn import_env_credentials(
         "adapter.import_env",
         "system",
         "vault",
-        &format!("Imported {} credential(s) from a .env file into the vault", imported.len()),
+        &format!(
+            "Imported {} credential(s) from a .env file into the vault",
+            imported.len()
+        ),
         true,
         Some(format!("variables={}", imported.join(","))),
     );

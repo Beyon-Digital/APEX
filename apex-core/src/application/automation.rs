@@ -123,7 +123,9 @@ pub fn with_actor<R>(actor: &str, f: impl FnOnce() -> R) -> R {
 
 /// The actor of the current [`with_actor`] scope; "unattributed" outside one.
 pub fn current_actor() -> String {
-    ACTOR.with(|a| a.borrow().clone()).unwrap_or_else(|| "unattributed".to_string())
+    ACTOR
+        .with(|a| a.borrow().clone())
+        .unwrap_or_else(|| "unattributed".to_string())
 }
 
 /// File-backed rule store. Rules persist to `automations.json` in the app
@@ -151,8 +153,15 @@ impl AutomationEngine {
     }
 
     fn notify(&self, action: &'static str, rule: &AutomationRule, deleted: bool) {
-        let Some(hook) = self.hook.read().unwrap().clone() else { return };
-        let change = RuleChange { action, rule, deleted, actor: current_actor() };
+        let Some(hook) = self.hook.read().unwrap().clone() else {
+            return;
+        };
+        let change = RuleChange {
+            action,
+            rule,
+            deleted,
+            actor: current_actor(),
+        };
         if let Err(error) = hook.on_change(&change) {
             tracing::error!(rule = %rule.id, action, %error, "could not record an automation version in the audit ledger");
         }
@@ -548,9 +557,19 @@ mod tests {
         );
         assert!(r.allow_short);
         assert!(e.set_allow_short(&r.id, false));
-        assert!(!AutomationEngine::new(path.clone()).get(&r.id).unwrap().allow_short);
+        assert!(
+            !AutomationEngine::new(path.clone())
+                .get(&r.id)
+                .unwrap()
+                .allow_short
+        );
         assert!(e.set_allow_short(&r.id, true));
-        assert!(AutomationEngine::new(path.clone()).get(&r.id).unwrap().allow_short);
+        assert!(
+            AutomationEngine::new(path.clone())
+                .get(&r.id)
+                .unwrap()
+                .allow_short
+        );
         assert!(!e.set_allow_short("missing", true));
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
@@ -570,7 +589,17 @@ mod tests {
     }
 
     fn sample(e: &AutomationEngine) -> AutomationRule {
-        e.add_rule("r".into(), AutomationKind::ModelSignal, "AAPL".into(), "m".into(), 60, 5.0, 0.6, "paper".into(), false)
+        e.add_rule(
+            "r".into(),
+            AutomationKind::ModelSignal,
+            "AAPL".into(),
+            "m".into(),
+            60,
+            5.0,
+            0.6,
+            "paper".into(),
+            false,
+        )
     }
 
     #[test]
@@ -587,7 +616,10 @@ mod tests {
         e.remove_rule(&r.id); // no scope
         e.remove_rule(&r.id); // already gone
         let seen = hook.0.lock().unwrap().clone();
-        let summary: Vec<(&str, bool, &str)> = seen.iter().map(|(a, _, d, who)| (a.as_str(), *d, who.as_str())).collect();
+        let summary: Vec<(&str, bool, &str)> = seen
+            .iter()
+            .map(|(a, _, d, who)| (a.as_str(), *d, who.as_str()))
+            .collect();
         assert_eq!(
             summary,
             [
@@ -610,7 +642,11 @@ mod tests {
         let after = e.get(&r.id).unwrap();
         assert!(after.orders_today > 0 && after.last_result.is_some());
         assert_eq!(before, after.audit_content());
-        assert!(!before.contains("orders_today") && !before.contains("last_run_at") && !before.contains("last_result"));
+        assert!(
+            !before.contains("orders_today")
+                && !before.contains("last_run_at")
+                && !before.contains("last_result")
+        );
         // The stored form reads back as a rule.
         let back: AutomationRule = serde_json::from_str(&before).unwrap();
         assert_eq!(back.id, r.id);

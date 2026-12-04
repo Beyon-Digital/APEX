@@ -211,7 +211,10 @@ pub(crate) async fn store_history(
     mut fetched: Vec<OHLCV>,
 ) -> Result<usize, String> {
     fetched.retain(|b| {
-        [b.open, b.high, b.low, b.close].iter().all(|v| v.is_finite()) && b.close > 0.0
+        [b.open, b.high, b.low, b.close]
+            .iter()
+            .all(|v| v.is_finite())
+            && b.close > 0.0
     });
     if fetched.is_empty() {
         return Err(format!(

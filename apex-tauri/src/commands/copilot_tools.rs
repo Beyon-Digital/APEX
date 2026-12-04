@@ -30,20 +30,32 @@ pub fn is_custom_training(name: &str, args: &Value) -> bool {
 }
 
 fn estimator_name(args: &Value) -> &str {
-    args.get("estimator_file").and_then(|v| v.as_str()).unwrap_or("").trim()
+    args.get("estimator_file")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
 }
 
 /// Hash of the estimator file's current content, or `None` when it cannot be read.
 pub fn estimator_file_hash(args: &Value, paths: &RuntimePaths) -> Option<String> {
-    let path = super::ml_estimators::resolve_for_training(paths.work_root(), estimator_name(args)).ok()?;
-    std::fs::read_to_string(path).ok().map(|text| content_hash(&text))
+    let path =
+        super::ml_estimators::resolve_for_training(paths.work_root(), estimator_name(args)).ok()?;
+    std::fs::read_to_string(path)
+        .ok()
+        .map(|text| content_hash(&text))
 }
 
 /// A custom-estimator training run needs approval unless the file's exact current content was
 /// already approved (`ml_estimators::needs_approval`, the same content-hash mechanism as
 /// `run_backtest`). An unreadable or missing file always asks.
-pub fn custom_training_needs_approval(name: &str, args: &Value, state: &AppState, paths: &RuntimePaths) -> bool {
-    is_custom_training(name, args) && super::ml_estimators::needs_approval(state, paths.work_root(), estimator_name(args))
+pub fn custom_training_needs_approval(
+    name: &str,
+    args: &Value,
+    state: &AppState,
+    paths: &RuntimePaths,
+) -> bool {
+    is_custom_training(name, args)
+        && super::ml_estimators::needs_approval(state, paths.work_root(), estimator_name(args))
 }
 
 /// The Copilot wrote this estimator: remember its hash as authored, not approved. The value can
@@ -51,7 +63,10 @@ pub fn custom_training_needs_approval(name: &str, args: &Value, state: &AppState
 /// already approved stays approved when the same content is saved again.
 pub fn note_estimator_authored(state: &AppState, name: &str, content: &str) {
     let hash = content_hash(content);
-    let mut trusted = state.copilot_trusted_files.lock().unwrap_or_else(|p| p.into_inner());
+    let mut trusted = state
+        .copilot_trusted_files
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     let key = super::ml_estimators::trust_key(name);
     if trusted.get(&key) != Some(&hash) {
         trusted.insert(key, format!("authored:{hash}"));
@@ -85,21 +100,34 @@ pub fn estimator_card_note(name: &str, args: &Value, paths: &RuntimePaths) -> St
         return String::new();
     }
     let file = estimator_name(args);
-    let Some(path) = super::ml_estimators::resolve_for_training(paths.work_root(), file).ok() else {
+    let Some(path) = super::ml_estimators::resolve_for_training(paths.work_root(), file).ok()
+    else {
         return format!(" - estimator {file} was not found");
     };
     let Ok(text) = std::fs::read_to_string(path) else {
         return format!(" - estimator {file} could not be read");
     };
-    let preview: String = text.chars().filter(|c| *c != '\r').take(160).collect::<String>().replace('\n', " ⏎ ");
-    format!(" - {file}: {} chars, hash {}. This Python runs on your machine. Starts: {preview}", text.chars().count(), content_hash(&text))
+    let preview: String = text
+        .chars()
+        .filter(|c| *c != '\r')
+        .take(160)
+        .collect::<String>()
+        .replace('\n', " ⏎ ");
+    format!(
+        " - {file}: {} chars, hash {}. This Python runs on your machine. Starts: {preview}",
+        text.chars().count(),
+        content_hash(&text)
+    )
 }
 
 /// Extra suffix for the approval key of a custom-estimator run, so an approval covers the
 /// content the user saw and not whatever the file holds when the call is replayed.
 pub fn approval_key_suffix(name: &str, args: &Value, paths: &RuntimePaths) -> String {
     if is_custom_training(name, args) {
-        format!("#estimator={}", estimator_file_hash(args, paths).unwrap_or_else(|| "missing".into()))
+        format!(
+            "#estimator={}",
+            estimator_file_hash(args, paths).unwrap_or_else(|| "missing".into())
+        )
     } else {
         String::new()
     }
@@ -121,9 +149,11 @@ pub fn needs_approval(name: &str, args: &Value, state: &AppState, paths: &Runtim
     match name {
         "stop_strategy" => {
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            strategy_worker::session_details()
-                .iter()
-                .any(|s| s.path == path && s.broker_id != "paper" && (s.state == "running" || s.state == "starting"))
+            strategy_worker::session_details().iter().any(|s| {
+                s.path == path
+                    && s.broker_id != "paper"
+                    && (s.state == "running" || s.state == "starting")
+            })
         }
         "run_backtest" => {
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
@@ -131,7 +161,12 @@ pub fn needs_approval(name: &str, args: &Value, state: &AppState, paths: &Runtim
                 .ok()
                 .and_then(|full| std::fs::read_to_string(full).ok())
                 .map(|text| content_hash(&text));
-            let trusted = state.copilot_trusted_files.lock().unwrap().get(path).cloned();
+            let trusted = state
+                .copilot_trusted_files
+                .lock()
+                .unwrap()
+                .get(path)
+                .cloned();
             !(current.is_some() && current == trusted)
         }
         "train_ml_model" => custom_training_needs_approval(name, args, state, paths),
@@ -267,11 +302,13 @@ pub async fn exec_extra(
 ) -> Option<Result<Value, String>> {
     Some(match name {
         "get_system_status" => Ok(system_status(state)),
-        "list_brokers" => Ok(json!({"brokers": state.broker_connections().iter().map(|b| json!({
+        "list_brokers" => Ok(
+            json!({"brokers": state.broker_connections().iter().map(|b| json!({
             "broker_id": b.broker_id, "name": b.display_name, "mode": b.mode,
             "status": b.status, "authenticated": b.authenticated,
             "can_trade": b.execution_available, "has_market_data": b.market_data_available,
-        })).collect::<Vec<_>>()})),
+        })).collect::<Vec<_>>()}),
+        ),
         "get_account_balance" => account_balance(args, state).await,
         "get_holdings" => holdings(args, state).await,
         "search_symbols" => search(args, state).await,
@@ -284,9 +321,11 @@ pub async fn exec_extra(
         "modify_order" => modify_order(args, state).await,
         "kill_switch" => {
             let (cancelled, failed) = state.kill_switch_as("copilot").await;
-            Ok(json!({"halted": true, "live_armed": false, "automations_paused": true,
+            Ok(
+                json!({"halted": true, "live_armed": false, "automations_paused": true,
                       "cancelled_orders": cancelled, "failed_cancels": failed,
-                      "note": "Trading stays halted until the user resets it in the app."}))
+                      "note": "Trading stays halted until the user resets it in the app."}),
+            )
         }
         _ => return super::copilot_more::exec(name, args, state).await,
     })
@@ -322,16 +361,22 @@ async fn account_balance(args: &Value, state: &AppState) -> Result<Value, String
         .get_account_balance(&broker)
         .await
         .map_err(|e| e.to_string())?;
-    Ok(json!({"broker_id": broker, "currency": b.currency, "cash": b.cash,
+    Ok(
+        json!({"broker_id": broker, "currency": b.currency, "cash": b.cash,
               "total_value": b.total_value, "margin_used": b.margin_used,
               "margin_available": b.margin_available,
-              "unrealized_pnl": b.unrealized_pnl, "realized_pnl": b.realized_pnl}))
+              "unrealized_pnl": b.unrealized_pnl, "realized_pnl": b.realized_pnl}),
+    )
 }
 
 async fn holdings(args: &Value, state: &AppState) -> Result<Value, String> {
     let broker = arg_str(args, "broker_id")?.to_string();
     validation::validate_broker_id(&broker)?;
-    let holdings = state.otm.get_holdings(&broker).await.map_err(|e| e.to_string())?;
+    let holdings = state
+        .otm
+        .get_holdings(&broker)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(json!({"broker_id": broker, "count": holdings.len(),
               "holdings": holdings.iter().map(|p| json!({
                   "symbol": p.symbol.0, "quantity": p.quantity,
@@ -362,8 +407,11 @@ fn watchlist(args: &Value, state: &AppState, action: &str) -> Result<Value, Stri
         validation::validate_symbol(s)?;
     }
     let app = state.app.get().ok_or("the app window is not ready")?;
-    app.emit("copilot-watchlist", json!({"action": action, "symbols": symbols}))
-        .map_err(|e| e.to_string())?;
+    app.emit(
+        "copilot-watchlist",
+        json!({"action": action, "symbols": symbols}),
+    )
+    .map_err(|e| e.to_string())?;
     Ok(json!({"requested": action, "symbols": symbols}))
 }
 
@@ -412,7 +460,12 @@ fn stop_strategy(args: &Value) -> Result<Value, String> {
 /// The id of the Copilot turn that is running ("" when the caller sent none). Orders the Copilot
 /// places or changes carry it, so every trade traces to the turn that produced it.
 pub fn current_turn(state: &AppState) -> String {
-    state.copilot_turn.lock().ok().and_then(|t| t.clone()).unwrap_or_default()
+    state
+        .copilot_turn
+        .lock()
+        .ok()
+        .and_then(|t| t.clone())
+        .unwrap_or_default()
 }
 
 async fn modify_order(args: &Value, state: &AppState) -> Result<Value, String> {
@@ -434,7 +487,11 @@ async fn modify_order(args: &Value, state: &AppState) -> Result<Value, String> {
         .guarded_modify_with(
             &OrderId(order_id.to_string()),
             &broker,
-            &ModifyParams { quantity, price, stop_price: None },
+            &ModifyParams {
+                quantity,
+                price,
+                stop_price: None,
+            },
             Some(source),
         )
         .await?;
@@ -452,20 +509,31 @@ pub fn describe_call(name: &str, args: &Value) -> String {
         .map(|b| format!("[LIVE {b}] "))
         .unwrap_or_default();
     // Shorting leads the card too: it is the part of an automation the user must not miss.
-    let short = if name == "create_automation" && wants_short(args) { "[SHORT] " } else { "" };
+    let short = if name == "create_automation" && wants_short(args) {
+        "[SHORT] "
+    } else {
+        ""
+    };
     format!("{live}{short}{}", describe_call_inner(name, args))
 }
 
 /// Whether a `create_automation` call asks for the rule to be allowed to sell short.
 pub fn wants_short(args: &Value) -> bool {
-    args.get("allow_short").and_then(|v| v.as_bool()).unwrap_or(false)
+    args.get("allow_short")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
 }
 
 fn describe_call_inner(name: &str, args: &Value) -> String {
     if let Some(text) = super::copilot_more::describe(name, args) {
         return text;
     }
-    let s = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or("?").to_string();
+    let s = |k: &str| {
+        args.get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("?")
+            .to_string()
+    };
     let n = |k: &str| {
         args.get(k)
             .and_then(|v| v.as_f64())
@@ -473,13 +541,30 @@ fn describe_call_inner(name: &str, args: &Value) -> String {
             .unwrap_or_else(|| "?".into())
     };
     let broker = || {
-        let b = args.get("broker_id").and_then(|v| v.as_str()).unwrap_or("paper");
-        if b == "paper" { "paper".to_string() } else { format!("LIVE {b}") }
+        let b = args
+            .get("broker_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("paper");
+        if b == "paper" {
+            "paper".to_string()
+        } else {
+            format!("LIVE {b}")
+        }
     };
     match name {
         "place_order" => {
-            let kind = args.get("order_type").and_then(|v| v.as_str()).unwrap_or("market");
-            let mut text = format!("{} {} {} {} on {}", s("side").to_uppercase(), n("quantity"), s("symbol"), kind.to_uppercase(), broker());
+            let kind = args
+                .get("order_type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("market");
+            let mut text = format!(
+                "{} {} {} {} on {}",
+                s("side").to_uppercase(),
+                n("quantity"),
+                s("symbol"),
+                kind.to_uppercase(),
+                broker()
+            );
             if let Some(p) = args.get("price").and_then(|v| v.as_f64()) {
                 text.push_str(&format!(" @ {p}"));
             }
@@ -504,23 +589,43 @@ fn describe_call_inner(name: &str, args: &Value) -> String {
             s("path"),
             broker(),
             args.get("quantity").and_then(|v| v.as_f64()).unwrap_or(1.0),
-            args.get("duration_minutes").and_then(|v| v.as_u64()).unwrap_or(30)
+            args.get("duration_minutes")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(30)
         ),
-        "stop_strategy" | "get_strategy_session" => format!("{} {}", name.replace('_', " "), s("path")),
+        "stop_strategy" | "get_strategy_session" => {
+            format!("{} {}", name.replace('_', " "), s("path"))
+        }
         "create_automation" => format!(
             "Automation `{}`{}: model {} on {}, qty {}, every {}s, threshold {}, on {}",
             s("name"),
-            if wants_short(args) { " (may go SHORT: sells shares it does not own)" } else { "" },
+            if wants_short(args) {
+                " (may go SHORT: sells shares it does not own)"
+            } else {
+                ""
+            },
             s("model_id"),
             s("symbol"),
             args.get("quantity").and_then(|v| v.as_f64()).unwrap_or(1.0),
-            args.get("interval_secs").and_then(|v| v.as_u64()).unwrap_or(300),
-            args.get("threshold").and_then(|v| v.as_f64()).unwrap_or(0.5),
+            args.get("interval_secs")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(300),
+            args.get("threshold")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.5),
             broker()
         ),
         "set_automation_enabled" => format!(
             "{} automation {}",
-            if args.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false) { "Enable" } else { "Disable" },
+            if args
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                "Enable"
+            } else {
+                "Disable"
+            },
             s("id")
         ),
         "delete_automation" => format!("Delete automation {}", s("id")),
@@ -528,12 +633,20 @@ fn describe_call_inner(name: &str, args: &Value) -> String {
             "Alert on {}: {} {}",
             s("symbol"),
             s("condition"),
-            args.get("threshold").or_else(|| args.get("pct")).map(|v| v.to_string()).unwrap_or_default()
+            args.get("threshold")
+                .or_else(|| args.get("pct"))
+                .map(|v| v.to_string())
+                .unwrap_or_default()
         ),
         "remove_alert" => format!("Remove alert {}", s("id")),
         "save_strategy" => {
             let content = args.get("content").and_then(|v| v.as_str()).unwrap_or("");
-            let preview: String = content.chars().filter(|c| *c != '\r').take(160).collect::<String>().replace('\n', " ⏎ ");
+            let preview: String = content
+                .chars()
+                .filter(|c| *c != '\r')
+                .take(160)
+                .collect::<String>()
+                .replace('\n', " ⏎ ");
             format!(
                 "Write strategy file {}{} - {} chars, hash {}. This Python can run on your machine. Starts: {preview}",
                 s("path"),
@@ -542,19 +655,32 @@ fn describe_call_inner(name: &str, args: &Value) -> String {
                 content_hash(content),
             )
         }
-        "run_backtest" => format!("Backtest {} on {} (runs the file's Python)", s("path"), s("symbol")),
+        "run_backtest" => format!(
+            "Backtest {} on {} (runs the file's Python)",
+            s("path"),
+            s("symbol")
+        ),
         "export_bars_csv" => format!("Export {} bars to CSV", s("symbol")),
         "add_to_watchlist" | "remove_from_watchlist" => format!(
             "{} {}",
             name.replace('_', " "),
-            args.get("symbols").map(|v| v.to_string()).unwrap_or_default()
+            args.get("symbols")
+                .map(|v| v.to_string())
+                .unwrap_or_default()
         ),
         _ => {
             // Fall back to a compact view of every argument rather than hiding any.
             match args.as_object() {
                 Some(map) if !map.is_empty() => map
                     .iter()
-                    .map(|(k, v)| format!("{k}={}", v.as_str().map(String::from).unwrap_or_else(|| v.to_string())))
+                    .map(|(k, v)| {
+                        format!(
+                            "{k}={}",
+                            v.as_str()
+                                .map(String::from)
+                                .unwrap_or_else(|| v.to_string())
+                        )
+                    })
                     .collect::<Vec<_>>()
                     .join(" "),
                 _ => String::new(),
@@ -595,40 +721,103 @@ pub const SHORTING_NOTE: &str = "SHORTING\n\
 
 /// The system prompt, including a live snapshot of everything the copilot
 /// needs to reason about the account without having to call tools first.
-pub fn system_prompt(state: &AppState, paths: &RuntimePaths, mode: super::copilot_mode::ChatMode) -> String {
+pub fn system_prompt(
+    state: &AppState,
+    paths: &RuntimePaths,
+    mode: super::copilot_mode::ChatMode,
+) -> String {
     let quotes: Vec<String> = state
         .aggregator
         .quote_cache()
         .iter()
         .take(20)
-        .map(|e| format!("{} last={:.2} chg={:+.2}%", e.key(), e.value().last, e.value().change_pct))
+        .map(|e| {
+            format!(
+                "{} last={:.2} chg={:+.2}%",
+                e.key(),
+                e.value().last,
+                e.value().change_pct
+            )
+        })
         .collect();
     let positions: Vec<String> = state
         .otm
         .get_positions()
         .iter()
         .take(20)
-        .map(|p| format!("{} {} {:.0} @ {:.2} pnl={:+.2} ({})", p.broker_id, p.symbol.0, p.quantity, p.avg_price, p.pnl, format!("{:?}", p.side)))
+        .map(|p| {
+            format!(
+                "{} {} {:.0} @ {:.2} pnl={:+.2} ({})",
+                p.broker_id,
+                p.symbol.0,
+                p.quantity,
+                p.avg_price,
+                p.pnl,
+                format!("{:?}", p.side)
+            )
+        })
         .collect();
     let orders: Vec<String> = state
         .otm
         .open_orders()
         .iter()
-        .filter(|o| matches!(o.status, apex_core::domain::models::OrderStatus::Pending | apex_core::domain::models::OrderStatus::Open | apex_core::domain::models::OrderStatus::PartiallyFilled))
+        .filter(|o| {
+            matches!(
+                o.status,
+                apex_core::domain::models::OrderStatus::Pending
+                    | apex_core::domain::models::OrderStatus::Open
+                    | apex_core::domain::models::OrderStatus::PartiallyFilled
+            )
+        })
         .take(10)
-        .map(|o| format!("{} {} {:?} {} {} on {} [{:?}]", o.id.0, o.symbol.0, o.side, o.quantity, o.price.map(|p| p.to_string()).unwrap_or_else(|| "mkt".into()), o.broker_id, o.status))
+        .map(|o| {
+            format!(
+                "{} {} {:?} {} {} on {} [{:?}]",
+                o.id.0,
+                o.symbol.0,
+                o.side,
+                o.quantity,
+                o.price
+                    .map(|p| p.to_string())
+                    .unwrap_or_else(|| "mkt".into()),
+                o.broker_id,
+                o.status
+            )
+        })
         .collect();
     let automations: Vec<String> = state
         .automations
         .list()
         .iter()
         .take(10)
-        .map(|r| format!("{} `{}` {} model={} on {} qty={} {} last={}", r.id, r.name, r.symbol, r.model_id, r.broker_id, r.quantity, if r.enabled { "enabled" } else { "disabled" }, r.last_result.clone().unwrap_or_else(|| "never run".into()).chars().take(80).collect::<String>()))
+        .map(|r| {
+            format!(
+                "{} `{}` {} model={} on {} qty={} {} last={}",
+                r.id,
+                r.name,
+                r.symbol,
+                r.model_id,
+                r.broker_id,
+                r.quantity,
+                if r.enabled { "enabled" } else { "disabled" },
+                r.last_result
+                    .clone()
+                    .unwrap_or_else(|| "never run".into())
+                    .chars()
+                    .take(80)
+                    .collect::<String>()
+            )
+        })
         .collect();
     let sessions: Vec<String> = strategy_worker::session_details()
         .iter()
         .take(8)
-        .map(|s| format!("{} {} {} on {} state={} held={} orders={}", s.path, s.symbol, s.timeframe, s.broker_id, s.state, s.held, s.orders_placed))
+        .map(|s| {
+            format!(
+                "{} {} {} on {} state={} held={} orders={}",
+                s.path, s.symbol, s.timeframe, s.broker_id, s.state, s.held, s.orders_placed
+            )
+        })
         .collect();
     let files: Vec<String> = strategy::list_strategy_files_inner(paths)
         .map(|f| f.iter().take(15).map(|x| x.path.clone()).collect())
@@ -639,7 +828,13 @@ pub fn system_prompt(state: &AppState, paths: &RuntimePaths, mode: super::copilo
         .map(|b| format!("{}={}", b.broker_id, b.status))
         .collect();
 
-    let list = |v: &[String], empty: &str| if v.is_empty() { empty.to_string() } else { v.join("\n") };
+    let list = |v: &[String], empty: &str| {
+        if v.is_empty() {
+            empty.to_string()
+        } else {
+            v.join("\n")
+        }
+    };
 
     format!(
         "You are APEX Copilot, an agentic assistant inside a local trading terminal. You can read \
@@ -746,8 +941,18 @@ pub mod audit {
         pub informational: bool,
     }
 
-    const fn class(kind: &'static str, action: &'static str, rule: Rule, informational: bool) -> Class {
-        Class { kind, action, rule, informational }
+    const fn class(
+        kind: &'static str,
+        action: &'static str,
+        rule: Rule,
+        informational: bool,
+    ) -> Class {
+        Class {
+            kind,
+            action,
+            rule,
+            informational,
+        }
     }
 
     /// The kind and action for a tool, or `None` for read-only tools (nothing to record).
@@ -815,11 +1020,15 @@ pub mod audit {
     }
 
     fn number(args: &Value, key: &str) -> Option<String> {
-        args.get(key).and_then(Value::as_f64).map(|v| format!("{v}"))
+        args.get(key)
+            .and_then(Value::as_f64)
+            .map(|v| format!("{v}"))
     }
 
     fn broker(args: &Value) -> &str {
-        args.get("broker_id").and_then(Value::as_str).unwrap_or("paper")
+        args.get("broker_id")
+            .and_then(Value::as_str)
+            .unwrap_or("paper")
     }
 
     fn order_text(args: &Value) -> String {
@@ -830,7 +1039,10 @@ pub mod audit {
             text(args, "symbol").to_uppercase(),
             broker(args)
         );
-        let kind = args.get("order_type").and_then(Value::as_str).unwrap_or("market");
+        let kind = args
+            .get("order_type")
+            .and_then(Value::as_str)
+            .unwrap_or("market");
         if !kind.eq_ignore_ascii_case("market") {
             out.push_str(&format!(" {}", kind.to_lowercase()));
         }
@@ -846,13 +1058,20 @@ pub mod audit {
     fn symbols_text(args: &Value) -> String {
         args.get("symbols")
             .and_then(Value::as_array)
-            .map(|list| list.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+            .map(|list| {
+                list.iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "?".into())
     }
 
     fn metric(result: &Value) -> String {
-        let pct = result.pointer("/metrics/total_return_pct").and_then(Value::as_f64);
+        let pct = result
+            .pointer("/metrics/total_return_pct")
+            .and_then(Value::as_f64);
         let trades = result.get("trades").and_then(Value::as_u64);
         match (pct, trades) {
             (Some(p), Some(t)) => format!(", return {p:.2}%, {t} trades"),
@@ -866,7 +1085,12 @@ pub mod audit {
     ///
     /// `automation_name` is the display name of the automation the call acts on, looked up
     /// before the call ran because a delete removes it.
-    pub fn plan(tool: &str, args: &Value, result: &Result<Value, String>, automation_name: Option<&str>) -> Option<Entry> {
+    pub fn plan(
+        tool: &str,
+        args: &Value,
+        result: &Result<Value, String>,
+        automation_name: Option<&str>,
+    ) -> Option<Entry> {
         let class = classify(tool)?;
         let ok = result.is_ok();
         match class.rule {
@@ -877,14 +1101,20 @@ pub mod audit {
         let empty = Value::Null;
         let out = result.as_ref().unwrap_or(&empty);
         let id_arg = text(args, "id");
-        let auto_label = automation_name.map(|n| format!("{n} ({id_arg})")).unwrap_or_else(|| id_arg.to_string());
+        let auto_label = automation_name
+            .map(|n| format!("{n} ({id_arg})"))
+            .unwrap_or_else(|| id_arg.to_string());
         let path_arg = text(args, "path");
 
         // (target, done, failed)
         let (target, done, failed): (String, String, String) = match tool {
             "save_strategy" => {
                 let target = strategy_target(path_arg);
-                (target.clone(), format!("Saved {target}"), format!("Could not save {target}"))
+                (
+                    target.clone(),
+                    format!("Saved {target}"),
+                    format!("Could not save {target}"),
+                )
             }
             "run_backtest" => {
                 let target = strategy_target(path_arg);
@@ -897,39 +1127,80 @@ pub mod audit {
             }
             "start_strategy" => {
                 let target = strategy_target(path_arg);
-                (target.clone(), format!("Started {target}"), format!("Could not start {target} on {}", broker(args)))
+                (
+                    target.clone(),
+                    format!("Started {target}"),
+                    format!("Could not start {target} on {}", broker(args)),
+                )
             }
             "stop_strategy" => {
                 let target = strategy_target(path_arg);
-                (target.clone(), format!("Stopped {target}"), format!("Could not stop {target}"))
+                (
+                    target.clone(),
+                    format!("Stopped {target}"),
+                    format!("Could not stop {target}"),
+                )
             }
             "create_automation" => {
                 let name = text(args, "name");
                 let id = out.get("created").and_then(Value::as_str).unwrap_or("");
-                let short = if args.get("allow_short").and_then(Value::as_bool).unwrap_or(false) { " (shorting allowed)" } else { "" };
-                (id.to_string(), format!("Created automation {name}{short}"), format!("Could not create automation {name}"))
+                let short = if args
+                    .get("allow_short")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    " (shorting allowed)"
+                } else {
+                    ""
+                };
+                (
+                    id.to_string(),
+                    format!("Created automation {name}{short}"),
+                    format!("Could not create automation {name}"),
+                )
             }
             "set_automation_enabled" => {
-                let on = args.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+                let on = args
+                    .get("enabled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let verb = if on { "Enabled" } else { "Disabled" };
                 let infinitive = if on { "enable" } else { "disable" };
-                (id_arg.to_string(), format!("{verb} automation {auto_label}"), format!("Could not {infinitive} automation {auto_label}"))
+                (
+                    id_arg.to_string(),
+                    format!("{verb} automation {auto_label}"),
+                    format!("Could not {infinitive} automation {auto_label}"),
+                )
             }
-            "delete_automation" => {
-                (id_arg.to_string(), format!("Deleted automation {auto_label}"), format!("Could not delete automation {auto_label}"))
-            }
+            "delete_automation" => (
+                id_arg.to_string(),
+                format!("Deleted automation {auto_label}"),
+                format!("Could not delete automation {auto_label}"),
+            ),
             "place_order" => {
                 let id = out.get("order_id").and_then(Value::as_str).unwrap_or("");
                 let what = order_text(args);
-                (id.to_string(), what.clone(), format!("Order rejected: {what}"))
+                (
+                    id.to_string(),
+                    what.clone(),
+                    format!("Order rejected: {what}"),
+                )
             }
             "cancel_order" => {
                 let id = text(args, "order_id");
-                (id.to_string(), format!("Cancelled order {id} on {}", broker(args)), format!("Could not cancel order {id}"))
+                (
+                    id.to_string(),
+                    format!("Cancelled order {id} on {}", broker(args)),
+                    format!("Could not cancel order {id}"),
+                )
             }
             "modify_order" => {
                 let id = text(args, "order_id");
-                (id.to_string(), format!("Modified order {id} on {}", broker(args)), format!("Could not modify order {id}"))
+                (
+                    id.to_string(),
+                    format!("Modified order {id} on {}", broker(args)),
+                    format!("Could not modify order {id}"),
+                )
             }
             "create_alert" => {
                 let id = out.get("alert_id").and_then(Value::as_str).unwrap_or("");
@@ -940,11 +1211,23 @@ pub mod audit {
                     format!("Could not create alert on {symbol}"),
                 )
             }
-            "remove_alert" => (id_arg.to_string(), format!("Removed alert {id_arg}"), format!("Could not remove alert {id_arg}")),
+            "remove_alert" => (
+                id_arg.to_string(),
+                format!("Removed alert {id_arg}"),
+                format!("Could not remove alert {id_arg}"),
+            ),
             "export_bars_csv" => {
                 let symbol = text(args, "symbol").to_uppercase();
-                let path = out.get("path").and_then(Value::as_str).unwrap_or("").to_string();
-                (path.clone(), format!("Exported {symbol} bars to {path}"), format!("Could not export {symbol} bars"))
+                let path = out
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                (
+                    path.clone(),
+                    format!("Exported {symbol} bars to {path}"),
+                    format!("Could not export {symbol} bars"),
+                )
             }
             "add_to_watchlist" | "remove_from_watchlist" => {
                 let list = symbols_text(args);
@@ -953,23 +1236,40 @@ pub mod audit {
                 } else {
                     ("Removed", "remove", "from")
                 };
-                (list.clone(), format!("{done_verb} {list} {prep} the watchlist"), format!("Could not {fail_verb} {list} {prep} the watchlist"))
+                (
+                    list.clone(),
+                    format!("{done_verb} {list} {prep} the watchlist"),
+                    format!("Could not {fail_verb} {list} {prep} the watchlist"),
+                )
             }
             "set_symbol_provider" => {
                 let symbol = text(args, "symbol").to_uppercase();
-                let adapter = args.get("adapter_id").and_then(Value::as_str).filter(|a| !a.trim().is_empty());
+                let adapter = args
+                    .get("adapter_id")
+                    .and_then(Value::as_str)
+                    .filter(|a| !a.trim().is_empty());
                 let done = match adapter {
                     Some(a) => format!("Pinned {symbol} to {a}"),
                     None => format!("Set {symbol} to automatic data provider"),
                 };
-                (symbol.clone(), done, format!("Could not change the data provider for {symbol}"))
+                (
+                    symbol.clone(),
+                    done,
+                    format!("Could not change the data provider for {symbol}"),
+                )
             }
-            "write_notebook" => {
-                (path_arg.to_string(), format!("Wrote notebook {path_arg}"), format!("Could not write notebook {path_arg}"))
-            }
+            "write_notebook" => (
+                path_arg.to_string(),
+                format!("Wrote notebook {path_arg}"),
+                format!("Could not write notebook {path_arg}"),
+            ),
             "run_notebook_cell" => {
                 let cell = text(args, "cell_id");
-                (path_arg.to_string(), format!("Ran cell {cell} of {path_arg}"), format!("Cell {cell} of {path_arg} failed to run"))
+                (
+                    path_arg.to_string(),
+                    format!("Ran cell {cell} of {path_arg}"),
+                    format!("Cell {cell} of {path_arg} failed to run"),
+                )
             }
             "kill_switch" => (
                 "kill_switch".to_string(),
@@ -994,7 +1294,8 @@ pub mod audit {
         let non_empty = |s: Option<&str>| s.filter(|s| !s.is_empty()).map(String::from);
         match tool {
             "save_strategy" => Some(("strategy", strategy_target(text(args, "path")))),
-            "create_automation" => non_empty(result.get("created").and_then(Value::as_str)).map(|id| ("automation", id)),
+            "create_automation" => non_empty(result.get("created").and_then(Value::as_str))
+                .map(|id| ("automation", id)),
             "set_automation_enabled" | "delete_automation" => {
                 non_empty(args.get("id").and_then(Value::as_str)).map(|id| ("automation", id))
             }
@@ -1060,10 +1361,23 @@ pub mod audit {
         use serde_json::json;
 
         const WRITE_NAMES: &[&str] = &[
-            "place_order", "cancel_order", "modify_order", "create_automation", "set_automation_enabled",
-            "delete_automation", "save_strategy", "export_bars_csv", "create_alert", "remove_alert",
-            "start_strategy", "stop_strategy", "add_to_watchlist", "remove_from_watchlist",
-            "set_symbol_provider", "write_notebook", "run_notebook_cell",
+            "place_order",
+            "cancel_order",
+            "modify_order",
+            "create_automation",
+            "set_automation_enabled",
+            "delete_automation",
+            "save_strategy",
+            "export_bars_csv",
+            "create_alert",
+            "remove_alert",
+            "start_strategy",
+            "stop_strategy",
+            "add_to_watchlist",
+            "remove_from_watchlist",
+            "set_symbol_provider",
+            "write_notebook",
+            "run_notebook_cell",
         ];
 
         #[test]
@@ -1095,8 +1409,15 @@ pub mod audit {
                 .chain(super::super::super::copilot::WRITE_TOOLS)
                 .copied()
                 .collect();
-            for tool in known.iter().chain(&["stop_strategy", "add_to_watchlist", "remove_from_watchlist"]) {
-                assert!(classify(tool).is_some(), "write tool {tool} would leave no trace in the activity log");
+            for tool in
+                known
+                    .iter()
+                    .chain(&["stop_strategy", "add_to_watchlist", "remove_from_watchlist"])
+            {
+                assert!(
+                    classify(tool).is_some(),
+                    "write tool {tool} would leave no trace in the activity log"
+                );
             }
         }
 
@@ -1105,8 +1426,14 @@ pub mod audit {
             let ok = Ok(json!({"model_id": "m1"}));
             for tool in SELF_RECORDING {
                 assert_eq!(classify(tool).unwrap().rule, Rule::SelfRecording, "{tool}");
-                assert!(plan(tool, &json!({}), &ok, None).is_none(), "{tool} would be logged twice");
-                assert!(plan(tool, &json!({}), &Err("boom".into()), None).is_none(), "{tool} failure would be logged twice");
+                assert!(
+                    plan(tool, &json!({}), &ok, None).is_none(),
+                    "{tool} would be logged twice"
+                );
+                assert!(
+                    plan(tool, &json!({}), &Err("boom".into()), None).is_none(),
+                    "{tool} failure would be logged twice"
+                );
             }
         }
 
@@ -1116,18 +1443,30 @@ pub mod audit {
                 let c = classify(tool).unwrap();
                 let args = json!({"path": "mom.py", "id": "a1", "order_id": "o1", "symbols": ["X"], "symbol": "X",
                                   "side": "buy", "quantity": 1, "name": "n", "condition": "price_above", "cell_id": "c"});
-                let success = plan(tool, &args, &Ok(json!({"created": "a1", "order_id": "o1", "alert_id": "al"})), None);
+                let success = plan(
+                    tool,
+                    &args,
+                    &Ok(json!({"created": "a1", "order_id": "o1", "alert_id": "al"})),
+                    None,
+                );
                 let failure = plan(tool, &args, &Err("nope".into()), None);
                 assert!(failure.is_some(), "{tool} failure must be recorded");
                 let failure = failure.unwrap();
-                assert!(!failure.ok && failure.details.as_deref() == Some("nope"), "{tool}");
+                assert!(
+                    !failure.ok && failure.details.as_deref() == Some("nope"),
+                    "{tool}"
+                );
                 match c.rule {
                     Rule::Always => {
-                        let e = success.unwrap_or_else(|| panic!("{tool} success must be recorded"));
+                        let e =
+                            success.unwrap_or_else(|| panic!("{tool} success must be recorded"));
                         assert!(e.ok && e.details.is_none(), "{tool}");
                         assert_eq!((e.kind, e.action), (c.kind, c.action));
                     }
-                    Rule::OnFailure => assert!(success.is_none(), "{tool}: the session records its own success"),
+                    Rule::OnFailure => assert!(
+                        success.is_none(),
+                        "{tool}: the session records its own success"
+                    ),
                     Rule::SelfRecording => unreachable!(),
                 }
             }
@@ -1135,17 +1474,39 @@ pub mod audit {
 
         #[test]
         fn read_only_tools_record_nothing() {
-            for tool in ["get_quote", "read_strategy", "list_strategies", "get_news", "web_fetch", "get_model_signal"] {
-                assert!(plan(tool, &json!({}), &Ok(json!({})), None).is_none(), "{tool}");
+            for tool in [
+                "get_quote",
+                "read_strategy",
+                "list_strategies",
+                "get_news",
+                "web_fetch",
+                "get_model_signal",
+            ] {
+                assert!(
+                    plan(tool, &json!({}), &Ok(json!({})), None).is_none(),
+                    "{tool}"
+                );
             }
         }
 
         #[test]
         fn summaries_name_the_target() {
-            let e = plan("save_strategy", &json!({"path": "mom.py"}), &Ok(json!({})), None).unwrap();
+            let e = plan(
+                "save_strategy",
+                &json!({"path": "mom.py"}),
+                &Ok(json!({})),
+                None,
+            )
+            .unwrap();
             assert_eq!(e.summary, "Saved strategies/mom.py");
             assert_eq!(e.target_id, "strategies/mom.py");
-            let e = plan("save_strategy", &json!({"path": "strategies/sub/mom.py"}), &Ok(json!({})), None).unwrap();
+            let e = plan(
+                "save_strategy",
+                &json!({"path": "strategies/sub/mom.py"}),
+                &Ok(json!({})),
+                None,
+            )
+            .unwrap();
             assert_eq!(e.target_id, "strategies/sub/mom.py", "no doubled prefix");
 
             let order = json!({"symbol": "reliance.ns", "side": "buy", "quantity": 5});
@@ -1157,20 +1518,44 @@ pub mod audit {
             let e = plan("place_order", &limit, &Ok(json!({"order_id": "o1"})), None).unwrap();
             assert_eq!(e.summary, "SELL 2 TCS.NS zerodha limit @ 4100.5");
 
-            let e = plan("create_automation", &json!({"name": "Momo"}), &Ok(json!({"created": "auto-1"})), None).unwrap();
+            let e = plan(
+                "create_automation",
+                &json!({"name": "Momo"}),
+                &Ok(json!({"created": "auto-1"})),
+                None,
+            )
+            .unwrap();
             assert_eq!(e.summary, "Created automation Momo");
             assert_eq!(e.target_id, "auto-1");
 
-            let e = plan("delete_automation", &json!({"id": "auto-1"}), &Ok(json!({})), Some("Momo")).unwrap();
+            let e = plan(
+                "delete_automation",
+                &json!({"id": "auto-1"}),
+                &Ok(json!({})),
+                Some("Momo"),
+            )
+            .unwrap();
             assert_eq!(e.summary, "Deleted automation Momo (auto-1)");
-            let e = plan("set_automation_enabled", &json!({"id": "auto-1", "enabled": false}), &Ok(json!({})), None).unwrap();
+            let e = plan(
+                "set_automation_enabled",
+                &json!({"id": "auto-1", "enabled": false}),
+                &Ok(json!({})),
+                None,
+            )
+            .unwrap();
             assert_eq!(e.summary, "Disabled automation auto-1");
         }
 
         #[test]
         fn a_failed_order_says_rejected_and_keeps_the_reason_but_not_the_arguments() {
             let order = json!({"symbol": "TCS.NS", "side": "buy", "quantity": 1, "broker_id": "zerodha", "api_key": "SECRET"});
-            let e = plan("place_order", &order, &Err("risk limit exceeded".into()), None).unwrap();
+            let e = plan(
+                "place_order",
+                &order,
+                &Err("risk limit exceeded".into()),
+                None,
+            )
+            .unwrap();
             assert!(!e.ok);
             assert_eq!(e.summary, "Order rejected: BUY 1 TCS.NS zerodha");
             assert_eq!(e.details.as_deref(), Some("risk limit exceeded"));
@@ -1180,11 +1565,26 @@ pub mod audit {
         #[test]
         fn a_backtest_is_informational_and_the_strategy_content_is_never_logged() {
             let result = Ok(json!({"metrics": {"total_return_pct": 12.3456}, "trades": 8}));
-            let e = plan("run_backtest", &json!({"path": "mom.py", "symbol": "tcs.ns", "content": "SECRET"}), &result, None).unwrap();
+            let e = plan(
+                "run_backtest",
+                &json!({"path": "mom.py", "symbol": "tcs.ns", "content": "SECRET"}),
+                &result,
+                None,
+            )
+            .unwrap();
             assert!(e.informational);
-            assert_eq!(e.summary, "Backtested strategies/mom.py on TCS.NS, return 12.35%, 8 trades");
+            assert_eq!(
+                e.summary,
+                "Backtested strategies/mom.py on TCS.NS, return 12.35%, 8 trades"
+            );
             assert!(!format!("{e:?}").contains("SECRET"));
-            let save = plan("save_strategy", &json!({"path": "mom.py", "content": "SECRET"}), &Ok(json!({})), None).unwrap();
+            let save = plan(
+                "save_strategy",
+                &json!({"path": "mom.py", "content": "SECRET"}),
+                &Ok(json!({})),
+                None,
+            )
+            .unwrap();
             assert!(!save.informational);
             assert!(!format!("{save:?}").contains("SECRET"));
         }
@@ -1195,8 +1595,14 @@ pub mod audit {
             let result = Ok(json!({"saved": true}));
             assert!(entry_for(Gate::Execute, "save_strategy", &args, &result, None).is_some());
             for gate in [Gate::RefusedInAsk, Gate::Pending, Gate::Replay] {
-                assert!(entry_for(gate, "save_strategy", &args, &result, None).is_none(), "{gate:?}");
-                assert!(entry_for(gate, "save_strategy", &args, &Err("e".into()), None).is_none(), "{gate:?} failure");
+                assert!(
+                    entry_for(gate, "save_strategy", &args, &result, None).is_none(),
+                    "{gate:?}"
+                );
+                assert!(
+                    entry_for(gate, "save_strategy", &args, &Err("e".into()), None).is_none(),
+                    "{gate:?} failure"
+                );
             }
         }
 
@@ -1205,10 +1611,26 @@ pub mod audit {
             // (refused_in_ask, gated, cached, approved)
             assert_eq!(gate(true, false, false, false), Gate::RefusedInAsk);
             assert_eq!(gate(true, true, true, true), Gate::RefusedInAsk);
-            assert_eq!(gate(false, false, false, false), Gate::Execute, "ungated tools just run");
-            assert_eq!(gate(false, true, false, false), Gate::Pending, "unapproved call pauses");
-            assert_eq!(gate(false, true, false, true), Gate::Execute, "approved call runs once");
-            assert_eq!(gate(false, true, true, false), Gate::Replay, "replay of an already executed call");
+            assert_eq!(
+                gate(false, false, false, false),
+                Gate::Execute,
+                "ungated tools just run"
+            );
+            assert_eq!(
+                gate(false, true, false, false),
+                Gate::Pending,
+                "unapproved call pauses"
+            );
+            assert_eq!(
+                gate(false, true, false, true),
+                Gate::Execute,
+                "approved call runs once"
+            );
+            assert_eq!(
+                gate(false, true, true, false),
+                Gate::Replay,
+                "replay of an already executed call"
+            );
             assert_eq!(gate(false, true, true, true), Gate::Replay);
         }
 
@@ -1217,24 +1639,74 @@ pub mod audit {
             // First pass executes and records, the replay of the same turn returns the cached result.
             let args = json!({"symbol": "X.NS", "side": "buy", "quantity": 1});
             let result = Ok(json!({"order_id": "o1"}));
-            let first = entry_for(gate(false, true, false, true), "place_order", &args, &result, None);
-            let replay = entry_for(gate(false, true, true, false), "place_order", &args, &result, None);
+            let first = entry_for(
+                gate(false, true, false, true),
+                "place_order",
+                &args,
+                &result,
+                None,
+            );
+            let replay = entry_for(
+                gate(false, true, true, false),
+                "place_order",
+                &args,
+                &result,
+                None,
+            );
             assert_eq!([first.is_some(), replay.is_some()], [true, false]);
         }
 
         #[test]
         fn trace_artifacts_point_at_what_the_call_made() {
-            assert_eq!(artifact("save_strategy", &json!({"path": "mom.py"}), &json!({})), Some(("strategy", "strategies/mom.py".into())));
-            assert_eq!(artifact("create_automation", &json!({}), &json!({"created": "a1"})), Some(("automation", "a1".into())));
+            assert_eq!(
+                artifact("save_strategy", &json!({"path": "mom.py"}), &json!({})),
+                Some(("strategy", "strategies/mom.py".into()))
+            );
+            assert_eq!(
+                artifact("create_automation", &json!({}), &json!({"created": "a1"})),
+                Some(("automation", "a1".into()))
+            );
             assert_eq!(artifact("create_automation", &json!({}), &json!({})), None);
-            assert_eq!(artifact("delete_automation", &json!({"id": "a1"}), &json!({})), Some(("automation", "a1".into())));
-            assert_eq!(artifact("set_automation_enabled", &json!({"id": "a1"}), &json!({})), Some(("automation", "a1".into())));
-            assert_eq!(artifact("train_ml_model", &json!({}), &json!({"model_id": "m1"})), Some(("model", "m1".into())));
-            assert_eq!(artifact("build_dataset", &json!({}), &json!({"name": "d1"})), Some(("dataset", "d1".into())));
-            assert_eq!(artifact("build_dataset", &json!({}), &json!({"dataset": "d2", "name": "x"})), Some(("dataset", "d2".into())));
-            assert_eq!(artifact("build_dataset", &json!({}), &json!({"rows": 3})), None);
-            assert_eq!(artifact("place_order", &json!({}), &json!({"name": "x", "model_id": "m"})), None);
-            assert_eq!(artifact("get_model_signal", &json!({}), &json!({"model_id": "m"})), None);
+            assert_eq!(
+                artifact("delete_automation", &json!({"id": "a1"}), &json!({})),
+                Some(("automation", "a1".into()))
+            );
+            assert_eq!(
+                artifact("set_automation_enabled", &json!({"id": "a1"}), &json!({})),
+                Some(("automation", "a1".into()))
+            );
+            assert_eq!(
+                artifact("train_ml_model", &json!({}), &json!({"model_id": "m1"})),
+                Some(("model", "m1".into()))
+            );
+            assert_eq!(
+                artifact("build_dataset", &json!({}), &json!({"name": "d1"})),
+                Some(("dataset", "d1".into()))
+            );
+            assert_eq!(
+                artifact(
+                    "build_dataset",
+                    &json!({}),
+                    &json!({"dataset": "d2", "name": "x"})
+                ),
+                Some(("dataset", "d2".into()))
+            );
+            assert_eq!(
+                artifact("build_dataset", &json!({}), &json!({"rows": 3})),
+                None
+            );
+            assert_eq!(
+                artifact(
+                    "place_order",
+                    &json!({}),
+                    &json!({"name": "x", "model_id": "m"})
+                ),
+                None
+            );
+            assert_eq!(
+                artifact("get_model_signal", &json!({}), &json!({"model_id": "m"})),
+                None
+            );
         }
     }
 }
@@ -1261,8 +1733,12 @@ pub(crate) mod test_support {
     /// [`state`] with the project's Python sources linked into the work root, or `None` (the test
     /// is then skipped) when there is no virtualenv or the recipe CLI is missing.
     pub async fn state_with_python(name: &str) -> Option<(AppState, RuntimePaths)> {
-        let src = crate::commands::python_runtime::repo_root().ok()?.join("apex-python");
-        if !src.join(".venv").join("bin").join("python").exists() || !src.join("ml").join("recipes.py").exists() {
+        let src = crate::commands::python_runtime::repo_root()
+            .ok()?
+            .join("apex-python");
+        if !src.join(".venv").join("bin").join("python").exists()
+            || !src.join("ml").join("recipes.py").exists()
+        {
             eprintln!("skipping: apex-python virtualenv or ml/recipes.py not found");
             return None;
         }
@@ -1292,25 +1768,38 @@ mod tests {
             &json!({"symbol":"RELIANCE.NS","side":"buy","quantity":5,"order_type":"limit",
                     "price":1200.5,"broker_id":"zerodha"}),
         );
-        assert_eq!(text, "[LIVE zerodha] BUY 5 RELIANCE.NS LIMIT on LIVE zerodha @ 1200.5");
+        assert_eq!(
+            text,
+            "[LIVE zerodha] BUY 5 RELIANCE.NS LIMIT on LIVE zerodha @ 1200.5"
+        );
     }
 
     #[test]
     fn paper_orders_are_labelled_paper() {
-        let text = describe_call("place_order", &json!({"symbol":"AAPL","side":"sell","quantity":2}));
+        let text = describe_call(
+            "place_order",
+            &json!({"symbol":"AAPL","side":"sell","quantity":2}),
+        );
         assert!(text.ends_with("on paper"), "{text}");
     }
 
     #[test]
     fn previously_blank_cards_now_identify_their_target() {
-        assert!(describe_call("cancel_order", &json!({"order_id":"42","broker_id":"zerodha"})).contains("42"));
+        assert!(describe_call(
+            "cancel_order",
+            &json!({"order_id":"42","broker_id":"zerodha"})
+        )
+        .contains("42"));
         assert!(describe_call("delete_automation", &json!({"id":"auto_1"})).contains("auto_1"));
         assert!(describe_call("remove_alert", &json!({"id":"alert_9"})).contains("alert_9"));
         let automation = describe_call(
             "create_automation",
             &json!({"name":"mom","symbol":"TCS.NS","model_id":"m1","broker_id":"zerodha","quantity":3}),
         );
-        assert!(automation.contains("LIVE zerodha") && automation.contains("TCS.NS"), "{automation}");
+        assert!(
+            automation.contains("LIVE zerodha") && automation.contains("TCS.NS"),
+            "{automation}"
+        );
     }
 
     #[test]
@@ -1321,12 +1810,30 @@ mod tests {
 
     #[test]
     fn the_ml_workflow_section_is_short_and_covers_the_steps() {
-        assert!(ML_WORKFLOW.lines().count() <= 15, "{} lines", ML_WORKFLOW.lines().count());
+        assert!(
+            ML_WORKFLOW.lines().count() <= 15,
+            "{} lines",
+            ML_WORKFLOW.lines().count()
+        );
         for needle in [
-            "build_dataset", "train_ml_model", "get_model", "baseline_accuracy", "buy and hold", "trades", "folds",
-            "importance", "hyperparameters", "create_automation", "paper", "small quantity", "overfitting",
+            "build_dataset",
+            "train_ml_model",
+            "get_model",
+            "baseline_accuracy",
+            "buy and hold",
+            "trades",
+            "folds",
+            "importance",
+            "hyperparameters",
+            "create_automation",
+            "paper",
+            "small quantity",
+            "overfitting",
         ] {
-            assert!(ML_WORKFLOW.contains(needle), "the workflow should mention `{needle}`");
+            assert!(
+                ML_WORKFLOW.contains(needle),
+                "the workflow should mention `{needle}`"
+            );
         }
         // The copilot may never go live on its own.
         assert!(ML_WORKFLOW.contains("Never go live"));
@@ -1337,26 +1844,63 @@ mod tests {
         let check = |tool: &str, kind: &str, action: &str| {
             let c = audit::classify(tool).unwrap_or_else(|| panic!("{tool} has no class"));
             assert_eq!((c.kind, c.action), (kind, action), "{tool}");
-            assert_eq!(c.rule, audit::Rule::SelfRecording, "{tool} is recorded by its own function");
+            assert_eq!(
+                c.rule,
+                audit::Rule::SelfRecording,
+                "{tool} is recorded by its own function"
+            );
         };
         check("train_ml_model", "model", "model.train");
         check("update_model", "model", "model.update");
         check("build_dataset", "dataset", "dataset.build");
         check("delete_dataset", "dataset", "dataset.delete");
-        for tool in ["update_model", "build_dataset", "delete_dataset", "train_ml_model"] {
-            assert!(audit::plan(tool, &json!({}), &Ok(json!({"model_id": "m1"})), None).is_none(), "{tool} would be logged twice");
+        for tool in [
+            "update_model",
+            "build_dataset",
+            "delete_dataset",
+            "train_ml_model",
+        ] {
+            assert!(
+                audit::plan(tool, &json!({}), &Ok(json!({"model_id": "m1"})), None).is_none(),
+                "{tool} would be logged twice"
+            );
         }
-        for read in ["get_model", "list_datasets", "preview_dataset", "list_feature_catalog"] {
+        for read in [
+            "get_model",
+            "list_datasets",
+            "preview_dataset",
+            "list_feature_catalog",
+        ] {
             assert!(audit::classify(read).is_none(), "{read} records nothing");
         }
     }
 
     #[test]
     fn ml_results_link_to_their_artifact() {
-        assert_eq!(audit::artifact("train_ml_model", &json!({}), &json!({"model_id": "m7"})), Some(("model", "m7".into())));
-        assert_eq!(audit::artifact("update_model", &json!({}), &json!({"model_id": "m7"})), Some(("model", "m7".into())));
-        assert_eq!(audit::artifact("build_dataset", &json!({}), &json!({"name": "ds1", "dataset": "ds1"})), Some(("dataset", "ds1".into())));
-        assert_eq!(audit::artifact("delete_dataset", &json!({"name": "ds1"}), &json!({"deleted": "ds1"})), None);
+        assert_eq!(
+            audit::artifact("train_ml_model", &json!({}), &json!({"model_id": "m7"})),
+            Some(("model", "m7".into()))
+        );
+        assert_eq!(
+            audit::artifact("update_model", &json!({}), &json!({"model_id": "m7"})),
+            Some(("model", "m7".into()))
+        );
+        assert_eq!(
+            audit::artifact(
+                "build_dataset",
+                &json!({}),
+                &json!({"name": "ds1", "dataset": "ds1"})
+            ),
+            Some(("dataset", "ds1".into()))
+        );
+        assert_eq!(
+            audit::artifact(
+                "delete_dataset",
+                &json!({"name": "ds1"}),
+                &json!({"deleted": "ds1"})
+            ),
+            None
+        );
     }
 
     #[test]
@@ -1390,7 +1934,12 @@ mod tests {
             "save_strategy",
             &json!({"path":"a.py","content":"import os\nos.system('boom')\n","overwrite":true}),
         );
-        assert!(text.contains("hash ") && text.contains("import os") && text.contains("replace existing"), "{text}");
+        assert!(
+            text.contains("hash ")
+                && text.contains("import os")
+                && text.contains("replace existing"),
+            "{text}"
+        );
         assert_eq!(content_hash("abc"), content_hash("abc"));
         assert_ne!(content_hash("abc"), content_hash("abd"));
     }
@@ -1404,14 +1953,20 @@ mod tests {
             &json!({"name": "m", "symbol": "TCS.NS", "model_id": "m1", "allow_short": true}),
         );
         assert!(paper.starts_with("[SHORT] "), "{paper}");
-        assert!(paper.contains("SHORT") && paper.contains("paper"), "{paper}");
+        assert!(
+            paper.contains("SHORT") && paper.contains("paper"),
+            "{paper}"
+        );
         let live = describe_call(
             "create_automation",
             &json!({"name": "m", "symbol": "TCS.NS", "model_id": "m1", "allow_short": true, "broker_id": "zerodha"}),
         );
         assert!(live.starts_with("[LIVE zerodha] [SHORT] "), "{live}");
         // Without the flag nothing about shorting appears.
-        for args in [json!({"name": "m", "symbol": "X", "model_id": "m1"}), json!({"name": "m", "symbol": "X", "model_id": "m1", "allow_short": false})] {
+        for args in [
+            json!({"name": "m", "symbol": "X", "model_id": "m1"}),
+            json!({"name": "m", "symbol": "X", "model_id": "m1", "allow_short": false}),
+        ] {
             assert!(!describe_call("create_automation", &args).contains("SHORT"));
         }
         // A string "true" from a sloppy model is not a yes.
@@ -1421,38 +1976,106 @@ mod tests {
     #[test]
     fn the_prompt_notes_cover_shorting_and_the_new_ml_advice() {
         assert!(SHORTING_NOTE.lines().count() <= 5);
-        for needle in ["allow_short", "opt-in", "paper", "direction", "return_threshold", "allow_live_shorting", "Never enable shorting on a live broker"] {
-            assert!(SHORTING_NOTE.contains(needle), "shorting note should mention `{needle}`");
+        for needle in [
+            "allow_short",
+            "opt-in",
+            "paper",
+            "direction",
+            "return_threshold",
+            "allow_live_shorting",
+            "Never enable shorting on a live broker",
+        ] {
+            assert!(
+                SHORTING_NOTE.contains(needle),
+                "shorting note should mention `{needle}`"
+            );
         }
-        for needle in ["custom_features", "check_expression", "trailing-window", "holdout_pct", "baseline", "fee_pct", "save_estimator_file", "approve"] {
-            assert!(ML_WORKFLOW.contains(needle), "ML workflow should mention `{needle}`");
+        for needle in [
+            "custom_features",
+            "check_expression",
+            "trailing-window",
+            "holdout_pct",
+            "baseline",
+            "fee_pct",
+            "save_estimator_file",
+            "approve",
+        ] {
+            assert!(
+                ML_WORKFLOW.contains(needle),
+                "ML workflow should mention `{needle}`"
+            );
         }
-        assert!(ML_WORKFLOW.lines().count() <= 15, "{} lines", ML_WORKFLOW.lines().count());
+        assert!(
+            ML_WORKFLOW.lines().count() <= 15,
+            "{} lines",
+            ML_WORKFLOW.lines().count()
+        );
     }
 
     #[test]
     fn recipe_tools_are_logged_once_by_their_own_function_and_the_reads_record_nothing() {
-        for (tool, action) in [("save_recipe", "recipe.save"), ("delete_recipe", "recipe.delete")] {
+        for (tool, action) in [
+            ("save_recipe", "recipe.save"),
+            ("delete_recipe", "recipe.delete"),
+        ] {
             let c = audit::classify(tool).unwrap_or_else(|| panic!("{tool} has no class"));
-            assert_eq!((c.kind, c.action, c.rule, c.informational), ("system", action, audit::Rule::SelfRecording, false), "{tool}");
+            assert_eq!(
+                (c.kind, c.action, c.rule, c.informational),
+                ("system", action, audit::Rule::SelfRecording, false),
+                "{tool}"
+            );
             assert!(audit::SELF_RECORDING.contains(&tool), "{tool}");
             // Neither a success nor a failure may add a second entry from the dispatcher.
-            assert!(audit::plan(tool, &json!({"name": "r"}), &Ok(json!({"saved": true})), None).is_none(), "{tool} success logged twice");
-            assert!(audit::plan(tool, &json!({"name": "r"}), &Err("nope".into()), None).is_none(), "{tool} failure logged twice");
+            assert!(
+                audit::plan(
+                    tool,
+                    &json!({"name": "r"}),
+                    &Ok(json!({"saved": true})),
+                    None
+                )
+                .is_none(),
+                "{tool} success logged twice"
+            );
+            assert!(
+                audit::plan(tool, &json!({"name": "r"}), &Err("nope".into()), None).is_none(),
+                "{tool} failure logged twice"
+            );
         }
-        for read in ["list_recipes", "get_recipe", "recipe_building_blocks", "validate_recipe"] {
+        for read in [
+            "list_recipes",
+            "get_recipe",
+            "recipe_building_blocks",
+            "validate_recipe",
+        ] {
             assert!(audit::classify(read).is_none(), "{read} records nothing");
         }
     }
 
     #[test]
     fn the_recipe_note_is_short_and_covers_the_advice() {
-        assert!(RECIPE_NOTE.lines().count() <= 5, "{} lines", RECIPE_NOTE.lines().count());
+        assert!(
+            RECIPE_NOTE.lines().count() <= 5,
+            "{} lines",
+            RECIPE_NOTE.lines().count()
+        );
         for needle in [
-            "validate_recipe", "save_recipe", "train_ml_model", "recipe_building_blocks", "Scale features", "clip_outliers", "voting",
-            "stacking", "baseline_accuracy", "hold-out", "earlier data", "predicts later data",
+            "validate_recipe",
+            "save_recipe",
+            "train_ml_model",
+            "recipe_building_blocks",
+            "Scale features",
+            "clip_outliers",
+            "voting",
+            "stacking",
+            "baseline_accuracy",
+            "hold-out",
+            "earlier data",
+            "predicts later data",
         ] {
-            assert!(RECIPE_NOTE.contains(needle), "the recipe note should mention `{needle}`");
+            assert!(
+                RECIPE_NOTE.contains(needle),
+                "the recipe note should mention `{needle}`"
+            );
         }
     }
 
@@ -1461,22 +2084,37 @@ mod tests {
         let (state, paths) = test_support::state("prompt-recipes").await;
         let prompt = system_prompt(&state, &paths, super::super::copilot_mode::ChatMode::Agent);
         assert!(prompt.contains("ALGORITHM RECIPES") && prompt.contains("validate_recipe"));
-        assert!(prompt.contains("ML WORKFLOW") && prompt.contains("SHORTING"), "the other notes stay");
+        assert!(
+            prompt.contains("ML WORKFLOW") && prompt.contains("SHORTING"),
+            "the other notes stay"
+        );
     }
 
     #[test]
     fn new_write_tools_are_logged_once_by_their_own_function() {
         let check = |tool: &str, kind: &str, action: &str, informational: bool| {
             let c = audit::classify(tool).unwrap_or_else(|| panic!("{tool} has no class"));
-            assert_eq!((c.kind, c.action, c.informational), (kind, action, informational), "{tool}");
+            assert_eq!(
+                (c.kind, c.action, c.informational),
+                (kind, action, informational),
+                "{tool}"
+            );
             assert_eq!(c.rule, audit::Rule::SelfRecording, "{tool}");
             assert!(audit::SELF_RECORDING.contains(&tool), "{tool}");
-            assert!(audit::plan(tool, &json!({}), &Ok(json!({})), None).is_none(), "{tool} would be logged twice");
+            assert!(
+                audit::plan(tool, &json!({}), &Ok(json!({})), None).is_none(),
+                "{tool} would be logged twice"
+            );
         };
         check("fetch_symbol_history", "dataset", "dataset.fetch", true);
         check("save_estimator_file", "system", "estimator.save", false);
         check("delete_estimator_file", "system", "estimator.delete", false);
-        for read in ["check_expression", "list_symbol_data", "list_algorithms", "list_estimator_files"] {
+        for read in [
+            "check_expression",
+            "list_symbol_data",
+            "list_algorithms",
+            "list_estimator_files",
+        ] {
             assert!(audit::classify(read).is_none(), "{read} records nothing");
         }
     }
@@ -1484,17 +2122,42 @@ mod tests {
     #[test]
     fn a_created_short_automation_is_logged_as_such() {
         let args = json!({"name": "m", "allow_short": true});
-        let entry = audit::plan("create_automation", &args, &Ok(json!({"created": "a1"})), None).unwrap();
-        assert!(entry.summary.contains("shorting allowed"), "{}", entry.summary);
-        let plain = audit::plan("create_automation", &json!({"name": "m"}), &Ok(json!({"created": "a1"})), None).unwrap();
+        let entry = audit::plan(
+            "create_automation",
+            &args,
+            &Ok(json!({"created": "a1"})),
+            None,
+        )
+        .unwrap();
+        assert!(
+            entry.summary.contains("shorting allowed"),
+            "{}",
+            entry.summary
+        );
+        let plain = audit::plan(
+            "create_automation",
+            &json!({"name": "m"}),
+            &Ok(json!({"created": "a1"})),
+            None,
+        )
+        .unwrap();
         assert!(!plain.summary.contains("short"), "{}", plain.summary);
     }
 
     #[test]
     fn only_custom_training_counts_as_running_an_estimator() {
-        assert!(is_custom_training("train_ml_model", &json!({"algorithm": "custom"})));
-        assert!(!is_custom_training("train_ml_model", &json!({"algorithm": "random_forest"})));
-        assert!(!is_custom_training("save_estimator_file", &json!({"algorithm": "custom"})));
+        assert!(is_custom_training(
+            "train_ml_model",
+            &json!({"algorithm": "custom"})
+        ));
+        assert!(!is_custom_training(
+            "train_ml_model",
+            &json!({"algorithm": "random_forest"})
+        ));
+        assert!(!is_custom_training(
+            "save_estimator_file",
+            &json!({"algorithm": "custom"})
+        ));
     }
 
     #[tokio::test]
@@ -1504,13 +2167,25 @@ mod tests {
         // No file: asks.
         assert!(needs_approval("train_ml_model", &args, &state, &paths));
         test_support::write_estimator(&paths, "mine.py", test_support::ESTIMATOR);
-        assert!(needs_approval("train_ml_model", &args, &state, &paths), "an unapproved file asks");
+        assert!(
+            needs_approval("train_ml_model", &args, &state, &paths),
+            "an unapproved file asks"
+        );
 
         // The Copilot wrote it: recorded as authored, still not approved.
         note_estimator_authored(&state, "mine.py", test_support::ESTIMATOR);
-        let recorded = state.copilot_trusted_files.lock().unwrap().get("estimators/mine.py").cloned().unwrap();
+        let recorded = state
+            .copilot_trusted_files
+            .lock()
+            .unwrap()
+            .get("estimators/mine.py")
+            .cloned()
+            .unwrap();
         assert!(recorded.starts_with("authored:"), "{recorded}");
-        assert!(needs_approval("train_ml_model", &args, &state, &paths), "authored is not approved");
+        assert!(
+            needs_approval("train_ml_model", &args, &state, &paths),
+            "authored is not approved"
+        );
 
         // The user approved this run: the content is trusted.
         trust_estimator(&state, &args, &paths);
@@ -1522,12 +2197,20 @@ mod tests {
         // Any edit asks again.
         let edited = "def make_estimator(params):\n    return 1\n";
         test_support::write_estimator(&paths, "mine.py", edited);
-        assert!(needs_approval("train_ml_model", &args, &state, &paths), "edited content is a new file");
+        assert!(
+            needs_approval("train_ml_model", &args, &state, &paths),
+            "edited content is a new file"
+        );
         note_estimator_authored(&state, "mine.py", edited);
         assert!(needs_approval("train_ml_model", &args, &state, &paths));
 
         // Other algorithms never involve the estimator check.
-        assert!(!needs_approval("train_ml_model", &json!({"algorithm": "random_forest", "dataset": "d"}), &state, &paths));
+        assert!(!needs_approval(
+            "train_ml_model",
+            &json!({"algorithm": "random_forest", "dataset": "d"}),
+            &state,
+            &paths
+        ));
         // Forgetting (the file was deleted) removes the approval.
         trust_estimator(&state, &args, &paths);
         forget_estimator(&state, "mine.py");
@@ -1539,15 +2222,31 @@ mod tests {
         let (state, paths) = test_support::state("custom-key").await;
         let _ = &state;
         let args = json!({"algorithm": "custom", "dataset": "d", "estimator_file": "mine.py"});
-        assert_eq!(approval_key_suffix("train_ml_model", &args, &paths), "#estimator=missing");
+        assert_eq!(
+            approval_key_suffix("train_ml_model", &args, &paths),
+            "#estimator=missing"
+        );
         assert!(estimator_card_note("train_ml_model", &args, &paths).contains("not found"));
         test_support::write_estimator(&paths, "mine.py", test_support::ESTIMATOR);
         let first = approval_key_suffix("train_ml_model", &args, &paths);
         assert!(first.starts_with("#estimator=") && !first.ends_with("missing"));
         let card = estimator_card_note("train_ml_model", &args, &paths);
-        assert!(card.contains(&content_hash(test_support::ESTIMATOR)) && card.contains("make_estimator") && card.contains("runs on your machine"), "{card}");
-        test_support::write_estimator(&paths, "mine.py", "def make_estimator(params):\n    return 2\n");
-        assert_ne!(first, approval_key_suffix("train_ml_model", &args, &paths), "an edit must invalidate an earlier approval");
+        assert!(
+            card.contains(&content_hash(test_support::ESTIMATOR))
+                && card.contains("make_estimator")
+                && card.contains("runs on your machine"),
+            "{card}"
+        );
+        test_support::write_estimator(
+            &paths,
+            "mine.py",
+            "def make_estimator(params):\n    return 2\n",
+        );
+        assert_ne!(
+            first,
+            approval_key_suffix("train_ml_model", &args, &paths),
+            "an edit must invalidate an earlier approval"
+        );
         // Other calls are untouched.
         let plain = json!({"algorithm": "random_forest"});
         assert_eq!(approval_key_suffix("train_ml_model", &plain, &paths), "");

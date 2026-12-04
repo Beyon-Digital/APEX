@@ -6,9 +6,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::Instant;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use std::time::Instant;
 
 use apex_core::domain::models::{Symbol, Tick};
 use chrono::Utc;
@@ -112,7 +112,10 @@ impl TickerHub {
     /// the background connection is running.
     pub fn subscribe(self: &Arc<Self>, symbols: HashMap<u32, Symbol>, tx: mpsc::Sender<Tick>) {
         let tokens: Vec<u32> = symbols.keys().copied().collect();
-        self.subscribers.lock().unwrap().push(Subscriber { symbols, tx });
+        self.subscribers
+            .lock()
+            .unwrap()
+            .push(Subscriber { symbols, tx });
         self.start();
         if let Some(commands) = self.commands.lock().unwrap().as_ref() {
             let _ = commands.send(Command::Subscribe(tokens));
@@ -157,7 +160,8 @@ impl TickerHub {
                 self.poll_quotes().await;
                 // Retry the socket now and then in case the cause was transient.
                 if self.failures.load(Ordering::Relaxed) % 30 == 0 {
-                    self.failures.store(POLL_FALLBACK_AFTER - 1, Ordering::Relaxed);
+                    self.failures
+                        .store(POLL_FALLBACK_AFTER - 1, Ordering::Relaxed);
                 } else {
                     self.failures.fetch_add(1, Ordering::Relaxed);
                 }
@@ -252,7 +256,9 @@ impl TickerHub {
     }
 
     fn handle_text(&self, text: &str) {
-        let Ok(value) = serde_json::from_str::<Value>(text) else { return };
+        let Ok(value) = serde_json::from_str::<Value>(text) else {
+            return;
+        };
         match value.get("type").and_then(|t| t.as_str()) {
             Some("order") => {
                 if let Some(order) = value.get("data").and_then(order_from_json) {
@@ -277,7 +283,9 @@ impl TickerHub {
         let mut subscribers = self.subscribers.lock().unwrap();
         subscribers.retain(|s| !s.tx.is_closed());
         for subscriber in subscribers.iter() {
-            let Some(symbol) = subscriber.symbols.get(&q.token) else { continue };
+            let Some(symbol) = subscriber.symbols.get(&q.token) else {
+                continue;
+            };
             let tick = Tick {
                 time: Utc::now(),
                 symbol: symbol.clone(),
@@ -328,8 +336,14 @@ where
     S::Error: std::error::Error + Send + Sync + 'static,
 {
     for chunk in tokens.chunks(500) {
-        ws.send(Message::Text(json!({"a": "subscribe", "v": chunk}).to_string())).await?;
-        ws.send(Message::Text(json!({"a": "mode", "v": ["full", chunk]}).to_string())).await?;
+        ws.send(Message::Text(
+            json!({"a": "subscribe", "v": chunk}).to_string(),
+        ))
+        .await?;
+        ws.send(Message::Text(
+            json!({"a": "mode", "v": ["full", chunk]}).to_string(),
+        ))
+        .await?;
     }
     Ok(())
 }

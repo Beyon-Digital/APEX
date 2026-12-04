@@ -447,8 +447,16 @@ fn net_fill(
         Netting {
             position: Some(opened(remaining, price)),
             realized,
-            opened_long: if *side == OrderSide::Buy { remaining } else { 0.0 },
-            opened_short: if *side == OrderSide::Sell { remaining } else { 0.0 },
+            opened_long: if *side == OrderSide::Buy {
+                remaining
+            } else {
+                0.0
+            },
+            opened_short: if *side == OrderSide::Sell {
+                remaining
+            } else {
+                0.0
+            },
         }
     } else if pos.quantity - quantity > 1e-12 {
         let mut next = pos.clone();
@@ -1031,7 +1039,9 @@ mod tests {
     async fn open_short_credits_cash_but_not_equity() {
         let adapter = zero_cost(100_000.0);
         set_price(&adapter, "AAPL", 100.0);
-        market(&adapter, "AAPL", OrderSide::Sell, 10.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 10.0)
+            .await
+            .unwrap();
 
         let positions = adapter.get_positions().await.unwrap();
         assert_eq!(positions.len(), 1);
@@ -1040,7 +1050,11 @@ mod tests {
         let balance = adapter.get_account_balance().await.unwrap();
         // The 1000 of proceeds is cash, but it is owed back: equity is unchanged.
         assert!(near(balance.cash, 101_000.0));
-        assert!(near(balance.total_value, 100_000.0), "equity was {}", balance.total_value);
+        assert!(
+            near(balance.total_value, 100_000.0),
+            "equity was {}",
+            balance.total_value
+        );
         assert!(near(balance.unrealized_pnl, 0.0));
         assert!(near(balance.realized_pnl, 0.0));
         // 50% of the 1000 notional is held as margin.
@@ -1051,7 +1065,9 @@ mod tests {
     async fn short_equity_follows_the_price_both_ways() {
         let adapter = zero_cost(100_000.0);
         set_price(&adapter, "AAPL", 100.0);
-        market(&adapter, "AAPL", OrderSide::Sell, 10.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 10.0)
+            .await
+            .unwrap();
 
         set_price(&adapter, "AAPL", 90.0);
         let balance = adapter.get_account_balance().await.unwrap();
@@ -1072,7 +1088,9 @@ mod tests {
     async fn equity_without_a_quote_marks_at_average_price() {
         let adapter = zero_cost(100_000.0);
         set_price(&adapter, "AAPL", 100.0);
-        market(&adapter, "AAPL", OrderSide::Sell, 10.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 10.0)
+            .await
+            .unwrap();
         adapter.quote_cache.clear();
         let balance = adapter.get_account_balance().await.unwrap();
         assert!(near(balance.total_value, 100_000.0));
@@ -1083,9 +1101,13 @@ mod tests {
     async fn add_to_short_blends_the_average_price() {
         let adapter = zero_cost(100_000.0);
         set_price(&adapter, "AAPL", 100.0);
-        market(&adapter, "AAPL", OrderSide::Sell, 10.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 10.0)
+            .await
+            .unwrap();
         set_price(&adapter, "AAPL", 110.0);
-        market(&adapter, "AAPL", OrderSide::Sell, 10.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 10.0)
+            .await
+            .unwrap();
 
         let position = adapter.get_positions().await.unwrap().remove(0);
         assert_eq!(position.side, OrderSide::Sell);
@@ -1103,7 +1125,9 @@ mod tests {
     async fn partial_cover_realizes_part_and_keeps_the_rest_short() {
         let adapter = zero_cost(100_000.0);
         set_price(&adapter, "AAPL", 100.0);
-        market(&adapter, "AAPL", OrderSide::Sell, 10.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 10.0)
+            .await
+            .unwrap();
         set_price(&adapter, "AAPL", 90.0);
         market(&adapter, "AAPL", OrderSide::Buy, 4.0).await.unwrap();
 
@@ -1122,9 +1146,13 @@ mod tests {
     async fn full_cover_closes_the_short_and_equity_equals_cash() {
         let adapter = zero_cost(100_000.0);
         set_price(&adapter, "AAPL", 100.0);
-        market(&adapter, "AAPL", OrderSide::Sell, 10.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 10.0)
+            .await
+            .unwrap();
         set_price(&adapter, "AAPL", 90.0);
-        market(&adapter, "AAPL", OrderSide::Buy, 10.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Buy, 10.0)
+            .await
+            .unwrap();
 
         assert!(adapter.get_positions().await.unwrap().is_empty());
         let balance = adapter.get_account_balance().await.unwrap();
@@ -1139,9 +1167,13 @@ mod tests {
     async fn losing_cover_realizes_a_loss() {
         let adapter = zero_cost(100_000.0);
         set_price(&adapter, "AAPL", 100.0);
-        market(&adapter, "AAPL", OrderSide::Sell, 10.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 10.0)
+            .await
+            .unwrap();
         set_price(&adapter, "AAPL", 108.0);
-        market(&adapter, "AAPL", OrderSide::Buy, 10.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Buy, 10.0)
+            .await
+            .unwrap();
         let balance = adapter.get_account_balance().await.unwrap();
         assert!(near(balance.realized_pnl, -80.0));
         assert!(near(balance.total_value, 99_920.0));
@@ -1151,9 +1183,13 @@ mod tests {
     async fn buy_through_zero_covers_the_short_and_opens_a_long() {
         let adapter = zero_cost(100_000.0);
         set_price(&adapter, "AAPL", 100.0);
-        market(&adapter, "AAPL", OrderSide::Sell, 10.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 10.0)
+            .await
+            .unwrap();
         set_price(&adapter, "AAPL", 90.0);
-        market(&adapter, "AAPL", OrderSide::Buy, 15.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Buy, 15.0)
+            .await
+            .unwrap();
 
         let position = adapter.get_positions().await.unwrap().remove(0);
         assert_eq!(position.side, OrderSide::Buy);
@@ -1170,9 +1206,13 @@ mod tests {
     async fn sell_through_zero_closes_the_long_and_opens_a_short() {
         let adapter = zero_cost(100_000.0);
         set_price(&adapter, "AAPL", 100.0);
-        market(&adapter, "AAPL", OrderSide::Buy, 10.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Buy, 10.0)
+            .await
+            .unwrap();
         set_price(&adapter, "AAPL", 110.0);
-        market(&adapter, "AAPL", OrderSide::Sell, 15.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 15.0)
+            .await
+            .unwrap();
 
         let position = adapter.get_positions().await.unwrap().remove(0);
         assert_eq!(position.side, OrderSide::Sell);
@@ -1188,8 +1228,12 @@ mod tests {
     async fn commission_is_charged_on_short_entry_and_cover() {
         let adapter = PaperTradingAdapter::with_config(100_000.0, "USD".into(), 0.0, 10.0);
         set_price(&adapter, "AAPL", 100.0);
-        market(&adapter, "AAPL", OrderSide::Sell, 10.0).await.unwrap();
-        market(&adapter, "AAPL", OrderSide::Buy, 10.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 10.0)
+            .await
+            .unwrap();
+        market(&adapter, "AAPL", OrderSide::Buy, 10.0)
+            .await
+            .unwrap();
         let balance = adapter.get_account_balance().await.unwrap();
         // 10 bps of 1000 on each leg.
         assert!(near(balance.realized_pnl, -2.0));
@@ -1213,7 +1257,9 @@ mod tests {
         assert!(near(balance.cash, 10_000.0));
 
         // Exactly at the limit is allowed.
-        market(&adapter, "AAPL", OrderSide::Sell, 200.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 200.0)
+            .await
+            .unwrap();
         // Any increase now breaches it.
         let error = market(&adapter, "AAPL", OrderSide::Sell, 1.0)
             .await
@@ -1228,18 +1274,26 @@ mod tests {
         let adapter = zero_cost(10_000.0);
         set_price(&adapter, "AAPL", 100.0);
         set_price(&adapter, "MSFT", 100.0);
-        market(&adapter, "AAPL", OrderSide::Sell, 150.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 150.0)
+            .await
+            .unwrap();
         // 15_000 already short; another 50 of a different symbol makes 20_000 and fits...
-        market(&adapter, "MSFT", OrderSide::Sell, 50.0).await.unwrap();
+        market(&adapter, "MSFT", OrderSide::Sell, 50.0)
+            .await
+            .unwrap();
         // ...one more share does not.
-        assert!(market(&adapter, "MSFT", OrderSide::Sell, 1.0).await.is_err());
+        assert!(market(&adapter, "MSFT", OrderSide::Sell, 1.0)
+            .await
+            .is_err());
     }
 
     #[tokio::test]
     async fn selling_through_zero_into_too_large_a_short_is_rejected() {
         let adapter = zero_cost(10_000.0);
         set_price(&adapter, "AAPL", 100.0);
-        market(&adapter, "AAPL", OrderSide::Buy, 50.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Buy, 50.0)
+            .await
+            .unwrap();
         // Closing 50 and shorting 300 more needs 15_000 of margin on 10_000 of equity.
         let error = market(&adapter, "AAPL", OrderSide::Sell, 350.0)
             .await
@@ -1250,7 +1304,9 @@ mod tests {
         assert_eq!(position.side, OrderSide::Buy);
         assert_eq!(position.quantity, 50.0);
         // Selling the long itself, or flipping within margin, still works.
-        market(&adapter, "AAPL", OrderSide::Sell, 150.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 150.0)
+            .await
+            .unwrap();
         let position = adapter.get_positions().await.unwrap().remove(0);
         assert_eq!(position.side, OrderSide::Sell);
         assert_eq!(position.quantity, 100.0);
@@ -1260,12 +1316,20 @@ mod tests {
     async fn covering_is_allowed_even_when_the_account_is_under_water() {
         let adapter = zero_cost(10_000.0);
         set_price(&adapter, "AAPL", 100.0);
-        market(&adapter, "AAPL", OrderSide::Sell, 200.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 200.0)
+            .await
+            .unwrap();
         // The price doubles: equity is -10_000 and cash (30_000) cannot pay 40_000 to cover.
         set_price(&adapter, "AAPL", 200.0);
-        assert!(market(&adapter, "AAPL", OrderSide::Sell, 1.0).await.is_err());
-        market(&adapter, "AAPL", OrderSide::Buy, 100.0).await.unwrap();
-        market(&adapter, "AAPL", OrderSide::Buy, 100.0).await.unwrap();
+        assert!(market(&adapter, "AAPL", OrderSide::Sell, 1.0)
+            .await
+            .is_err());
+        market(&adapter, "AAPL", OrderSide::Buy, 100.0)
+            .await
+            .unwrap();
+        market(&adapter, "AAPL", OrderSide::Buy, 100.0)
+            .await
+            .unwrap();
         assert!(adapter.get_positions().await.unwrap().is_empty());
         let balance = adapter.get_account_balance().await.unwrap();
         assert!(near(balance.realized_pnl, -20_000.0));
@@ -1277,14 +1341,18 @@ mod tests {
         let adapter = zero_cost(1_000.0);
         set_price(&adapter, "AAPL", 100.0);
         set_price(&adapter, "MSFT", 100.0);
-        market(&adapter, "MSFT", OrderSide::Sell, 10.0).await.unwrap();
+        market(&adapter, "MSFT", OrderSide::Sell, 10.0)
+            .await
+            .unwrap();
         // Cash is 2000; buying 21 shares needs 2100 of it.
         let error = market(&adapter, "AAPL", OrderSide::Buy, 21.0)
             .await
             .unwrap_err()
             .to_string();
         assert!(error.contains("Insufficient funds"), "{error}");
-        market(&adapter, "AAPL", OrderSide::Buy, 20.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Buy, 20.0)
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
@@ -1295,7 +1363,9 @@ mod tests {
         assert!(near(flat.margin_available, 10_000.0));
         assert!(near(flat.margin_used, 0.0));
 
-        market(&adapter, "AAPL", OrderSide::Sell, 100.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Sell, 100.0)
+            .await
+            .unwrap();
         let short = adapter.get_account_balance().await.unwrap();
         // Equity 10_000, margin held 5_000, cash 20_000: free equity is the tighter bound.
         assert!(near(short.margin_used, 5_000.0));
@@ -1306,7 +1376,9 @@ mod tests {
     async fn long_only_balance_is_unchanged_by_the_short_rework() {
         let adapter = zero_cost(100_000.0);
         set_price(&adapter, "AAPL", 100.0);
-        market(&adapter, "AAPL", OrderSide::Buy, 10.0).await.unwrap();
+        market(&adapter, "AAPL", OrderSide::Buy, 10.0)
+            .await
+            .unwrap();
         set_price(&adapter, "AAPL", 110.0);
         let balance = adapter.get_account_balance().await.unwrap();
         assert!(near(balance.cash, 99_000.0));
@@ -1322,10 +1394,16 @@ mod tests {
         assert_eq!(adapter.short_margin_pct(), 1.0);
         set_price(&adapter, "AAPL", 100.0);
         // 100% margin: at most 10_000 of shorts.
-        assert!(market(&adapter, "AAPL", OrderSide::Sell, 101.0).await.is_err());
-        market(&adapter, "AAPL", OrderSide::Sell, 100.0).await.unwrap();
+        assert!(market(&adapter, "AAPL", OrderSide::Sell, 101.0)
+            .await
+            .is_err());
+        market(&adapter, "AAPL", OrderSide::Sell, 100.0)
+            .await
+            .unwrap();
         assert_eq!(
-            zero_cost(1.0).with_short_margin_pct(f64::NAN).short_margin_pct(),
+            zero_cost(1.0)
+                .with_short_margin_pct(f64::NAN)
+                .short_margin_pct(),
             DEFAULT_SHORT_MARGIN_PCT
         );
         assert_eq!(PaperTradingAdapter::new().short_margin_pct(), 0.5);

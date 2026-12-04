@@ -38,7 +38,10 @@ impl ZerodhaExecutionAdapter {
 
     /// Create an adapter on a session shared with the market-data adapter.
     pub fn from_shared(session: Arc<KiteSession>, instruments: Arc<InstrumentMaster>) -> Self {
-        Self { session, instruments }
+        Self {
+            session,
+            instruments,
+        }
     }
 
     pub fn session(&self) -> &Arc<KiteSession> {
@@ -102,7 +105,10 @@ impl ZerodhaExecutionAdapter {
             .product
             .clone()
             .unwrap_or_else(|| Self::default_product(&exchange).to_string());
-        let variety = params.variety.clone().unwrap_or_else(|| "regular".to_string());
+        let variety = params
+            .variety
+            .clone()
+            .unwrap_or_else(|| "regular".to_string());
 
         let mut form = vec![
             ("tradingsymbol", parsed.tradingsymbol),
@@ -117,7 +123,10 @@ impl ZerodhaExecutionAdapter {
             ("order_type", order_type.to_string()),
             ("quantity", (order.quantity as u64).to_string()),
             ("product", product),
-            ("validity", params.validity.unwrap_or_else(|| "DAY".to_string())),
+            (
+                "validity",
+                params.validity.unwrap_or_else(|| "DAY".to_string()),
+            ),
         ];
         match order.order_type {
             OrderType::Limit | OrderType::StopLimit => {
@@ -145,17 +154,28 @@ impl ZerodhaExecutionAdapter {
         if quantity == 0.0 {
             return None;
         }
-        let average = v.get("average_price").and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let average = v
+            .get("average_price")
+            .and_then(|x| x.as_f64())
+            .unwrap_or(0.0);
         let pnl = v.get("pnl").and_then(|x| x.as_f64()).unwrap_or(0.0);
         let abs_qty = quantity.abs();
-        let pnl_pct = if average > 0.0 { pnl / (average * abs_qty) * 100.0 } else { 0.0 };
+        let pnl_pct = if average > 0.0 {
+            pnl / (average * abs_qty) * 100.0
+        } else {
+            0.0
+        };
         let exchange = v.get("exchange").and_then(|x| x.as_str()).unwrap_or("");
         let symbol = v.get("tradingsymbol").and_then(|x| x.as_str())?;
         Some(Position {
             symbol: Symbol(to_apex_symbol(exchange, symbol)),
             quantity: abs_qty,
             avg_price: average,
-            side: if quantity > 0.0 { OrderSide::Buy } else { OrderSide::Sell },
+            side: if quantity > 0.0 {
+                OrderSide::Buy
+            } else {
+                OrderSide::Sell
+            },
             pnl,
             pnl_pct,
             broker_id: broker.to_string(),
@@ -173,7 +193,11 @@ fn merge_products(rows: Vec<Position>) -> Vec<Position> {
     let mut merged: std::collections::HashMap<String, (f64, f64, f64, Position)> =
         std::collections::HashMap::new();
     for row in rows {
-        let signed = if row.side == OrderSide::Buy { row.quantity } else { -row.quantity };
+        let signed = if row.side == OrderSide::Buy {
+            row.quantity
+        } else {
+            -row.quantity
+        };
         match merged.get_mut(&row.symbol.0) {
             Some((net, cost, pnl, _)) => {
                 *net += signed;
@@ -182,7 +206,10 @@ fn merge_products(rows: Vec<Position>) -> Vec<Position> {
             }
             None => {
                 order.push(row.symbol.clone());
-                merged.insert(row.symbol.0.clone(), (signed, row.avg_price * row.quantity, row.pnl, row));
+                merged.insert(
+                    row.symbol.0.clone(),
+                    (signed, row.avg_price * row.quantity, row.pnl, row),
+                );
             }
         }
     }
@@ -193,10 +220,18 @@ fn merge_products(rows: Vec<Position>) -> Vec<Position> {
             if net.abs() < 1e-9 {
                 return None;
             }
-            let gross: f64 = if position.avg_price > 0.0 { cost / position.avg_price } else { 0.0 };
+            let gross: f64 = if position.avg_price > 0.0 {
+                cost / position.avg_price
+            } else {
+                0.0
+            };
             let _ = gross;
             position.quantity = net.abs();
-            position.side = if net > 0.0 { OrderSide::Buy } else { OrderSide::Sell };
+            position.side = if net > 0.0 {
+                OrderSide::Buy
+            } else {
+                OrderSide::Sell
+            };
             position.pnl = pnl;
             position.pnl_pct = if position.avg_price > 0.0 {
                 pnl / (position.avg_price * position.quantity) * 100.0
@@ -220,7 +255,12 @@ impl ExecutionPort for ZerodhaExecutionAdapter {
             .unwrap_or_default();
         let data = match self
             .session
-            .send_form(Method::POST, &format!("/orders/{variety}"), &form, Bucket::Orders)
+            .send_form(
+                Method::POST,
+                &format!("/orders/{variety}"),
+                &form,
+                Bucket::Orders,
+            )
             .await
         {
             Ok(data) => data,
@@ -250,7 +290,10 @@ impl ExecutionPort for ZerodhaExecutionAdapter {
     async fn cancel_order(&self, order_id: &OrderId) -> Result<()> {
         self.require_auth()?;
         // Cancelling needs the order's variety; look it up (defaults to regular).
-        let variety = self.order_variety(order_id).await.unwrap_or_else(|_| "regular".into());
+        let variety = self
+            .order_variety(order_id)
+            .await
+            .unwrap_or_else(|_| "regular".into());
         self.session
             .send_form(
                 Method::DELETE,
@@ -281,7 +324,10 @@ impl ExecutionPort for ZerodhaExecutionAdapter {
         if form.is_empty() {
             return Err(anyhow!("Nothing to modify"));
         }
-        let variety = self.order_variety(order_id).await.unwrap_or_else(|_| "regular".into());
+        let variety = self
+            .order_variety(order_id)
+            .await
+            .unwrap_or_else(|_| "regular".into());
         self.session
             .send_form(
                 Method::PUT,
@@ -309,11 +355,18 @@ impl ExecutionPort for ZerodhaExecutionAdapter {
 
     async fn get_positions(&self) -> Result<Vec<Position>> {
         self.require_auth()?;
-        let data = self.session.get("/portfolio/positions", &[], Bucket::General).await?;
+        let data = self
+            .session
+            .get("/portfolio/positions", &[], Bucket::General)
+            .await?;
         let positions: Vec<Position> = data
             .get("net")
             .and_then(|n| n.as_array())
-            .map(|net| net.iter().filter_map(|p| Self::position_from_json(p, "zerodha")).collect())
+            .map(|net| {
+                net.iter()
+                    .filter_map(|p| Self::position_from_json(p, "zerodha"))
+                    .collect()
+            })
             .unwrap_or_default();
         let positions = merge_products(positions);
         debug!("Fetched {} positions from Zerodha", positions.len());
@@ -347,18 +400,28 @@ impl ExecutionPort for ZerodhaExecutionAdapter {
     async fn realized_pnl(&self) -> Result<Option<f64>> {
         self.require_auth()?;
         // An error here propagates: an unreadable P&L must never count as zero.
-        let positions = self.session.get("/portfolio/positions", &[], Bucket::General).await?;
+        let positions = self
+            .session
+            .get("/portfolio/positions", &[], Bucket::General)
+            .await?;
         let total = positions
             .get("net")
             .and_then(|n| n.as_array())
-            .map(|net| net.iter().map(|p| p.get("realised").and_then(|x| x.as_f64()).unwrap_or(0.0)).sum())
+            .map(|net| {
+                net.iter()
+                    .map(|p| p.get("realised").and_then(|x| x.as_f64()).unwrap_or(0.0))
+                    .sum()
+            })
             .unwrap_or(0.0);
         Ok(Some(total))
     }
 
     async fn get_holdings(&self) -> Result<Vec<Position>> {
         self.require_auth()?;
-        let data = self.session.get("/portfolio/holdings", &[], Bucket::General).await?;
+        let data = self
+            .session
+            .get("/portfolio/holdings", &[], Bucket::General)
+            .await?;
         Ok(data
             .as_array()
             .map(|holdings| {
@@ -378,7 +441,10 @@ impl ExecutionPort for ZerodhaExecutionAdapter {
 
     async fn get_account_balance(&self) -> Result<AccountBalance> {
         self.require_auth()?;
-        let data = self.session.get("/user/margins", &[], Bucket::General).await?;
+        let data = self
+            .session
+            .get("/user/margins", &[], Bucket::General)
+            .await?;
         let equity = data
             .get("equity")
             .ok_or_else(|| anyhow!("No equity margin data"))?;
@@ -398,7 +464,11 @@ impl ExecutionPort for ZerodhaExecutionAdapter {
         let used = amount("utilised", "debits");
 
         // P&L comes from the day's net positions; a failure here must not hide balances.
-        let (realized, unrealized) = match self.session.get("/portfolio/positions", &[], Bucket::General).await {
+        let (realized, unrealized) = match self
+            .session
+            .get("/portfolio/positions", &[], Bucket::General)
+            .await
+        {
             Ok(positions) => positions
                 .get("net")
                 .and_then(|n| n.as_array())
@@ -490,12 +560,8 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn adapter(server: &MockServer) -> ZerodhaExecutionAdapter {
-        let session = KiteSession::with_base_url(
-            "key".into(),
-            Some("tok".into()),
-            server.uri(),
-        )
-        .unwrap();
+        let session =
+            KiteSession::with_base_url("key".into(), Some("tok".into()), server.uri()).unwrap();
         ZerodhaExecutionAdapter::from_shared(session, Arc::new(InstrumentMaster::new()))
     }
 
@@ -516,14 +582,23 @@ mod tests {
     fn order_form_maps_fields() {
         let (variety, form) = ZerodhaExecutionAdapter::order_form(&limit_buy()).unwrap();
         assert_eq!(variety, "regular");
-        let get = |k: &str| form.iter().find(|(key, _)| *key == k).map(|(_, v)| v.as_str());
+        let get = |k: &str| {
+            form.iter()
+                .find(|(key, _)| *key == k)
+                .map(|(_, v)| v.as_str())
+        };
         assert_eq!(get("tradingsymbol"), Some("RELIANCE"));
         assert_eq!(get("exchange"), Some("NSE"));
         assert_eq!(get("product"), Some("CNC"));
         assert_eq!(get("order_type"), Some("LIMIT"));
         assert_eq!(get("price"), Some("1200.5"));
         let tag = get("tag").unwrap();
-        assert!(tag.starts_with("apexma") && tag.len() <= 20 && tag.chars().all(|c| c.is_ascii_alphanumeric()), "{tag}");
+        assert!(
+            tag.starts_with("apexma")
+                && tag.len() <= 20
+                && tag.chars().all(|c| c.is_ascii_alphanumeric()),
+            "{tag}"
+        );
         assert_eq!(get("trigger_price"), None);
     }
 
@@ -632,7 +707,10 @@ mod tests {
             })))
             .mount(&server)
             .await;
-        let order = adapter(&server).get_order_status(&OrderId("42".into())).await.unwrap();
+        let order = adapter(&server)
+            .get_order_status(&OrderId("42".into()))
+            .await
+            .unwrap();
         assert_eq!(order.status, OrderStatus::Filled);
         assert_eq!(order.filled_qty, 10.0);
         assert_eq!(order.avg_price, 2999.5);
@@ -652,13 +730,17 @@ mod tests {
             .await;
         Mock::given(method("DELETE"))
             .and(path("/orders/amo/7"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(
-                json!({"status": "success", "data": {"order_id": "7"}}),
-            ))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"status": "success", "data": {"order_id": "7"}})),
+            )
             .expect(1)
             .mount(&server)
             .await;
-        adapter(&server).cancel_order(&OrderId("7".into())).await.unwrap();
+        adapter(&server)
+            .cancel_order(&OrderId("7".into()))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
@@ -709,7 +791,10 @@ mod tests {
 
     /// Stand up a Kite whose order POST answers `post_status` after "accepting" the
     /// order, remembering the tag it carried, and whose order book then lists (or omits) it.
-    async fn kite_that_accepts_then_fails(post_status: u16, list_the_order: bool) -> (MockServer, std::sync::Arc<std::sync::Mutex<String>>) {
+    async fn kite_that_accepts_then_fails(
+        post_status: u16,
+        list_the_order: bool,
+    ) -> (MockServer, std::sync::Arc<std::sync::Mutex<String>>) {
         let server = MockServer::start().await;
         let seen_tag = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
         let capture = seen_tag.clone();
@@ -748,15 +833,24 @@ mod tests {
     async fn a_5xx_on_placement_recovers_the_order_by_its_tag() {
         let (server, tag) = kite_that_accepts_then_fails(502, true).await;
         let id = adapter(&server).place_order(&limit_buy()).await.unwrap();
-        assert_eq!(id.0, "RECOVERED-1", "the order was accepted, so it must not be reported as failed");
+        assert_eq!(
+            id.0, "RECOVERED-1",
+            "the order was accepted, so it must not be reported as failed"
+        );
         let tag = tag.lock().unwrap().clone();
-        assert!(tag.starts_with("apexma") && tag.len() <= 20, "unique tag, got {tag:?}");
+        assert!(
+            tag.starts_with("apexma") && tag.len() <= 20,
+            "unique tag, got {tag:?}"
+        );
     }
 
     #[tokio::test]
     async fn a_5xx_with_no_matching_order_is_reported_as_not_placed() {
         let (server, _) = kite_that_accepts_then_fails(504, false).await;
-        let err = adapter(&server).place_order(&limit_buy()).await.unwrap_err();
+        let err = adapter(&server)
+            .place_order(&limit_buy())
+            .await
+            .unwrap_err();
         assert!(err.to_string().contains("did not place"), "{err}");
     }
 
@@ -764,7 +858,9 @@ mod tests {
     async fn every_placement_carries_a_different_tag() {
         let a = ZerodhaExecutionAdapter::order_form(&limit_buy()).unwrap().1;
         let b = ZerodhaExecutionAdapter::order_form(&limit_buy()).unwrap().1;
-        let tag = |f: &Vec<(&'static str, String)>| f.iter().find(|(k, _)| *k == "tag").unwrap().1.clone();
+        let tag = |f: &Vec<(&'static str, String)>| {
+            f.iter().find(|(k, _)| *k == "tag").unwrap().1.clone()
+        };
         assert_ne!(tag(&a), tag(&b));
     }
 
@@ -781,9 +877,15 @@ mod tests {
             .respond_with(ResponseTemplate::new(500))
             .mount(&server)
             .await;
-        let err = adapter(&server).place_order(&limit_buy()).await.unwrap_err();
+        let err = adapter(&server)
+            .place_order(&limit_buy())
+            .await
+            .unwrap_err();
         let text = err.to_string();
-        assert!(text.contains("outcome unknown") && text.contains("before sending it again"), "{text}");
+        assert!(
+            text.contains("outcome unknown") && text.contains("before sending it again"),
+            "{text}"
+        );
     }
 
     #[tokio::test]

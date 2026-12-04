@@ -67,7 +67,11 @@ pub struct KiteApiError {
 
 impl std::fmt::Display for KiteApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Kite {} ({}): {}", self.error_type, self.status, self.message)
+        write!(
+            f,
+            "Kite {} ({}): {}",
+            self.error_type, self.status, self.message
+        )
     }
 }
 
@@ -202,7 +206,10 @@ impl KiteSession {
         } else {
             self.base_url.replacen("http", "ws", 1)
         };
-        Ok(format!("{base}?api_key={}&access_token={token}", self.api_key))
+        Ok(format!(
+            "{base}?api_key={}&access_token={token}",
+            self.api_key
+        ))
     }
 
     fn limiter(&self, bucket: Bucket) -> &RateLimiter {
@@ -224,17 +231,19 @@ impl KiteSession {
 
     /// GET returning the `data` payload.
     pub async fn get(&self, path: &str, query: &[(&str, String)], bucket: Bucket) -> Result<Value> {
-        self.request(Method::GET, path, query, &[], bucket, true).await
+        self.request(Method::GET, path, query, &[], bucket, true)
+            .await
     }
 
     /// GET returning the raw body (instruments CSV).
     pub async fn get_text(&self, path: &str, bucket: Bucket) -> Result<String> {
         let used = self.token();
-        let response = self
-            .send_once(Method::GET, path, &[], &[], bucket)
-            .await?;
+        let response = self.send_once(Method::GET, path, &[], &[], bucket).await?;
         let status = response.status();
-        let body = response.text().await.context("Failed to read Kite response")?;
+        let body = response
+            .text()
+            .await
+            .context("Failed to read Kite response")?;
         if !status.is_success() {
             let error = self.parse_error(status.as_u16(), &body);
             if error.is_token_error() {
@@ -319,7 +328,9 @@ impl KiteSession {
             let status = response.status();
             let body = match response.text().await {
                 Ok(body) => body,
-                Err(e) if !retry => return Err(AmbiguousOutcome(format!("reply unreadable: {e}")).into()),
+                Err(e) if !retry => {
+                    return Err(AmbiguousOutcome(format!("reply unreadable: {e}")).into())
+                }
                 Err(_) => String::new(),
             };
             if status.is_success() {
@@ -327,7 +338,9 @@ impl KiteSession {
                 let parsed: Value = match serde_json::from_str(&body) {
                     Ok(v) => v,
                     Err(e) if !retry => {
-                        return Err(AmbiguousOutcome(format!("unparseable reply from {path}: {e}")).into())
+                        return Err(
+                            AmbiguousOutcome(format!("unparseable reply from {path}: {e}")).into(),
+                        )
                     }
                     Err(e) => return Err(anyhow!("Invalid Kite response from {path}: {e}")),
                 };
@@ -347,7 +360,11 @@ impl KiteSession {
                 // A 5xx on an order write does not say whether the order was accepted.
                 return Err(AmbiguousOutcome(format!("Kite returned {status}")).into());
             }
-            warn!(path, status = status.as_u16(), "Transient Kite error, will retry");
+            warn!(
+                path,
+                status = status.as_u16(),
+                "Transient Kite error, will retry"
+            );
             last_err = error.into();
         }
         debug!(path, "Kite request failed after retries");
@@ -421,12 +438,21 @@ pub fn parse_symbol(symbol: &str) -> KiteSymbol {
         }
     }
     if let Some(base) = symbol.strip_suffix(".NS") {
-        return KiteSymbol { exchange: "NSE".into(), tradingsymbol: base.to_string() };
+        return KiteSymbol {
+            exchange: "NSE".into(),
+            tradingsymbol: base.to_string(),
+        };
     }
     if let Some(base) = symbol.strip_suffix(".BO") {
-        return KiteSymbol { exchange: "BSE".into(), tradingsymbol: base.to_string() };
+        return KiteSymbol {
+            exchange: "BSE".into(),
+            tradingsymbol: base.to_string(),
+        };
     }
-    KiteSymbol { exchange: "NSE".into(), tradingsymbol: symbol }
+    KiteSymbol {
+        exchange: "NSE".into(),
+        tradingsymbol: symbol,
+    }
 }
 
 /// APEX-facing symbol for a Kite exchange and trading symbol: `RELIANCE.NS`,
@@ -507,8 +533,12 @@ mod tests {
         let ambiguous: anyhow::Error = AmbiguousOutcome("timed out".into()).into();
         assert!(ambiguous.downcast_ref::<AmbiguousOutcome>().is_some());
         assert!(ambiguous.to_string().contains("outcome unknown"));
-        let rejected: anyhow::Error =
-            KiteApiError { status: 400, error_type: "InputException".into(), message: "x".into() }.into();
+        let rejected: anyhow::Error = KiteApiError {
+            status: 400,
+            error_type: "InputException".into(),
+            message: "x".into(),
+        }
+        .into();
         assert!(rejected.downcast_ref::<AmbiguousOutcome>().is_none());
     }
 }

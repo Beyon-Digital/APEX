@@ -38,7 +38,9 @@ impl LedgerOrderSink {
     /// A sink over a specific ledger (tests).
     #[allow(dead_code)]
     pub fn with_ledger(ledger: Ledger) -> Self {
-        Self { ledger: Some(ledger) }
+        Self {
+            ledger: Some(ledger),
+        }
     }
 
     fn ledger(&self) -> Result<&Ledger, String> {
@@ -80,7 +82,10 @@ impl OrderAuditSink for LedgerOrderSink {
 // ── Who produced an order ─────────────────────────────────────────────
 
 fn head_of(ledger: Option<&Ledger>, kind: Kind, id: &str) -> (Option<u32>, Option<String>) {
-    match ledger.or_else(|| ledger::global()).and_then(|l| l.head(kind, id)) {
+    match ledger
+        .or_else(|| ledger::global())
+        .and_then(|l| l.head(kind, id))
+    {
         Some(head) => (Some(head.version), head.content_hash),
         None => (None, None),
     }
@@ -105,7 +110,13 @@ pub fn kill_switch_source() -> OrderSource {
 /// had at order time.
 pub fn strategy_source(ledger: Option<&Ledger>, path: &str) -> OrderSource {
     let (version, hash) = head_of(ledger, Kind::Strategy, path);
-    OrderSource { kind: "strategy".into(), id: path.into(), version, hash, ..Default::default() }
+    OrderSource {
+        kind: "strategy".into(),
+        id: path.into(),
+        version,
+        hash,
+        ..Default::default()
+    }
 }
 
 /// An automation rule: the rule's current ledger version and hash, and the model it runs (with the
@@ -140,7 +151,10 @@ pub fn source_from_tag(
         let model = automation_model(id).unwrap_or_default();
         return Some(automation_source(ledger, id, &model));
     }
-    if let Some(path) = tag.strip_prefix("strategy-stop:").or_else(|| tag.strip_prefix("strategy:")) {
+    if let Some(path) = tag
+        .strip_prefix("strategy-stop:")
+        .or_else(|| tag.strip_prefix("strategy:"))
+    {
         return Some(strategy_source(ledger, path));
     }
     None
@@ -170,7 +184,8 @@ pub fn query_order_events(
     let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let order_id = order_id.filter(|id| !id.is_empty());
     let broker_id = broker_id.filter(|id| !id.is_empty());
-    let broker_ok = |line: &Value| broker_id.map_or(true, |b| line["broker_id"].as_str() == Some(b));
+    let broker_ok =
+        |line: &Value| broker_id.map_or(true, |b| line["broker_id"].as_str() == Some(b));
 
     let mut requests: HashSet<String> = HashSet::new();
     if let Some(order) = order_id {
@@ -189,7 +204,9 @@ pub fn query_order_events(
             None => true,
             Some(order) => {
                 line["order_id"].as_str() == Some(order)
-                    || line["data"]["request_id"].as_str().is_some_and(|r| requests.contains(r))
+                    || line["data"]["request_id"]
+                        .as_str()
+                        .is_some_and(|r| requests.contains(r))
             }
         }
     };
@@ -204,7 +221,9 @@ pub async fn list_order_events(
     broker_id: Option<String>,
     limit: Option<usize>,
 ) -> Result<Vec<EventRecord>, String> {
-    let ledger = ledger::global().ok_or_else(|| "The audit ledger is not open.".to_string())?.clone();
+    let ledger = ledger::global()
+        .ok_or_else(|| "The audit ledger is not open.".to_string())?
+        .clone();
     tauri::async_runtime::spawn_blocking(move || {
         query_order_events(&ledger, order_id.as_deref(), broker_id.as_deref(), limit)
     })
@@ -240,12 +259,25 @@ mod tests {
     fn the_sink_writes_flat_events_the_ui_can_read_and_the_chain_verifies() {
         let (ledger, dir) = temp_ledger();
         let sink = LedgerOrderSink::with_ledger(ledger.clone());
-        sink.record(event("", "paper", "submitted", Some("r1"))).unwrap();
-        sink.record(event("o-1", "paper", "broker_ack", Some("r1"))).unwrap();
+        sink.record(event("", "paper", "submitted", Some("r1")))
+            .unwrap();
+        sink.record(event("o-1", "paper", "broker_ack", Some("r1")))
+            .unwrap();
         let events = ledger.read_events(ORDERS_STREAM, &|_| true, 10);
         assert_eq!(events.len(), 2);
         let line = serde_json::to_value(&events[0]).unwrap(); // newest first
-        for key in ["seq", "ts", "order_id", "broker_id", "event", "actor", "source", "data", "hash", "prev_hash"] {
+        for key in [
+            "seq",
+            "ts",
+            "order_id",
+            "broker_id",
+            "event",
+            "actor",
+            "source",
+            "data",
+            "hash",
+            "prev_hash",
+        ] {
             assert!(line.get(key).is_some(), "missing {key}");
         }
         assert_eq!(line["event"], "broker_ack");
@@ -259,15 +291,23 @@ mod tests {
     fn a_sink_without_any_open_ledger_reports_an_error_instead_of_dropping_the_event() {
         // Other tests in this binary install the process-wide ledger, so the "no ledger anywhere"
         // case is tested through `resolve` with nothing passed, which does not depend on test order.
-        let error = LedgerOrderSink::global().resolve(None).err().expect("no ledger anywhere is an error");
+        let error = LedgerOrderSink::global()
+            .resolve(None)
+            .err()
+            .expect("no ledger anywhere is an error");
         assert!(error.contains("not open"), "{error}");
         // With a process-wide ledger available the global sink uses it; a sink's own ledger wins.
         let (ledger, dir) = temp_ledger();
         assert!(LedgerOrderSink::global().resolve(Some(&ledger)).is_ok());
         let (own, own_dir) = temp_ledger();
-        own.put(Kind::Model, "marker", b"x", "user", "create").unwrap();
+        own.put(Kind::Model, "marker", b"x", "user", "create")
+            .unwrap();
         let sink = LedgerOrderSink::with_ledger(own);
-        assert!(sink.resolve(Some(&ledger)).unwrap().head(Kind::Model, "marker").is_some());
+        assert!(sink
+            .resolve(Some(&ledger))
+            .unwrap()
+            .head(Kind::Model, "marker")
+            .is_some());
         let _ = std::fs::remove_dir_all(dir);
         let _ = std::fs::remove_dir_all(own_dir);
     }
@@ -276,37 +316,89 @@ mod tests {
     fn list_filters_by_order_broker_and_limit_and_includes_the_events_before_the_ack() {
         let (ledger, dir) = temp_ledger();
         let sink = LedgerOrderSink::with_ledger(ledger.clone());
-        sink.record(event("", "paper", "submitted", Some("r1"))).unwrap();
-        sink.record(event("", "paper", "risk_accepted", Some("r1"))).unwrap();
-        sink.record(event("o-1", "paper", "broker_ack", Some("r1"))).unwrap();
-        sink.record(event("", "zerodha", "submitted", Some("r2"))).unwrap();
-        sink.record(event("o-2", "zerodha", "broker_ack", Some("r2"))).unwrap();
+        sink.record(event("", "paper", "submitted", Some("r1")))
+            .unwrap();
+        sink.record(event("", "paper", "risk_accepted", Some("r1")))
+            .unwrap();
+        sink.record(event("o-1", "paper", "broker_ack", Some("r1")))
+            .unwrap();
+        sink.record(event("", "zerodha", "submitted", Some("r2")))
+            .unwrap();
+        sink.record(event("o-2", "zerodha", "broker_ack", Some("r2")))
+            .unwrap();
         sink.record(event("o-1", "paper", "fill", None)).unwrap();
         sink.record(event("", "", "kill_switch", None)).unwrap();
 
         let names = |events: Vec<EventRecord>| -> Vec<String> {
-            events.iter().map(|e| e.value["event"].as_str().unwrap().to_string()).collect()
+            events
+                .iter()
+                .map(|e| e.value["event"].as_str().unwrap().to_string())
+                .collect()
         };
-        assert_eq!(names(query_order_events(&ledger, None, None, None)).len(), 7);
-        assert_eq!(names(query_order_events(&ledger, Some("o-1"), None, None)), ["fill", "broker_ack", "risk_accepted", "submitted"]);
-        assert_eq!(names(query_order_events(&ledger, Some("o-2"), None, None)), ["broker_ack", "submitted"]);
-        assert_eq!(names(query_order_events(&ledger, None, Some("zerodha"), None)), ["broker_ack", "submitted"]);
-        assert_eq!(names(query_order_events(&ledger, Some("o-1"), Some("zerodha"), None)).len(), 0);
-        assert_eq!(names(query_order_events(&ledger, None, None, Some(2))), ["kill_switch", "fill"]);
-        assert_eq!(names(query_order_events(&ledger, Some("nope"), None, None)).len(), 0);
+        assert_eq!(
+            names(query_order_events(&ledger, None, None, None)).len(),
+            7
+        );
+        assert_eq!(
+            names(query_order_events(&ledger, Some("o-1"), None, None)),
+            ["fill", "broker_ack", "risk_accepted", "submitted"]
+        );
+        assert_eq!(
+            names(query_order_events(&ledger, Some("o-2"), None, None)),
+            ["broker_ack", "submitted"]
+        );
+        assert_eq!(
+            names(query_order_events(&ledger, None, Some("zerodha"), None)),
+            ["broker_ack", "submitted"]
+        );
+        assert_eq!(
+            names(query_order_events(
+                &ledger,
+                Some("o-1"),
+                Some("zerodha"),
+                None
+            ))
+            .len(),
+            0
+        );
+        assert_eq!(
+            names(query_order_events(&ledger, None, None, Some(2))),
+            ["kill_switch", "fill"]
+        );
+        assert_eq!(
+            names(query_order_events(&ledger, Some("nope"), None, None)).len(),
+            0
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn sources_carry_the_exact_version_and_hash_of_what_produced_the_order() {
         let (ledger, dir) = temp_ledger();
-        let v1 = ledger.put(Kind::Automation, "rule-1", b"{\"v\":1}", "user", "create").unwrap();
-        let v2 = ledger.put(Kind::Automation, "rule-1", b"{\"v\":2}", "user", "edit").unwrap();
-        ledger.put(Kind::Model, "m-1", b"{\"notes\":\"a\"}", "user", "create").unwrap();
-        ledger.put(Kind::Strategy, "strategies/s.py", b"print(1)", "user", "create").unwrap();
+        let v1 = ledger
+            .put(Kind::Automation, "rule-1", b"{\"v\":1}", "user", "create")
+            .unwrap();
+        let v2 = ledger
+            .put(Kind::Automation, "rule-1", b"{\"v\":2}", "user", "edit")
+            .unwrap();
+        ledger
+            .put(Kind::Model, "m-1", b"{\"notes\":\"a\"}", "user", "create")
+            .unwrap();
+        ledger
+            .put(
+                Kind::Strategy,
+                "strategies/s.py",
+                b"print(1)",
+                "user",
+                "create",
+            )
+            .unwrap();
 
         let source = automation_source(Some(&ledger), "rule-1", "m-1");
-        assert_eq!((source.version, source.hash.clone()), (Some(2), v2.content_hash.clone()));
+        assert_eq!(
+            (source.version, source.hash.clone()),
+            (Some(2), v2.content_hash.clone())
+        );
         assert_ne!(v1.content_hash, v2.content_hash);
         assert_eq!(source.model_id.as_deref(), Some("m-1"));
         assert_eq!(source.model_version, Some(1));
@@ -317,24 +409,53 @@ mod tests {
 
         // Unknown objects give a source without a version rather than an invented one.
         let unknown = automation_source(Some(&ledger), "gone", "");
-        assert_eq!((unknown.version, unknown.hash, unknown.model_id), (None, None, None));
+        assert_eq!(
+            (unknown.version, unknown.hash, unknown.model_id),
+            (None, None, None)
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn the_source_is_recovered_from_the_order_tag_for_callers_that_pass_none() {
         let (ledger, dir) = temp_ledger();
-        ledger.put(Kind::Automation, "rule-1", b"{}", "user", "create").unwrap();
-        ledger.put(Kind::Strategy, "strategies/s.py", b"x", "user", "create").unwrap();
+        ledger
+            .put(Kind::Automation, "rule-1", b"{}", "user", "create")
+            .unwrap();
+        ledger
+            .put(Kind::Strategy, "strategies/s.py", b"x", "user", "create")
+            .unwrap();
         let models = |id: &str| (id == "rule-1").then(|| "m-9".to_string());
 
-        let copilot = source_from_tag(Some(&ledger), Some("copilot"), Some("turn-3"), models).unwrap();
-        assert_eq!((copilot.kind.as_str(), copilot.id.as_str()), ("copilot", "turn-3"));
+        let copilot =
+            source_from_tag(Some(&ledger), Some("copilot"), Some("turn-3"), models).unwrap();
+        assert_eq!(
+            (copilot.kind.as_str(), copilot.id.as_str()),
+            ("copilot", "turn-3")
+        );
         let auto = source_from_tag(Some(&ledger), Some("automation:rule-1"), None, models).unwrap();
-        assert_eq!((auto.kind.as_str(), auto.version, auto.model_id.as_deref()), ("automation", Some(1), Some("m-9")));
-        let strategy = source_from_tag(Some(&ledger), Some("strategy:strategies/s.py"), None, models).unwrap();
-        assert_eq!((strategy.kind.as_str(), strategy.version), ("strategy", Some(1)));
-        let stop = source_from_tag(Some(&ledger), Some("strategy-stop:strategies/s.py"), None, models).unwrap();
+        assert_eq!(
+            (auto.kind.as_str(), auto.version, auto.model_id.as_deref()),
+            ("automation", Some(1), Some("m-9"))
+        );
+        let strategy = source_from_tag(
+            Some(&ledger),
+            Some("strategy:strategies/s.py"),
+            None,
+            models,
+        )
+        .unwrap();
+        assert_eq!(
+            (strategy.kind.as_str(), strategy.version),
+            ("strategy", Some(1))
+        );
+        let stop = source_from_tag(
+            Some(&ledger),
+            Some("strategy-stop:strategies/s.py"),
+            None,
+            models,
+        )
+        .unwrap();
         assert_eq!(stop.id, "strategies/s.py");
         assert!(source_from_tag(Some(&ledger), Some("hand-typed"), None, models).is_none());
         assert!(source_from_tag(Some(&ledger), None, None, models).is_none());
@@ -350,9 +471,12 @@ mod tests {
 
     async fn audited_state(name: &str) -> (AppState, Ledger, std::path::PathBuf) {
         let (state, _paths) = test_support::state(name).await;
-        let dir = std::env::temp_dir().join(format!("apex-order-trail-{name}-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("apex-order-trail-{name}-{}", uuid::Uuid::new_v4()));
         let ledger = Ledger::open(&dir).unwrap();
-        state.otm.set_audit_sink(Arc::new(LedgerOrderSink::with_ledger(ledger.clone())));
+        state
+            .otm
+            .set_audit_sink(Arc::new(LedgerOrderSink::with_ledger(ledger.clone())));
         state.paper.update_quote(&Quote {
             symbol: Symbol("AAPL".into()),
             bid: 99.9,
@@ -388,7 +512,12 @@ mod tests {
         events.reverse();
         events
             .into_iter()
-            .map(|e| (e.value["event"].as_str().unwrap_or("").to_string(), serde_json::to_value(&e).unwrap()))
+            .map(|e| {
+                (
+                    e.value["event"].as_str().unwrap_or("").to_string(),
+                    serde_json::to_value(&e).unwrap(),
+                )
+            })
             .collect()
     }
 
@@ -400,12 +529,20 @@ mod tests {
     async fn a_paper_market_order_leaves_submitted_risk_accepted_ack_and_fill() {
         let (state, ledger, dir) = audited_state("trail-market").await;
         let id = state
-            .guarded_submit_with(order(OrderType::Market, 2.0, None), "paper", LiveAuth::Manual(None), Some(manual_source()))
+            .guarded_submit_with(
+                order(OrderType::Market, 2.0, None),
+                "paper",
+                LiveAuth::Manual(None),
+                Some(manual_source()),
+            )
             .await
             .unwrap();
         let events = trail(&ledger);
         let order_events: Vec<&str> = events.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(order_events, ["submitted", "risk_accepted", "broker_ack", "fill"]);
+        assert_eq!(
+            order_events,
+            ["submitted", "risk_accepted", "broker_ack", "fill"]
+        );
         let (submitted, ack, fill) = (&events[0].1, &events[2].1, &events[3].1);
         assert_eq!(submitted["actor"], "user");
         assert_eq!(submitted["source"]["kind"], "manual");
@@ -425,7 +562,12 @@ mod tests {
     async fn a_risk_rejected_paper_order_records_submitted_then_risk_rejected_with_the_reason() {
         let (state, ledger, dir) = audited_state("trail-risk").await;
         let error = state
-            .guarded_submit_with(order(OrderType::Market, 1_000_000_000.0, None), "paper", LiveAuth::Manual(None), Some(manual_source()))
+            .guarded_submit_with(
+                order(OrderType::Market, 1_000_000_000.0, None),
+                "paper",
+                LiveAuth::Manual(None),
+                Some(manual_source()),
+            )
             .await
             .unwrap_err();
         assert!(error.contains("Risk check failed"), "{error}");
@@ -442,22 +584,49 @@ mod tests {
         let (state, ledger, dir) = audited_state("trail-cancel").await;
         // A buy limit far below the market rests.
         let id = state
-            .guarded_submit_with(order(OrderType::Limit, 1.0, Some(50.0)), "paper", LiveAuth::Manual(None), Some(manual_source()))
+            .guarded_submit_with(
+                order(OrderType::Limit, 1.0, Some(50.0)),
+                "paper",
+                LiveAuth::Manual(None),
+                Some(manual_source()),
+            )
             .await
             .unwrap();
-        assert_eq!(names(&ledger), ["submitted", "risk_accepted", "broker_ack", "status"]);
+        assert_eq!(
+            names(&ledger),
+            ["submitted", "risk_accepted", "broker_ack", "status"]
+        );
         let before = trail(&ledger);
 
-        let params = ModifyParams { quantity: Some(3.0), price: Some(55.0), stop_price: None };
-        state.guarded_modify_with(&id, "paper", &params, Some(manual_source())).await.unwrap();
+        let params = ModifyParams {
+            quantity: Some(3.0),
+            price: Some(55.0),
+            stop_price: None,
+        };
+        state
+            .guarded_modify_with(&id, "paper", &params, Some(manual_source()))
+            .await
+            .unwrap();
         let ctx = AuditContext::new("user", Some(manual_source()));
-        state.otm.cancel_order_with(&id, "paper", ctx).await.unwrap();
+        state
+            .otm
+            .cancel_order_with(&id, "paper", ctx)
+            .await
+            .unwrap();
 
         let after = trail(&ledger);
         let all: Vec<&str> = after.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(
             all,
-            ["submitted", "risk_accepted", "broker_ack", "status", "modified", "cancel_requested", "cancelled"]
+            [
+                "submitted",
+                "risk_accepted",
+                "broker_ack",
+                "status",
+                "modified",
+                "cancel_requested",
+                "cancelled"
+            ]
         );
         // The earlier lines are byte for byte what they were.
         assert_eq!(&after[..before.len()], &before[..]);
@@ -472,12 +641,23 @@ mod tests {
     #[tokio::test]
     async fn an_order_from_an_automation_names_the_rule_version_hash_and_model() {
         let (state, ledger, dir) = audited_state("trail-source").await;
-        ledger.put(Kind::Automation, "rule-1", b"{\"v\":1}", "user", "create").unwrap();
-        let head = ledger.put(Kind::Automation, "rule-1", b"{\"v\":2}", "user", "edit").unwrap();
-        ledger.put(Kind::Model, "model-7", b"{}", "user", "create").unwrap();
+        ledger
+            .put(Kind::Automation, "rule-1", b"{\"v\":1}", "user", "create")
+            .unwrap();
+        let head = ledger
+            .put(Kind::Automation, "rule-1", b"{\"v\":2}", "user", "edit")
+            .unwrap();
+        ledger
+            .put(Kind::Model, "model-7", b"{}", "user", "create")
+            .unwrap();
         let source = automation_source(Some(&ledger), "rule-1", "model-7");
         state
-            .guarded_submit_with(order(OrderType::Market, 1.0, None), "paper", LiveAuth::Unattended, Some(source))
+            .guarded_submit_with(
+                order(OrderType::Market, 1.0, None),
+                "paper",
+                LiveAuth::Unattended,
+                Some(source),
+            )
             .await
             .unwrap();
         for (_, line) in trail(&ledger) {
@@ -497,12 +677,32 @@ mod tests {
         let (state, ledger, dir) = audited_state("trail-tag").await;
         let mut tagged = order(OrderType::Market, 1.0, None);
         tagged.tag = Some("copilot".into());
-        state.guarded_submit(tagged, "paper", LiveAuth::Unattended).await.unwrap();
+        state
+            .guarded_submit(tagged, "paper", LiveAuth::Unattended)
+            .await
+            .unwrap();
         // A different size: the risk engine refuses a repeat of the same order within 500 ms.
-        state.guarded_submit(order(OrderType::Market, 1.5, None), "paper", LiveAuth::Unattended).await.unwrap();
+        state
+            .guarded_submit(
+                order(OrderType::Market, 1.5, None),
+                "paper",
+                LiveAuth::Unattended,
+            )
+            .await
+            .unwrap();
         let events = trail(&ledger);
-        let submitted: Vec<&Value> = events.iter().filter(|(n, _)| n == "submitted").map(|(_, l)| l).collect();
-        assert_eq!((submitted[0]["actor"].as_str(), submitted[0]["source"]["kind"].as_str()), (Some("copilot"), Some("copilot")));
+        let submitted: Vec<&Value> = events
+            .iter()
+            .filter(|(n, _)| n == "submitted")
+            .map(|(_, l)| l)
+            .collect();
+        assert_eq!(
+            (
+                submitted[0]["actor"].as_str(),
+                submitted[0]["source"]["kind"].as_str()
+            ),
+            (Some("copilot"), Some("copilot"))
+        );
         assert_eq!(submitted[1]["source"]["kind"], "unattended");
         assert_eq!(submitted[1]["actor"], "unattributed");
         let _ = std::fs::remove_dir_all(dir);
@@ -514,7 +714,10 @@ mod tests {
         state.set_live_armed_audited(true, "user", "ui").unwrap();
         state.set_live_armed_audited(true, "user", "ui").unwrap(); // no change, no event
         state.kill_switch_as("user").await;
-        assert_eq!(names(&ledger), ["live_armed", "kill_switch", "live_disarmed", "kill_switch"]);
+        assert_eq!(
+            names(&ledger),
+            ["live_armed", "kill_switch", "live_disarmed", "kill_switch"]
+        );
         let events = trail(&ledger);
         assert_eq!(events[0].1["actor"], "user");
         assert_eq!(events[0].1["order_id"], "");
@@ -541,7 +744,12 @@ mod tests {
                 // Distinct sizes: the risk engine refuses a repeat of the same order within 500 ms.
                 let quantity = 1.0 + n as f64 * 0.01;
                 state
-                    .guarded_submit_with(order(OrderType::Market, quantity, None), "paper", LiveAuth::Manual(None), Some(manual_source()))
+                    .guarded_submit_with(
+                        order(OrderType::Market, quantity, None),
+                        "paper",
+                        LiveAuth::Manual(None),
+                        Some(manual_source()),
+                    )
                     .await
             }));
         }
@@ -552,7 +760,8 @@ mod tests {
                 let sink = sink.clone();
                 std::thread::spawn(move || {
                     for n in 0..25 {
-                        sink.record(event("", "none", "kill_switch", Some(&format!("t{t}-{n}")))).unwrap();
+                        sink.record(event("", "none", "kill_switch", Some(&format!("t{t}-{n}"))))
+                            .unwrap();
                     }
                 })
             })
@@ -566,8 +775,14 @@ mod tests {
         let events = trail(&ledger);
         // 24 orders x (submitted, risk_accepted, broker_ack, fill) + 100 thread events.
         assert_eq!(events.len(), 24 * 4 + 100);
-        let seqs: Vec<u64> = events.iter().map(|(_, l)| l["seq"].as_u64().unwrap()).collect();
-        assert!(seqs.windows(2).all(|w| w[1] == w[0] + 1), "sequence numbers must be gap free");
+        let seqs: Vec<u64> = events
+            .iter()
+            .map(|(_, l)| l["seq"].as_u64().unwrap())
+            .collect();
+        assert!(
+            seqs.windows(2).all(|w| w[1] == w[0] + 1),
+            "sequence numbers must be gap free"
+        );
         for pair in events.windows(2) {
             assert_eq!(pair[1].1["prev_hash"], pair[0].1["hash"]);
         }
@@ -582,7 +797,9 @@ mod tests {
     fn broken_ledger() -> (Ledger, std::path::PathBuf) {
         use std::os::unix::fs::PermissionsExt;
         let (ledger, dir) = temp_ledger();
-        LedgerOrderSink::with_ledger(ledger.clone()).record(event("", "x", "submitted", None)).unwrap();
+        LedgerOrderSink::with_ledger(ledger.clone())
+            .record(event("", "x", "submitted", None))
+            .unwrap();
         // Make the orders stream unwritable, like a read-only or full disk.
         let file = dir.join("streams").join("orders.jsonl");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
@@ -599,11 +816,17 @@ mod tests {
 
         let (ledger, dir) = broken_ledger();
         // Skip when the process can write anyway (running as root).
-        if LedgerOrderSink::with_ledger(ledger.clone()).record(event("", "x", "probe", None)).is_ok() {
+        if LedgerOrderSink::with_ledger(ledger.clone())
+            .record(event("", "x", "probe", None))
+            .is_ok()
+        {
             let _ = std::fs::remove_dir_all(dir);
             return;
         }
-        let otm = OrderTradeManager::new(Arc::new(RiskEngine::new(RiskConfig::default())), Arc::new(MessageBus::new()));
+        let otm = OrderTradeManager::new(
+            Arc::new(RiskEngine::new(RiskConfig::default())),
+            Arc::new(MessageBus::new()),
+        );
         let paper = Arc::new(apex_adapters::execution::paper_trading::PaperTradingAdapter::new());
         paper.update_quote(&Quote {
             symbol: Symbol("AAPL".into()),
@@ -624,12 +847,23 @@ mod tests {
         otm.set_audit_sink(Arc::new(LedgerOrderSink::with_ledger(ledger.clone())));
         let ctx = || AuditContext::new("user", Some(manual_source()));
 
-        let refused = otm.submit_order_with(order(OrderType::Market, 1.0, None), "livepaper", ctx()).await.unwrap_err();
+        let refused = otm
+            .submit_order_with(order(OrderType::Market, 1.0, None), "livepaper", ctx())
+            .await
+            .unwrap_err();
         assert!(refused.to_string().contains("was not sent"), "{refused}");
-        assert!(otm.open_orders().is_empty(), "the live order must not have been placed");
+        assert!(
+            otm.open_orders().is_empty(),
+            "the live order must not have been placed"
+        );
 
-        let accepted = otm.submit_order_with(order(OrderType::Market, 1.0, None), "paper", ctx()).await;
-        assert!(accepted.is_ok(), "paper proceeds when the audit write fails: {accepted:?}");
+        let accepted = otm
+            .submit_order_with(order(OrderType::Market, 1.0, None), "paper", ctx())
+            .await;
+        assert!(
+            accepted.is_ok(),
+            "paper proceeds when the audit write fails: {accepted:?}"
+        );
 
         let file = dir.join("streams").join("orders.jsonl");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -653,8 +887,14 @@ mod tests {
         let (state, ledger, dir) = audited_state("trail-pinned").await;
         let mut market = order(OrderType::Market, 1.0, None);
         market.tag = Some("strategy:strategies/pinned_mom.py".into());
-        crate::commands::strategy_worker::submit_and_wait(&state, "paper", market, &pinned(3)).await.unwrap();
-        let submitted = trail(&ledger).into_iter().find(|(n, _)| n == "submitted").unwrap().1;
+        crate::commands::strategy_worker::submit_and_wait(&state, "paper", market, &pinned(3))
+            .await
+            .unwrap();
+        let submitted = trail(&ledger)
+            .into_iter()
+            .find(|(n, _)| n == "submitted")
+            .unwrap()
+            .1;
         assert_eq!(submitted["actor"], "strategy");
         assert_eq!(submitted["source"]["kind"], "strategy");
         assert_eq!(submitted["source"]["id"], "strategies/pinned_mom.py");
@@ -668,11 +908,22 @@ mod tests {
         let root = std::env::temp_dir().join(format!("apex-pinned-id-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let paths = crate::commands::python_runtime::RuntimePaths::for_test(&root);
-        let provenance = crate::commands::versioned_files::Provenance { version: 4, hash: "h4".into() };
+        let provenance = crate::commands::versioned_files::Provenance {
+            version: 4,
+            hash: "h4".into(),
+        };
         for spelling in ["foo.py", "strategies/foo.py"] {
-            let full = crate::commands::strategy::normalize_strategy_path(spelling, &paths).unwrap();
-            let source = crate::commands::strategy_worker::pinned_strategy_source(&paths, &full, Some(&provenance));
-            assert_eq!((source.id.as_str(), source.version, source.hash.as_deref()), ("strategies/foo.py", Some(4), Some("h4")));
+            let full =
+                crate::commands::strategy::normalize_strategy_path(spelling, &paths).unwrap();
+            let source = crate::commands::strategy_worker::pinned_strategy_source(
+                &paths,
+                &full,
+                Some(&provenance),
+            );
+            assert_eq!(
+                (source.id.as_str(), source.version, source.hash.as_deref()),
+                ("strategies/foo.py", Some(4), Some("h4"))
+            );
         }
         // A paper session that could not be pinned says so (no invented version).
         let full = crate::commands::strategy::normalize_strategy_path("foo.py", &paths).unwrap();
@@ -686,10 +937,19 @@ mod tests {
         let (state, ledger, dir) = audited_state("trail-strategy-cancel").await;
         let mut limit = order(OrderType::Limit, 1.0, Some(50.0));
         limit.tag = Some("strategy:strategies/pinned_mom.py".into());
-        let id = state.guarded_submit_with(limit, "paper", LiveAuth::Unattended, Some(pinned(3))).await.unwrap();
-        crate::commands::strategy_worker::cancel_working_order(&state, &id, "paper", &pinned(3)).await.unwrap();
+        let id = state
+            .guarded_submit_with(limit, "paper", LiveAuth::Unattended, Some(pinned(3)))
+            .await
+            .unwrap();
+        crate::commands::strategy_worker::cancel_working_order(&state, &id, "paper", &pinned(3))
+            .await
+            .unwrap();
         let events = trail(&ledger);
-        let cancels: Vec<&Value> = events.iter().filter(|(n, _)| n.starts_with("cancel")).map(|(_, v)| v).collect();
+        let cancels: Vec<&Value> = events
+            .iter()
+            .filter(|(n, _)| n.starts_with("cancel"))
+            .map(|(_, v)| v)
+            .collect();
         assert_eq!(cancels.len(), 2);
         for cancel in cancels {
             assert_eq!(cancel["actor"], "strategy", "{cancel}");
@@ -704,31 +964,58 @@ mod tests {
     #[tokio::test]
     async fn live_orders_refused_by_the_live_guard_are_recorded_with_the_reason_and_source() {
         let (state, ledger, dir) = audited_state("trail-live-guard").await;
-        state.otm.register_execution("livepaper".into(), state.paper.clone());
+        state
+            .otm
+            .register_execution("livepaper".into(), state.paper.clone());
         let over_cap = state.live_guard.max_qty_per_order() + 1.0;
 
         // 1. Not armed (an automation tried).
-        let rule = OrderSource { kind: "automation".into(), id: "rule-9".into(), version: Some(2), ..Default::default() };
+        let rule = OrderSource {
+            kind: "automation".into(),
+            id: "rule-9".into(),
+            version: Some(2),
+            ..Default::default()
+        };
         let error = state
-            .guarded_submit_with(order(OrderType::Market, 1.0, None), "livepaper", LiveAuth::Unattended, Some(rule))
+            .guarded_submit_with(
+                order(OrderType::Market, 1.0, None),
+                "livepaper",
+                LiveAuth::Unattended,
+                Some(rule),
+            )
             .await
             .unwrap_err();
         assert!(error.contains("not armed"), "{error}");
         // 2. Armed, but a manual order nobody confirmed.
         state.live_guard.set_armed(true);
         let error = state
-            .guarded_submit_with(order(OrderType::Market, 1.0, None), "livepaper", LiveAuth::Manual(None), Some(manual_source()))
+            .guarded_submit_with(
+                order(OrderType::Market, 1.0, None),
+                "livepaper",
+                LiveAuth::Manual(None),
+                Some(manual_source()),
+            )
             .await
             .unwrap_err();
         assert!(error.contains("not confirmed"), "{error}");
         // 3. A confirmation id that was never issued.
         state
-            .guarded_submit_with(order(OrderType::Market, 1.0, None), "livepaper", LiveAuth::Manual(Some("bogus")), Some(manual_source()))
+            .guarded_submit_with(
+                order(OrderType::Market, 1.0, None),
+                "livepaper",
+                LiveAuth::Manual(Some("bogus")),
+                Some(manual_source()),
+            )
             .await
             .unwrap_err();
         // 4. Over the per-order cap.
         let error = state
-            .guarded_submit_with(order(OrderType::Market, over_cap, None), "livepaper", LiveAuth::Unattended, Some(copilot_source("turn-1")))
+            .guarded_submit_with(
+                order(OrderType::Market, over_cap, None),
+                "livepaper",
+                LiveAuth::Unattended,
+                Some(copilot_source("turn-1")),
+            )
             .await
             .unwrap_err();
         assert!(error.contains("exceeds"), "{error}");
@@ -736,20 +1023,43 @@ mod tests {
         assert!(state.otm.open_orders().is_empty(), "nothing was sent");
         assert_eq!(
             names(&ledger),
-            ["submitted", "risk_rejected", "submitted", "risk_rejected", "submitted", "risk_rejected", "submitted", "risk_rejected"]
+            [
+                "submitted",
+                "risk_rejected",
+                "submitted",
+                "risk_rejected",
+                "submitted",
+                "risk_rejected",
+                "submitted",
+                "risk_rejected"
+            ]
         );
         let events = trail(&ledger);
-        let rejected: Vec<&Value> = events.iter().filter(|(n, _)| n == "risk_rejected").map(|(_, v)| v).collect();
-        assert!(rejected[0]["data"]["reason"].as_str().unwrap().contains("not armed"));
+        let rejected: Vec<&Value> = events
+            .iter()
+            .filter(|(n, _)| n == "risk_rejected")
+            .map(|(_, v)| v)
+            .collect();
+        assert!(rejected[0]["data"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("not armed"));
         assert_eq!(rejected[0]["data"]["stage"], "live_guard");
         assert_eq!(rejected[0]["source"]["kind"], "automation");
         assert_eq!(rejected[0]["source"]["id"], "rule-9");
         assert_eq!(rejected[0]["actor"], "automation");
-        assert!(rejected[1]["data"]["reason"].as_str().unwrap().contains("not confirmed"));
+        assert!(rejected[1]["data"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("not confirmed"));
         assert_eq!(rejected[1]["actor"], "user");
         assert_eq!(rejected[3]["source"]["id"], "turn-1");
         // The refusal is tied to its own `submitted` event, which holds the full request.
-        let submitted: Vec<&Value> = events.iter().filter(|(n, _)| n == "submitted").map(|(_, v)| v).collect();
+        let submitted: Vec<&Value> = events
+            .iter()
+            .filter(|(n, _)| n == "submitted")
+            .map(|(_, v)| v)
+            .collect();
         for (sub, rej) in submitted.iter().zip(&rejected) {
             assert_eq!(sub["data"]["request_id"], rej["data"]["request_id"]);
             assert_eq!(sub["data"]["live"], true);
@@ -768,17 +1078,32 @@ mod tests {
         let (state, ledger, dir) = audited_state("trail-orphan").await;
         // A resting paper limit order, as the previous session left it.
         let id = state
-            .guarded_submit_with(order(OrderType::Limit, 1.0, Some(50.0)), "paper", LiveAuth::Manual(None), Some(manual_source()))
+            .guarded_submit_with(
+                order(OrderType::Limit, 1.0, Some(50.0)),
+                "paper",
+                LiveAuth::Manual(None),
+                Some(manual_source()),
+            )
             .await
             .unwrap();
         assert_eq!(names(&ledger).last().map(String::as_str), Some("status"));
-        let resting = state.otm.open_orders().into_iter().find(|o| o.id == id).unwrap();
+        let resting = state
+            .otm
+            .open_orders()
+            .into_iter()
+            .find(|o| o.id == id)
+            .unwrap();
         let storage = SqliteStorage::new(":memory:").unwrap();
         storage.init_schema().await.unwrap();
         storage.write_order(&resting).await.unwrap();
 
         let sink = LedgerOrderSink::with_ledger(ledger.clone());
-        assert_eq!(cancel_orphaned_paper_orders_audited(&storage, Some(&sink)).await.unwrap(), 1);
+        assert_eq!(
+            cancel_orphaned_paper_orders_audited(&storage, Some(&sink))
+                .await
+                .unwrap(),
+            1
+        );
 
         let events = trail(&ledger);
         let (name, last) = events.last().unwrap();
@@ -787,7 +1112,10 @@ mod tests {
         assert_eq!(last["actor"], "system");
         assert_eq!(last["source"]["kind"], "startup_cleanup");
         assert_eq!(last["data"]["status"], "cancelled");
-        assert!(last["data"]["reason"].as_str().unwrap().contains("previous session"));
+        assert!(last["data"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("previous session"));
         assert!(ledger.verify().ok);
         let _ = std::fs::remove_dir_all(dir);
     }

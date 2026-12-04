@@ -1299,7 +1299,10 @@ pub struct RecipeDto {
     pub steps: Vec<RecipeStepDto>,
     pub model: RecipeModelDto,
     /// "none" | "sigmoid" | "isotonic"
-    #[serde(default = "default_calibrate", deserialize_with = "null_as_none_calibration")]
+    #[serde(
+        default = "default_calibrate",
+        deserialize_with = "null_as_none_calibration"
+    )]
     pub calibrate: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,

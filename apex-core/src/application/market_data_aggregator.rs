@@ -42,7 +42,11 @@ fn claim_symbol(
     let now = std::time::Instant::now();
     let mut entry = owners.entry(symbol.to_string()).or_insert((priority, now));
     let (owner_priority, last_seen) = *entry;
-    let hold = if owner_priority == u8::MAX { PINNED_HOLD } else { SOURCE_HOLD };
+    let hold = if owner_priority == u8::MAX {
+        PINNED_HOLD
+    } else {
+        SOURCE_HOLD
+    };
     if owner_priority > priority && now.duration_since(last_seen) < hold {
         return false;
     }
@@ -151,7 +155,8 @@ impl MarketDataAggregator {
     pub fn set_provider_override(&self, symbol: &str, adapter_id: Option<&str>) {
         match adapter_id {
             Some(id) => {
-                self.provider_overrides.insert(symbol.to_string(), id.to_string());
+                self.provider_overrides
+                    .insert(symbol.to_string(), id.to_string());
             }
             None => {
                 self.provider_overrides.remove(symbol);
@@ -211,15 +216,22 @@ impl MarketDataAggregator {
             .write()
             .expect("requested symbols lock poisoned")
             .retain(|s| !symbols.contains(s));
-        let adapters: Vec<Arc<dyn MarketDataPort>> =
-            self.adapters.read().expect("adapters lock poisoned").clone();
+        let adapters: Vec<Arc<dyn MarketDataPort>> = self
+            .adapters
+            .read()
+            .expect("adapters lock poisoned")
+            .clone();
         for adapter in adapters {
             if !adapter.releases_on_unsubscribe() {
                 continue;
             }
             let id = adapter.adapter_id().to_string();
             let owned: Vec<Symbol> = match self.subscribed_symbols.get_mut(&id) {
-                Some(mut known) => symbols.iter().filter(|s| known.remove(&s.0)).cloned().collect(),
+                Some(mut known) => symbols
+                    .iter()
+                    .filter(|s| known.remove(&s.0))
+                    .cloned()
+                    .collect(),
                 None => continue,
             };
             if owned.is_empty() {
@@ -233,7 +245,8 @@ impl MarketDataAggregator {
 
     /// Stop tracking symbols nobody else needs.
     pub async fn unsubscribe(&self, symbols: &[Symbol]) {
-        self.unsubscribe_except(symbols, &std::collections::HashSet::new()).await;
+        self.unsubscribe_except(symbols, &std::collections::HashSet::new())
+            .await;
     }
 
     /// Symbols requested through `start` so far.
@@ -287,8 +300,11 @@ impl MarketDataAggregator {
         }
 
         // Snapshot so the lock is never held across an await point.
-        let adapters: Vec<Arc<dyn MarketDataPort>> =
-            self.adapters.read().expect("adapters lock poisoned").clone();
+        let adapters: Vec<Arc<dyn MarketDataPort>> = self
+            .adapters
+            .read()
+            .expect("adapters lock poisoned")
+            .clone();
 
         for adapter in &adapters {
             if !adapter.subscription_ready() {
@@ -351,7 +367,11 @@ impl MarketDataAggregator {
             let source_priority = self.source_priority.clone();
             let active_symbols = self.active_symbols.clone();
             let adapter_generation = self.adapter_generation.clone();
-            let my_generation = self.adapter_generation.get(&adapter_id).map(|g| *g).unwrap_or(0);
+            let my_generation = self
+                .adapter_generation
+                .get(&adapter_id)
+                .map(|g| *g)
+                .unwrap_or(0);
             let provider_overrides = self.provider_overrides.clone();
             let symbol_sources = self.symbol_sources.clone();
             let priority = adapter.priority();
@@ -410,7 +430,11 @@ impl MarketDataAggregator {
                     if !claim_symbol(&source_priority, &symbol_key, effective) {
                         continue; // a higher-priority feed is live for this symbol
                     }
-                    if symbol_sources.get(&symbol_key).map(|v| v.as_str() != adapter_id).unwrap_or(true) {
+                    if symbol_sources
+                        .get(&symbol_key)
+                        .map(|v| v.as_str() != adapter_id)
+                        .unwrap_or(true)
+                    {
                         symbol_sources.insert(symbol_key.clone(), adapter_id.clone());
                     }
 
@@ -782,16 +806,31 @@ mod tests {
     #[test]
     fn higher_priority_feed_blocks_fallback_until_it_goes_quiet() {
         let owners = DashMap::new();
-        assert!(claim_symbol(&owners, "RELIANCE.NS", 0), "fallback may tick first");
-        assert!(claim_symbol(&owners, "RELIANCE.NS", 1), "broker feed takes over");
-        assert!(!claim_symbol(&owners, "RELIANCE.NS", 0), "fallback is now blocked");
+        assert!(
+            claim_symbol(&owners, "RELIANCE.NS", 0),
+            "fallback may tick first"
+        );
+        assert!(
+            claim_symbol(&owners, "RELIANCE.NS", 1),
+            "broker feed takes over"
+        );
+        assert!(
+            !claim_symbol(&owners, "RELIANCE.NS", 0),
+            "fallback is now blocked"
+        );
         assert!(claim_symbol(&owners, "RELIANCE.NS", 1));
-        assert!(claim_symbol(&owners, "AAPL", 0), "other symbols are unaffected");
+        assert!(
+            claim_symbol(&owners, "AAPL", 0),
+            "other symbols are unaffected"
+        );
 
         // Once the broker feed has been quiet past the hold time, the fallback resumes.
         owners.insert(
             "RELIANCE.NS".to_string(),
-            (1, std::time::Instant::now() - SOURCE_HOLD - Duration::from_secs(1)),
+            (
+                1,
+                std::time::Instant::now() - SOURCE_HOLD - Duration::from_secs(1),
+            ),
         );
         assert!(claim_symbol(&owners, "RELIANCE.NS", 0));
     }
@@ -824,8 +863,12 @@ mod tests {
             .unwrap()
             .extend([wanted.clone(), other.clone()]);
         let keep: std::collections::HashSet<String> = ["RELIANCE.NS".to_string()].into();
-        agg.unsubscribe_except(&[wanted.clone(), other.clone()], &keep).await;
-        assert!(agg.active_symbols.contains_key("RELIANCE.NS"), "a live strategy still needs it");
+        agg.unsubscribe_except(&[wanted.clone(), other.clone()], &keep)
+            .await;
+        assert!(
+            agg.active_symbols.contains_key("RELIANCE.NS"),
+            "a live strategy still needs it"
+        );
         assert!(!agg.active_symbols.contains_key("TCS.NS"));
         assert_eq!(agg.requested_symbols(), vec![wanted]);
     }
@@ -835,22 +878,44 @@ mod tests {
         struct Dummy;
         #[async_trait::async_trait]
         impl MarketDataPort for Dummy {
-            async fn subscribe(&self, _: &[Symbol]) -> Result<crate::ports::market_data::TickStream> {
+            async fn subscribe(
+                &self,
+                _: &[Symbol],
+            ) -> Result<crate::ports::market_data::TickStream> {
                 let (_tx, rx) = tokio::sync::mpsc::channel(1);
                 Ok(rx)
             }
-            async fn unsubscribe(&self, _: &[Symbol]) -> Result<()> { Ok(()) }
-            async fn get_snapshot(&self, _: &Symbol) -> Result<Quote> { anyhow::bail!("unused") }
-            async fn get_historical_ohlcv(&self, _: &Symbol, _: Timeframe, _: chrono::DateTime<Utc>, _: chrono::DateTime<Utc>) -> Result<Vec<OHLCV>> { Ok(vec![]) }
-            fn adapter_id(&self) -> &'static str { "dummy" }
-            fn health(&self) -> AdapterHealth { AdapterHealth::Healthy }
+            async fn unsubscribe(&self, _: &[Symbol]) -> Result<()> {
+                Ok(())
+            }
+            async fn get_snapshot(&self, _: &Symbol) -> Result<Quote> {
+                anyhow::bail!("unused")
+            }
+            async fn get_historical_ohlcv(
+                &self,
+                _: &Symbol,
+                _: Timeframe,
+                _: chrono::DateTime<Utc>,
+                _: chrono::DateTime<Utc>,
+            ) -> Result<Vec<OHLCV>> {
+                Ok(vec![])
+            }
+            fn adapter_id(&self) -> &'static str {
+                "dummy"
+            }
+            fn health(&self) -> AdapterHealth {
+                AdapterHealth::Healthy
+            }
         }
         let agg = MarketDataAggregator::new(Arc::new(MessageBus::new()));
         agg.add_adapter(Arc::new(Dummy));
         let first = *agg.adapter_generation.get("dummy").unwrap();
         agg.add_adapter(Arc::new(Dummy));
         let second = *agg.adapter_generation.get("dummy").unwrap();
-        assert!(second > first, "a dying stream from the first registration must be able to tell");
+        assert!(
+            second > first,
+            "a dying stream from the first registration must be able to tell"
+        );
         assert!(agg.remove_adapter("dummy").is_some());
         assert!(agg.adapter_generation.get("dummy").is_none());
     }
@@ -863,8 +928,14 @@ mod tests {
         owners.insert("A".to_string(), (1u8, long_ago(30)));
         assert!(claim_symbol(&owners, "A", 0));
         owners.insert("B".to_string(), (u8::MAX, long_ago(30)));
-        assert!(!claim_symbol(&owners, "B", 0), "pinned feed polling slowly must not flap");
+        assert!(
+            !claim_symbol(&owners, "B", 0),
+            "pinned feed polling slowly must not flap"
+        );
         owners.insert("C".to_string(), (u8::MAX, long_ago(90)));
-        assert!(claim_symbol(&owners, "C", 0), "a pinned feed that is truly dead is eventually replaced");
+        assert!(
+            claim_symbol(&owners, "C", 0),
+            "a pinned feed that is truly dead is eventually replaced"
+        );
     }
 }

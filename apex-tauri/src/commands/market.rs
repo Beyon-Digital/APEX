@@ -171,14 +171,25 @@ pub(crate) async fn search_symbols_inner(
     if let Ok(response) = state
         .http
         .get("https://query1.finance.yahoo.com/v1/finance/search")
-        .query(&[("q", query.as_str()), ("quotesCount", "10"), ("newsCount", "0")])
+        .query(&[
+            ("q", query.as_str()),
+            ("quotesCount", "10"),
+            ("newsCount", "0"),
+        ])
         .timeout(std::time::Duration::from_secs(4))
         .send()
         .await
     {
         if let Ok(body) = response.json::<serde_json::Value>().await {
-            for quote in body.get("quotes").and_then(|q| q.as_array()).into_iter().flatten() {
-                let Some(symbol) = quote.get("symbol").and_then(|s| s.as_str()) else { continue };
+            for quote in body
+                .get("quotes")
+                .and_then(|q| q.as_array())
+                .into_iter()
+                .flatten()
+            {
+                let Some(symbol) = quote.get("symbol").and_then(|s| s.as_str()) else {
+                    continue;
+                };
                 if validation::validate_symbol(symbol).is_err() {
                     continue;
                 }
@@ -186,7 +197,10 @@ pub(crate) async fn search_symbols_inner(
                     .iter()
                     .find_map(|k| quote.get(*k).and_then(|v| v.as_str()))
                     .unwrap_or_default();
-                let exchange = quote.get("exchDisp").and_then(|v| v.as_str()).unwrap_or_default();
+                let exchange = quote
+                    .get("exchDisp")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
                 results.push(SymbolSearchResultDto {
                     symbol: symbol.to_string(),
                     name: name.to_string(),
@@ -283,7 +297,9 @@ pub async fn set_symbol_provider(
             return Err(format!("Unknown data feed: {id}"));
         }
     }
-    state.aggregator.set_provider_override(&symbol, adapter_id.as_deref());
+    state
+        .aggregator
+        .set_provider_override(&symbol, adapter_id.as_deref());
     // Make sure the chosen feed is actually streaming this symbol.
     state
         .aggregator
@@ -298,7 +314,10 @@ mod feed_tests {
 
     #[test]
     fn feeds_have_friendly_names_and_quality() {
-        assert_eq!(describe_feed("yahoo"), ("Yahoo Finance".to_string(), "delayed"));
+        assert_eq!(
+            describe_feed("yahoo"),
+            ("Yahoo Finance".to_string(), "delayed")
+        );
         assert_eq!(describe_feed("zerodha_kite").1, "live");
         assert_eq!(describe_feed("binance").1, "exchange");
         assert_eq!(describe_feed("some_custom").0, "some custom");

@@ -24,17 +24,44 @@ pub async fn add_alert(
 
 /// [`add_alert`] for a named actor. The rule is versioned in the audit ledger first and the call is
 /// an activity entry (`alert.create`), whether it worked or not.
-pub(crate) async fn add_alert_as(state: &AppState, id: String, rule_json: String, actor: &str) -> Result<(), String> {
+pub(crate) async fn add_alert_as(
+    state: &AppState,
+    id: String,
+    rule_json: String,
+    actor: &str,
+) -> Result<(), String> {
     let result = add_alert_inner(state, &id, &rule_json, actor).await;
     let (summary, details) = match &result {
-        Ok(()) => (format!("Created alert {id}"), serde_json::from_str::<AlertRule>(&rule_json).ok().and_then(|r| serde_json::to_string(&r).ok())),
-        Err(error) => (format!("Could not create alert {id}"), Some(crate::commands::settings::scrub_error(error, &[]))),
+        Ok(()) => (
+            format!("Created alert {id}"),
+            serde_json::from_str::<AlertRule>(&rule_json)
+                .ok()
+                .and_then(|r| serde_json::to_string(&r).ok()),
+        ),
+        Err(error) => (
+            format!("Could not create alert {id}"),
+            Some(crate::commands::settings::scrub_error(error, &[])),
+        ),
     };
-    crate::activity::record(state, actor, "alert.create", "system", &id, &summary, result.is_ok(), details);
+    crate::activity::record(
+        state,
+        actor,
+        "alert.create",
+        "system",
+        &id,
+        &summary,
+        result.is_ok(),
+        details,
+    );
     result
 }
 
-async fn add_alert_inner(state: &AppState, id: &str, rule_json: &str, actor: &str) -> Result<(), String> {
+async fn add_alert_inner(
+    state: &AppState,
+    id: &str,
+    rule_json: &str,
+    actor: &str,
+) -> Result<(), String> {
     validation::validate_string_length(id, "alert id")?;
     validation::validate_alert_json(rule_json)?;
 
@@ -71,14 +98,31 @@ pub async fn remove_alert(rule_id: String, state: State<'_, AppState>) -> Result
 }
 
 /// [`remove_alert`] for a named actor: a delete marker in the ledger plus an `alert.delete` entry.
-pub(crate) async fn remove_alert_as(state: &AppState, rule_id: &str, actor: &str) -> Result<bool, String> {
+pub(crate) async fn remove_alert_as(
+    state: &AppState,
+    rule_id: &str,
+    actor: &str,
+) -> Result<bool, String> {
     let result = state.alert_store.remove(rule_id, actor).await;
     let (summary, ok, details) = match &result {
         Ok(true) => (format!("Deleted alert {rule_id}"), true, None),
         Ok(false) => (format!("No alert {rule_id} to delete"), false, None),
-        Err(error) => (format!("Could not delete alert {rule_id}"), false, Some(crate::commands::settings::scrub_error(error, &[]))),
+        Err(error) => (
+            format!("Could not delete alert {rule_id}"),
+            false,
+            Some(crate::commands::settings::scrub_error(error, &[])),
+        ),
     };
-    crate::activity::record(state, actor, "alert.delete", "system", rule_id, &summary, ok, details);
+    crate::activity::record(
+        state,
+        actor,
+        "alert.delete",
+        "system",
+        rule_id,
+        &summary,
+        ok,
+        details,
+    );
     result
 }
 

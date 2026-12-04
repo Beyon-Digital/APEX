@@ -32,7 +32,11 @@ pub struct OrderAuditSource {
 
 impl OrderAuditSource {
     pub fn new(kind: &str, id: &str) -> Self {
-        Self { kind: kind.into(), id: id.into(), ..Default::default() }
+        Self {
+            kind: kind.into(),
+            id: id.into(),
+            ..Default::default()
+        }
     }
 }
 
@@ -71,7 +75,11 @@ pub struct AuditContext {
 
 impl AuditContext {
     pub fn new(actor: &str, source: Option<OrderAuditSource>) -> Self {
-        Self { actor: actor.into(), source, confirmed: None }
+        Self {
+            actor: actor.into(),
+            source,
+            confirmed: None,
+        }
     }
 
     pub fn confirmed(mut self, confirmed: bool) -> Self {

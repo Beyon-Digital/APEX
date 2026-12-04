@@ -15,11 +15,29 @@ pub async fn list_broker_connections(
 
 /// Record a broker action. The entry names the broker and nothing else: no token, no key, no
 /// request token. Error texts have the given secrets and URL credentials removed.
-fn record_broker(state: &AppState, actor: &str, action: &str, broker_id: &str, done: &str, failed: &str, result: &Result<BrokerConnectionDto, String>, secrets: &[&str]) {
+fn record_broker(
+    state: &AppState,
+    actor: &str,
+    action: &str,
+    broker_id: &str,
+    done: &str,
+    failed: &str,
+    result: &Result<BrokerConnectionDto, String>,
+    secrets: &[&str],
+) {
     // The id is user supplied for failures (it may be invalid), so it is clipped like any text.
     let target: String = broker_id.chars().take(64).collect();
     match result {
-        Ok(_) => crate::activity::record(state, actor, action, "system", &target, &format!("{done} {target}"), true, None),
+        Ok(_) => crate::activity::record(
+            state,
+            actor,
+            action,
+            "system",
+            &target,
+            &format!("{done} {target}"),
+            true,
+            None,
+        ),
         Err(error) => crate::activity::record(
             state,
             actor,
@@ -50,11 +68,24 @@ pub(crate) async fn set_broker_session_as(
     actor: &str,
 ) -> Result<BrokerConnectionDto, String> {
     let result = set_broker_session_inner(state, &broker_id, &session_token).await;
-    record_broker(state, actor, "broker.session", &broker_id, "Session token set for", "Could not set the session token for", &result, &[session_token.trim()]);
+    record_broker(
+        state,
+        actor,
+        "broker.session",
+        &broker_id,
+        "Session token set for",
+        "Could not set the session token for",
+        &result,
+        &[session_token.trim()],
+    );
     result
 }
 
-async fn set_broker_session_inner(state: &AppState, broker_id: &str, session_token: &str) -> Result<BrokerConnectionDto, String> {
+async fn set_broker_session_inner(
+    state: &AppState,
+    broker_id: &str,
+    session_token: &str,
+) -> Result<BrokerConnectionDto, String> {
     let (broker_id, session_token) = (broker_id.to_string(), session_token.to_string());
     validation::validate_broker_id(&broker_id)?;
     validation::validate_session_token(&session_token)?;
@@ -88,14 +119,30 @@ pub async fn zerodha_login(
     zerodha_login_as(&state, request_token, "user").await
 }
 
-pub(crate) async fn zerodha_login_as(state: &AppState, request_token: String, actor: &str) -> Result<BrokerConnectionDto, String> {
+pub(crate) async fn zerodha_login_as(
+    state: &AppState,
+    request_token: String,
+    actor: &str,
+) -> Result<BrokerConnectionDto, String> {
     let bare = extract_request_token(&request_token);
     let result = zerodha_login_inner(state, request_token.clone()).await;
-    record_broker(state, actor, "broker.login", "zerodha", "Logged in to", "Login failed for", &result, &[bare.as_str(), request_token.trim()]);
+    record_broker(
+        state,
+        actor,
+        "broker.login",
+        "zerodha",
+        "Logged in to",
+        "Login failed for",
+        &result,
+        &[bare.as_str(), request_token.trim()],
+    );
     result
 }
 
-async fn zerodha_login_inner(state: &AppState, request_token: String) -> Result<BrokerConnectionDto, String> {
+async fn zerodha_login_inner(
+    state: &AppState,
+    request_token: String,
+) -> Result<BrokerConnectionDto, String> {
     let request_token = extract_request_token(&request_token);
     let request_token = request_token.as_str();
     if request_token.is_empty() || request_token.len() > 256 {
@@ -185,13 +232,29 @@ pub async fn clear_broker_session(
     clear_broker_session_as(&state, broker_id, "user").await
 }
 
-pub(crate) async fn clear_broker_session_as(state: &AppState, broker_id: String, actor: &str) -> Result<BrokerConnectionDto, String> {
+pub(crate) async fn clear_broker_session_as(
+    state: &AppState,
+    broker_id: String,
+    actor: &str,
+) -> Result<BrokerConnectionDto, String> {
     let result = clear_broker_session_inner(state, &broker_id);
-    record_broker(state, actor, "broker.logout", &broker_id, "Logged out of", "Could not log out of", &result, &[]);
+    record_broker(
+        state,
+        actor,
+        "broker.logout",
+        &broker_id,
+        "Logged out of",
+        "Could not log out of",
+        &result,
+        &[],
+    );
     result
 }
 
-fn clear_broker_session_inner(state: &AppState, broker_id: &str) -> Result<BrokerConnectionDto, String> {
+fn clear_broker_session_inner(
+    state: &AppState,
+    broker_id: &str,
+) -> Result<BrokerConnectionDto, String> {
     validation::validate_broker_id(broker_id)?;
 
     state
@@ -221,11 +284,15 @@ pub async fn zerodha_login_url(state: State<'_, AppState>) -> Result<String, Str
         .trim()
         .bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
             _ => format!("%{b:02X}"),
         })
         .collect();
-    Ok(format!("https://kite.zerodha.com/connect/login?v=3&api_key={encoded}"))
+    Ok(format!(
+        "https://kite.zerodha.com/connect/login?v=3&api_key={encoded}"
+    ))
 }
 
 /// Accept either a bare request token or the full redirect URL containing
@@ -249,7 +316,9 @@ mod tests {
     #[test]
     fn extracts_token_from_redirect_url() {
         assert_eq!(
-            extract_request_token("http://127.0.0.1/?action=login&type=login&status=success&request_token=abc123&x=1"),
+            extract_request_token(
+                "http://127.0.0.1/?action=login&type=login&status=success&request_token=abc123&x=1"
+            ),
             "abc123"
         );
         assert_eq!(extract_request_token("  abc123 "), "abc123");

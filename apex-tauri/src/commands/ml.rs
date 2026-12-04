@@ -1,9 +1,8 @@
 use super::{ml_datasets, ml_estimators, ml_expr, ml_features, ml_recipes, python_runtime};
 use crate::dto::{
-    CustomFeatureDto, HoldoutDto,
-    CvFoldDto, FeatureImportanceDto, LabelSpecDto, MLModelDto, MLTrainingRequestDto,
-    MLTrainingResultDto, ModelDetailDto, ModelSignalHistoryDto, ModelSignalPointDto,
-    ModelUsageDto, RecipeDto, TradingSummaryDto,
+    CustomFeatureDto, CvFoldDto, FeatureImportanceDto, HoldoutDto, LabelSpecDto, MLModelDto,
+    MLTrainingRequestDto, MLTrainingResultDto, ModelDetailDto, ModelSignalHistoryDto,
+    ModelSignalPointDto, ModelUsageDto, RecipeDto, TradingSummaryDto,
 };
 use crate::ledger::{self, Kind, Ledger, VersionRecord};
 use crate::state::AppState;
@@ -46,7 +45,9 @@ static DATA_DIRS: std::sync::Mutex<Option<HashMap<PathBuf, PathBuf>>> = std::syn
 
 fn remember_data_dir(models_dir: &Path, data_dir: &Path) {
     let mut guard = DATA_DIRS.lock().unwrap_or_else(|p| p.into_inner());
-    guard.get_or_insert_with(HashMap::new).insert(models_dir.to_path_buf(), data_dir.to_path_buf());
+    guard
+        .get_or_insert_with(HashMap::new)
+        .insert(models_dir.to_path_buf(), data_dir.to_path_buf());
 }
 
 fn data_dir_for(models_dir: &Path) -> Option<PathBuf> {
@@ -60,8 +61,10 @@ fn data_dir_for(models_dir: &Path) -> Option<PathBuf> {
 
 /// The ledger for changes. Errors when it cannot be opened: an edit that cannot be recorded is refused.
 fn model_ledger(models_dir: &Path) -> Result<Ledger, String> {
-    let data_dir = data_dir_for(models_dir).ok_or_else(|| "the models directory has no parent directory".to_string())?;
-    crate::activity::ledger_for(&data_dir).map_err(|e| format!("the audit ledger is not available: {e}"))
+    let data_dir = data_dir_for(models_dir)
+        .ok_or_else(|| "the models directory has no parent directory".to_string())?;
+    crate::activity::ledger_for(&data_dir)
+        .map_err(|e| format!("the audit ledger is not available: {e}"))
 }
 
 /// The ledger for reading, or None when this models directory has no data directory next to it yet.
@@ -233,9 +236,14 @@ fn validate_model_file(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn read_metadata_raw(models_dir: &Path, model_id: &str) -> Result<(ModelMetadataFile, Value), String> {
+fn read_metadata_raw(
+    models_dir: &Path,
+    model_id: &str,
+) -> Result<(ModelMetadataFile, Value), String> {
     validate_model_id(model_id)?;
-    if let Some(head) = model_ledger_if_known(models_dir).and_then(|l| l.head(Kind::Model, model_id)) {
+    if let Some(head) =
+        model_ledger_if_known(models_dir).and_then(|l| l.head(Kind::Model, model_id))
+    {
         if head.is_tombstone() {
             return Err(deleted_error(model_id));
         }
@@ -244,10 +252,12 @@ fn read_metadata_raw(models_dir: &Path, model_id: &str) -> Result<(ModelMetadata
     if !path.exists() {
         return Err(format!("Unknown model `{model_id}` (no metadata file)"));
     }
-    let text = fs::read_to_string(&path).map_err(|e| format!("Failed to read model metadata: {e}"))?;
-    let raw: Value = serde_json::from_str(&text).map_err(|e| format!("Failed to parse model metadata: {e}"))?;
-    let meta: ModelMetadataFile =
-        serde_json::from_value(raw.clone()).map_err(|e| format!("Failed to parse model metadata: {e}"))?;
+    let text =
+        fs::read_to_string(&path).map_err(|e| format!("Failed to read model metadata: {e}"))?;
+    let raw: Value =
+        serde_json::from_str(&text).map_err(|e| format!("Failed to parse model metadata: {e}"))?;
+    let meta: ModelMetadataFile = serde_json::from_value(raw.clone())
+        .map_err(|e| format!("Failed to parse model metadata: {e}"))?;
     Ok((meta, raw))
 }
 
@@ -266,7 +276,8 @@ fn sync_model_locked(ledger: &Ledger, models_dir: &Path, model_id: &str) -> Resu
     match ledger.head(Kind::Model, model_id) {
         None => {
             if present {
-                let bytes = fs::read(&path).map_err(|e| format!("Failed to read model metadata: {e}"))?;
+                let bytes =
+                    fs::read(&path).map_err(|e| format!("Failed to read model metadata: {e}"))?;
                 ledger.put(
                     Kind::Model,
                     model_id,
@@ -281,9 +292,14 @@ fn sync_model_locked(ledger: &Ledger, models_dir: &Path, model_id: &str) -> Resu
             if !present {
                 return Ok(true);
             }
-            let bytes = fs::read(&path).map_err(|e| format!("Failed to read model metadata: {e}"))?;
+            let bytes =
+                fs::read(&path).map_err(|e| format!("Failed to read model metadata: {e}"))?;
             let hash = Ledger::sha256_hex(&bytes);
-            let last_live = ledger.history(Kind::Model, model_id).into_iter().rev().find(|r| !r.is_tombstone());
+            let last_live = ledger
+                .history(Kind::Model, model_id)
+                .into_iter()
+                .rev()
+                .find(|r| !r.is_tombstone());
             if last_live.and_then(|r| r.content_hash).as_deref() == Some(hash.as_str()) {
                 let files = model_file_set(models_dir, model_id)?;
                 move_files(&files, &archive_dir(models_dir, model_id, head.version))?;
@@ -303,14 +319,21 @@ fn sync_model_locked(ledger: &Ledger, models_dir: &Path, model_id: &str) -> Resu
     }
 }
 
-fn sync_all_models(ledger: &Ledger, models_dir: &Path, hidden: &mut std::collections::HashSet<String>) {
+fn sync_all_models(
+    ledger: &Ledger,
+    models_dir: &Path,
+    hidden: &mut std::collections::HashSet<String>,
+) {
     let Ok(entries) = fs::read_dir(models_dir) else {
         return;
     };
     let mut ids = std::collections::BTreeSet::new();
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
-        let Some(id) = name.strip_suffix(".json").or_else(|| name.strip_suffix(".json.apexnew")) else {
+        let Some(id) = name
+            .strip_suffix(".json")
+            .or_else(|| name.strip_suffix(".json.apexnew"))
+        else {
             continue;
         };
         if validate_model_id(id).is_ok() {
@@ -323,7 +346,9 @@ fn sync_all_models(ledger: &Ledger, models_dir: &Path, hidden: &mut std::collect
                 hidden.insert(id);
             }
             Ok(false) => {}
-            Err(error) => tracing::warn!(%error, model_id = %id, "could not bring a model in step with the audit ledger"),
+            Err(error) => {
+                tracing::warn!(%error, model_id = %id, "could not bring a model in step with the audit ledger")
+            }
         }
     }
 }
@@ -340,7 +365,12 @@ fn model_file_set(models_dir: &Path, model_id: &str) -> Result<Vec<PathBuf>, Str
             artifact = models_dir.join(meta.model_file);
         }
     }
-    Ok(vec![metadata, artifact, log_path(models_dir, model_id), models_dir.join(format!("{model_id}_estimator.py"))])
+    Ok(vec![
+        metadata,
+        artifact,
+        log_path(models_dir, model_id),
+        models_dir.join(format!("{model_id}_estimator.py")),
+    ])
 }
 
 /// Move the files that exist into `dest` (created on demand). Never overwrites and never deletes.
@@ -350,11 +380,17 @@ fn move_files(files: &[PathBuf], dest: &Path) -> Result<usize, String> {
         if !file.exists() {
             continue;
         }
-        let Some(name) = file.file_name() else { continue };
-        fs::create_dir_all(dest).map_err(|e| format!("Failed to create {}: {e}", dest.display()))?;
+        let Some(name) = file.file_name() else {
+            continue;
+        };
+        fs::create_dir_all(dest)
+            .map_err(|e| format!("Failed to create {}: {e}", dest.display()))?;
         let target = dest.join(name);
         if target.exists() {
-            return Err(format!("{} already exists; refusing to overwrite it", target.display()));
+            return Err(format!(
+                "{} already exists; refusing to overwrite it",
+                target.display()
+            ));
         }
         fs::rename(file, &target).map_err(|e| format!("Failed to move {}: {e}", file.display()))?;
         moved += 1;
@@ -384,7 +420,11 @@ pub(crate) fn load_registered_models(models_dir: &Path) -> Result<Vec<MLModelDto
         if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
             continue;
         }
-        if path.file_stem().and_then(|s| s.to_str()).is_some_and(|stem| hidden.contains(stem)) {
+        if path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .is_some_and(|stem| hidden.contains(stem))
+        {
             continue;
         }
 
@@ -447,7 +487,8 @@ fn tail_chars(text: &str, max: usize) -> String {
 }
 
 fn field<T: serde::de::DeserializeOwned>(raw: &Value, key: &str) -> Option<T> {
-    raw.get(key).and_then(|v| serde_json::from_value(v.clone()).ok())
+    raw.get(key)
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
 }
 
 /// Everything about one model. Every field added after the first trainer is optional in the file;
@@ -481,7 +522,12 @@ pub(crate) fn build_detail(
     Ok(ModelDetailDto {
         model_id: model_id.to_string(),
         algorithm: meta.algorithm.clone(),
-        status: if artifact.exists() { "completed" } else { "missing_artifact" }.into(),
+        status: if artifact.exists() {
+            "completed"
+        } else {
+            "missing_artifact"
+        }
+        .into(),
         metrics: meta.clean_metrics(),
         feature_names: meta.feature_names.clone(),
         created_at: meta.created_utc.clone(),
@@ -503,7 +549,8 @@ pub(crate) fn build_detail(
         artifact_bytes,
         library_versions,
         cv_folds: field::<Vec<CvFoldDto>>(&raw, "cv_folds").unwrap_or_default(),
-        feature_importance: field::<Vec<FeatureImportanceDto>>(&raw, "feature_importance").unwrap_or_default(),
+        feature_importance: field::<Vec<FeatureImportanceDto>>(&raw, "feature_importance")
+            .unwrap_or_default(),
         trading: field::<TradingSummaryDto>(&raw, "trading"),
         log_tail,
         used_by,
@@ -512,7 +559,8 @@ pub(crate) fn build_detail(
             _ => "long_flat".to_string(),
         },
         holdout: field::<HoldoutDto>(&raw, "holdout"),
-        custom_features: field::<Vec<CustomFeatureDto>>(&raw, "custom_features").unwrap_or_default(),
+        custom_features: field::<Vec<CustomFeatureDto>>(&raw, "custom_features")
+            .unwrap_or_default(),
         context_symbols: field(&raw, "context_symbols").unwrap_or_default(),
         fee_pct: field(&raw, "fee_pct").unwrap_or(0.0),
         estimator_file: field(&raw, "estimator_file"),
@@ -561,7 +609,9 @@ pub async fn get_ml_model(
 static MODEL_FILES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn lock_model_files() -> std::sync::MutexGuard<'static, ()> {
-    MODEL_FILES.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    MODEL_FILES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub const MAX_NAME_CHARS: usize = 80;
@@ -588,8 +638,10 @@ pub(crate) fn update_model_metadata(
         return Err(deleted_error(model_id));
     }
     let path = metadata_path(models_dir, model_id);
-    let text = fs::read_to_string(&path).map_err(|_| format!("Unknown model `{model_id}` (no metadata file)"))?;
-    let mut doc: Value = serde_json::from_str(&text).map_err(|e| format!("Failed to parse model metadata: {e}"))?;
+    let text = fs::read_to_string(&path)
+        .map_err(|_| format!("Unknown model `{model_id}` (no metadata file)"))?;
+    let mut doc: Value =
+        serde_json::from_str(&text).map_err(|e| format!("Failed to parse model metadata: {e}"))?;
     let obj = doc
         .as_object_mut()
         .ok_or_else(|| "model metadata is not a JSON object".to_string())?;
@@ -598,14 +650,18 @@ pub(crate) fn update_model_metadata(
     if let Some(name) = display_name {
         let name = name.trim();
         if name.chars().count() > MAX_NAME_CHARS {
-            return Err(format!("display name is too long (max {MAX_NAME_CHARS} characters)"));
+            return Err(format!(
+                "display name is too long (max {MAX_NAME_CHARS} characters)"
+            ));
         }
         obj.insert("display_name".into(), Value::String(name.to_string()));
         changed.push("display name");
     }
     if let Some(notes) = notes {
         if notes.chars().count() > MAX_NOTES_CHARS {
-            return Err(format!("notes are too long (max {MAX_NOTES_CHARS} characters)"));
+            return Err(format!(
+                "notes are too long (max {MAX_NOTES_CHARS} characters)"
+            ));
         }
         obj.insert("notes".into(), Value::String(notes.to_string()));
         changed.push("notes");
@@ -618,7 +674,9 @@ pub(crate) fn update_model_metadata(
                 continue;
             }
             if tag.chars().count() > MAX_TAG_CHARS {
-                return Err(format!("tag `{tag}` is too long (max {MAX_TAG_CHARS} characters)"));
+                return Err(format!(
+                    "tag `{tag}` is too long (max {MAX_TAG_CHARS} characters)"
+                ));
             }
             clean.push(tag.to_string());
         }
@@ -629,9 +687,22 @@ pub(crate) fn update_model_metadata(
         changed.push("tags");
     }
 
-    let body = serde_json::to_string_pretty(&doc).map_err(|e| format!("Failed to encode metadata: {e}"))?;
-    let summary = if changed.is_empty() { "Saved without changes".to_string() } else { format!("Edited {}", changed.join(", ")) };
-    ledger::save_working_copy(&ledger, Kind::Model, model_id, &path, body.as_bytes(), actor, &summary)
+    let body = serde_json::to_string_pretty(&doc)
+        .map_err(|e| format!("Failed to encode metadata: {e}"))?;
+    let summary = if changed.is_empty() {
+        "Saved without changes".to_string()
+    } else {
+        format!("Edited {}", changed.join(", "))
+    };
+    ledger::save_working_copy(
+        &ledger,
+        Kind::Model,
+        model_id,
+        &path,
+        body.as_bytes(),
+        actor,
+        &summary,
+    )
 }
 
 /// Rename a model and edit its notes and tags. Omitted fields are left alone.
@@ -645,7 +716,13 @@ pub async fn update_ml_model(
     app_state: State<'_, AppState>,
 ) -> Result<ModelDetailDto, String> {
     update_ml_model_inner(
-        &app_state, &state.models_dir, &model_id, display_name.as_deref(), notes.as_deref(), tags.as_deref(), "user",
+        &app_state,
+        &state.models_dir,
+        &model_id,
+        display_name.as_deref(),
+        notes.as_deref(),
+        tags.as_deref(),
+        "user",
     )
 }
 
@@ -662,13 +739,30 @@ pub(crate) fn update_ml_model_inner(
         .and_then(|_| build_detail(models_dir, model_id, usages_of(state, model_id)));
     match &result {
         Ok(detail) => {
-            let label = if detail.display_name.is_empty() { model_id } else { &detail.display_name };
+            let label = if detail.display_name.is_empty() {
+                model_id
+            } else {
+                &detail.display_name
+            };
             crate::activity::record(
-                state, actor, "model.update", "model", model_id, &format!("Edited details of {label}"), true, None,
+                state,
+                actor,
+                "model.update",
+                "model",
+                model_id,
+                &format!("Edited details of {label}"),
+                true,
+                None,
             );
         }
         Err(error) => crate::activity::record(
-            state, actor, "model.update", "model", model_id, &format!("Editing {model_id} failed"), false,
+            state,
+            actor,
+            "model.update",
+            "model",
+            model_id,
+            &format!("Editing {model_id} failed"),
+            false,
             Some(error.clone()),
         ),
     }
@@ -718,11 +812,16 @@ pub(crate) fn prepare_training(
     }
     let trade_mode = request.trade_mode.as_deref().unwrap_or("long_flat");
     if !TRADE_MODES.contains(&trade_mode) {
-        return Err(format!("trade_mode must be one of {}", TRADE_MODES.join(", ")));
+        return Err(format!(
+            "trade_mode must be one of {}",
+            TRADE_MODES.join(", ")
+        ));
     }
     let holdout_pct = request.holdout_pct.unwrap_or(0.0);
     if !holdout_pct.is_finite() || !(0.0..=MAX_HOLDOUT_PCT).contains(&holdout_pct) {
-        return Err(format!("holdout_pct must be between 0 and {MAX_HOLDOUT_PCT}"));
+        return Err(format!(
+            "holdout_pct must be between 0 and {MAX_HOLDOUT_PCT}"
+        ));
     }
     if let Some(seed) = request.random_state {
         if !(0..=2_147_483_647).contains(&seed) {
@@ -761,13 +860,16 @@ pub(crate) fn prepare_training(
             .estimator_file
             .as_deref()
             .filter(|n| !n.trim().is_empty())
-            .ok_or_else(|| "algorithm `custom` needs an estimator_file (save one in the Train tab first)".to_string())?;
+            .ok_or_else(|| {
+                "algorithm `custom` needs an estimator_file (save one in the Train tab first)"
+                    .to_string()
+            })?;
         let path = ml_estimators::resolve_for_training(runtime_paths.work_root(), name)?;
         payload["estimator_file"] = serde_json::json!(name);
         payload["estimator_path"] = serde_json::json!(path.to_string_lossy());
-        let version = fs::read(&path)
-            .ok()
-            .and_then(|bytes| estimator_ledger_version(runtime_paths, name, &Ledger::sha256_hex(&bytes)));
+        let version = fs::read(&path).ok().and_then(|bytes| {
+            estimator_ledger_version(runtime_paths, name, &Ledger::sha256_hex(&bytes))
+        });
         provenance.insert("estimator_file_version".into(), serde_json::json!(version));
     }
 
@@ -776,19 +878,29 @@ pub(crate) fn prepare_training(
             .recipe
             .as_deref()
             .filter(|n| !n.trim().is_empty())
-            .ok_or_else(|| "algorithm `recipe` needs a recipe name (save one in the algorithm builder first)".to_string())?;
+            .ok_or_else(|| {
+                "algorithm `recipe` needs a recipe name (save one in the algorithm builder first)"
+                    .to_string()
+            })?;
         let recipe = ml_recipes::load_recipe(runtime_paths.work_root(), name)?;
         // The saved file may have been edited by hand; the structural rules apply again. The deep
         // check needs Python and runs in `train_core_with`.
         let issues = ml_recipes::structural_issues(&recipe);
         if !issues.is_empty() {
-            return Err(format!("Algorithm `{name}` is not valid: {}", ml_recipes::join_issues(&issues)));
+            return Err(format!(
+                "Algorithm `{name}` is not valid: {}",
+                ml_recipes::join_issues(&issues)
+            ));
         }
         // Parameters live in the recipe, so nothing the request carried applies.
         payload["hyperparams"] = serde_json::json!({});
-        payload["recipe"] = serde_json::to_value(&recipe).map_err(|e| format!("Failed to encode the recipe: {e}"))?;
+        payload["recipe"] = serde_json::to_value(&recipe)
+            .map_err(|e| format!("Failed to encode the recipe: {e}"))?;
         payload["recipe_name"] = serde_json::json!(name);
-        provenance.insert("recipe_version".into(), serde_json::json!(recipe_ledger_version(runtime_paths, name)));
+        provenance.insert(
+            "recipe_version".into(),
+            serde_json::json!(recipe_ledger_version(runtime_paths, name)),
+        );
     }
 
     let data_path;
@@ -799,12 +911,20 @@ pub(crate) fn prepare_training(
         let info = ml_datasets::read_info_version(&dir, name, request.dataset_version)?;
         provenance.insert("dataset_version".into(), serde_json::json!(info.version));
         if !info.csv_sha256.is_empty() {
-            provenance.insert("dataset_csv_sha256".into(), serde_json::json!(info.csv_sha256));
+            provenance.insert(
+                "dataset_csv_sha256".into(),
+                serde_json::json!(info.csv_sha256),
+            );
         }
         data_path = info.path.clone();
         validation::validate_path(&data_path)?;
-        if !runtime_paths.resolve_user_relative_path(&data_path).exists() {
-            return Err(format!("dataset `{name}` has no data file at {data_path}; rebuild it"));
+        if !runtime_paths
+            .resolve_user_relative_path(&data_path)
+            .exists()
+        {
+            return Err(format!(
+                "dataset `{name}` has no data file at {data_path}; rebuild it"
+            ));
         }
         // Catalog features AND the dataset's custom formulas are columns of the CSV.
         let available = ml_datasets::all_feature_columns(&info);
@@ -870,10 +990,20 @@ pub(crate) fn prepare_training(
 
 /// The ledger version of a custom estimator file whose content is `sha256`: the newest version of the
 /// file's object with that content. None when the ledger has no such version.
-fn estimator_ledger_version(runtime_paths: &python_runtime::RuntimePaths, name: &str, sha256: &str) -> Option<u32> {
+fn estimator_ledger_version(
+    runtime_paths: &python_runtime::RuntimePaths,
+    name: &str,
+    sha256: &str,
+) -> Option<u32> {
     let ledger = crate::activity::ledger_for(runtime_paths.data_dir()).ok()?;
     let stem = name.strip_suffix(".py").unwrap_or(name);
-    [name.to_string(), format!("estimators/{name}"), stem.to_string()].iter().find_map(|id| {
+    [
+        name.to_string(),
+        format!("estimators/{name}"),
+        stem.to_string(),
+    ]
+    .iter()
+    .find_map(|id| {
         ledger
             .history(Kind::Estimator, id)
             .into_iter()
@@ -886,9 +1016,18 @@ fn estimator_ledger_version(runtime_paths: &python_runtime::RuntimePaths, name: 
 /// The ledger version of a saved recipe: its current head.
 fn recipe_ledger_version(runtime_paths: &python_runtime::RuntimePaths, name: &str) -> Option<u32> {
     let ledger = crate::activity::ledger_for(runtime_paths.data_dir()).ok()?;
-    [name.to_string(), format!("algorithms/{name}.json"), format!("{name}.json")]
-        .iter()
-        .find_map(|id| ledger.head(Kind::Recipe, id).filter(|h| !h.is_tombstone()).map(|h| h.version))
+    [
+        name.to_string(),
+        format!("algorithms/{name}.json"),
+        format!("{name}.json"),
+    ]
+    .iter()
+    .find_map(|id| {
+        ledger
+            .head(Kind::Recipe, id)
+            .filter(|h| !h.is_tombstone())
+            .map(|h| h.version)
+    })
 }
 
 /// Train a new ML model by invoking the Python trainer.
@@ -899,7 +1038,14 @@ pub async fn train_ml_model(
     runtime_paths: State<'_, python_runtime::RuntimePaths>,
     app_state: State<'_, AppState>,
 ) -> Result<MLTrainingResultDto, String> {
-    train_ml_model_inner(request, &state.models_dir, runtime_paths.inner(), &app_state, "user").await
+    train_ml_model_inner(
+        request,
+        &state.models_dir,
+        runtime_paths.inner(),
+        &app_state,
+        "user",
+    )
+    .await
 }
 
 /// Shared training implementation, also used by the copilot agent loop. `actor` is "user" or
@@ -939,31 +1085,62 @@ pub(crate) async fn train_ml_model_inner(
                 .ok()
                 .and_then(|(_, raw)| {
                     let version = raw.get("dataset_version").and_then(|v| v.as_u64())?;
-                    let sha = raw.get("dataset_csv_sha256").and_then(|v| v.as_str()).unwrap_or("");
-                    Some(format!(" version {version}{}", if sha.len() >= 12 { format!(" (csv sha256 {})", &sha[..12]) } else { String::new() }))
+                    let sha = raw
+                        .get("dataset_csv_sha256")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    Some(format!(
+                        " version {version}{}",
+                        if sha.len() >= 12 {
+                            format!(" (csv sha256 {})", &sha[..12])
+                        } else {
+                            String::new()
+                        }
+                    ))
                 })
                 .unwrap_or_default();
             crate::activity::record(
-                state, actor, "model.train", "model", &r.model_id,
-                &format!("Trained {algorithm} on {source_label}{data}{acc}"), true, None,
+                state,
+                actor,
+                "model.train",
+                "model",
+                &r.model_id,
+                &format!("Trained {algorithm} on {source_label}{data}{acc}"),
+                true,
+                None,
             );
         }
         Err(error) => crate::activity::record(
-            state, actor, "model.train", "model", "",
-            &format!("Training {algorithm} on {source_label} failed"), false, Some(error.clone()),
+            state,
+            actor,
+            "model.train",
+            "model",
+            "",
+            &format!("Training {algorithm} on {source_label} failed"),
+            false,
+            Some(error.clone()),
         ),
     }
     result
 }
 
 /// Version 1 (action "create") of a freshly trained model: the metadata the trainer wrote.
-fn register_trained_model(models_dir: &Path, model_id: &str, actor: &str) -> Result<VersionRecord, String> {
+fn register_trained_model(
+    models_dir: &Path,
+    model_id: &str,
+    actor: &str,
+) -> Result<VersionRecord, String> {
     validate_model_id(model_id)?;
     let _guard = lock_model_files();
     let bytes = fs::read(metadata_path(models_dir, model_id))
         .map_err(|e| format!("Failed to read the new model's metadata: {e}"))?;
     let doc: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    let mut summary = format!("Trained {}", doc.get("algorithm").and_then(|v| v.as_str()).unwrap_or("a model"));
+    let mut summary = format!(
+        "Trained {}",
+        doc.get("algorithm")
+            .and_then(|v| v.as_str())
+            .unwrap_or("a model")
+    );
     if let Some(name) = doc.get("dataset").and_then(|v| v.as_str()) {
         summary.push_str(&format!(" on dataset {name}"));
         if let Some(v) = doc.get("dataset_version").and_then(|v| v.as_u64()) {
@@ -979,7 +1156,14 @@ async fn train_core(
     runtime_paths: &python_runtime::RuntimePaths,
     actor: &str,
 ) -> Result<MLTrainingResultDto, String> {
-    train_core_with(request, models_dir, runtime_paths, actor, training_timeout()).await
+    train_core_with(
+        request,
+        models_dir,
+        runtime_paths,
+        actor,
+        training_timeout(),
+    )
+    .await
 }
 
 /// [`train_core`] with an explicit time limit. When it runs out the trainer process is killed and
@@ -1013,7 +1197,10 @@ pub(crate) async fn train_core_with(
     let mut command = Command::new(&python);
     command
         .current_dir(runtime_paths.work_root())
-        .env("PYTHONPATH", python_runtime::build_python_path(runtime_paths)?)
+        .env(
+            "PYTHONPATH",
+            python_runtime::build_python_path(runtime_paths)?,
+        )
         .env("PYTHONIOENCODING", "utf-8")
         .kill_on_drop(true)
         .arg("-m")
@@ -1140,7 +1327,12 @@ fn load_scoring_model(models_dir: &Path, model_id: &str) -> Result<ScoringModel,
     // columns must not be refused because an unused formula's context symbol has no bars.
     let (custom_features, context_symbols) =
         ml_features::narrow_to_used(&custom_features, &context_symbols, &meta.feature_names)?;
-    Ok(ScoringModel { meta, model_path, custom_features, context_symbols })
+    Ok(ScoringModel {
+        meta,
+        model_path,
+        custom_features,
+        context_symbols,
+    })
 }
 
 fn scoring_timeframe(meta: &ModelMetadataFile) -> &'static str {
@@ -1162,7 +1354,9 @@ pub(crate) fn max_bar_age(timeframe: &str) -> chrono::Duration {
 
 /// Timeframe (canonical, e.g. "1h") a model scores on.
 pub(crate) fn model_timeframe(models_dir: &Path, model_id: &str) -> Result<&'static str, String> {
-    Ok(scoring_timeframe(&load_scoring_model(models_dir, model_id)?.meta))
+    Ok(scoring_timeframe(
+        &load_scoring_model(models_dir, model_id)?.meta,
+    ))
 }
 
 /// Refresh the bars `model_signal_inner` will score on (the model's own timeframe, not daily)
@@ -1199,7 +1393,10 @@ pub(crate) async fn ensure_fresh_model_bars(
 }
 
 /// The other symbols this model's formulas read when it scores (empty for most models).
-pub(crate) fn scoring_context_symbols(models_dir: &Path, model_id: &str) -> Result<Vec<String>, String> {
+pub(crate) fn scoring_context_symbols(
+    models_dir: &Path,
+    model_id: &str,
+) -> Result<Vec<String>, String> {
     Ok(load_scoring_model(models_dir, model_id)?.context_symbols)
 }
 
@@ -1220,7 +1417,10 @@ async fn run_predictor(
     let mut command = Command::new(&python);
     command
         .current_dir(runtime_paths.work_root())
-        .env("PYTHONPATH", python_runtime::build_python_path(runtime_paths)?)
+        .env(
+            "PYTHONPATH",
+            python_runtime::build_python_path(runtime_paths)?,
+        )
         .env("PYTHONIOENCODING", "utf-8")
         .arg("-m")
         .arg("ml.predict")
@@ -1229,8 +1429,15 @@ async fn run_predictor(
     // must not hang an automation or the Copilot forever. The child is killed on timeout.
     let output = ml_estimators::output_with_limit(command, PREDICT_TIMEOUT)
         .await
-        .map_err(|why| format!("{context}: the predictor {why}; the model or its estimator may be stuck"))?
-        .map_err(|e| format!("Failed to start Python predictor with {}: {e}", python.display()))?;
+        .map_err(|why| {
+            format!("{context}: the predictor {why}; the model or its estimator may be stuck")
+        })?
+        .map_err(|e| {
+            format!(
+                "Failed to start Python predictor with {}: {e}",
+                python.display()
+            )
+        })?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1287,12 +1494,24 @@ pub(crate) async fn model_signal_inner(
         ));
     }
 
-    let context_symbols = ml_features::context_symbols_needed(&model.custom_features, &model.context_symbols)?;
-    let context = ml_features::load_context_from_storage(storage, &context_symbols, timeframe.clone(), limit * 2).await?;
+    let context_symbols =
+        ml_features::context_symbols_needed(&model.custom_features, &model.context_symbols)?;
+    let context = ml_features::load_context_from_storage(
+        storage,
+        &context_symbols,
+        timeframe.clone(),
+        limit * 2,
+    )
+    .await?;
     if let Some(last) = bars.last() {
-        ml_features::check_context_fresh(&context, last.time, max_bar_age(scoring_timeframe(&model.meta)))?;
+        ml_features::check_context_fresh(
+            &context,
+            last.time,
+            max_bar_age(scoring_timeframe(&model.meta)),
+        )?;
     }
-    let features = ml_features::latest_features_with(&bars, names, &model.custom_features, &context, symbol)?;
+    let features =
+        ml_features::latest_features_with(&bars, names, &model.custom_features, &context, symbol)?;
     let stdout = run_predictor(
         runtime_paths,
         vec![
@@ -1393,10 +1612,14 @@ pub async fn model_signal_history(
     let need = ml_features::required_bars_with(names, &model.custom_features)?;
 
     let timeframe_name = scoring_timeframe(&model.meta);
-    let loaded = super::data::load_bars(&app_state, &symbol, Some(timeframe_name), n + need + 5).await?;
+    let loaded =
+        super::data::load_bars(&app_state, &symbol, Some(timeframe_name), n + need + 5).await?;
     let mut context = ml_expr::Context::new();
-    for sym in ml_features::context_symbols_needed(&model.custom_features, &model.context_symbols)? {
-        let ctx_bars = super::data::load_bars(&app_state, &sym, Some(timeframe_name), (n + need + 5) * 2).await?;
+    for sym in ml_features::context_symbols_needed(&model.custom_features, &model.context_symbols)?
+    {
+        let ctx_bars =
+            super::data::load_bars(&app_state, &sym, Some(timeframe_name), (n + need + 5) * 2)
+                .await?;
         if ctx_bars.is_empty() {
             return Err(format!("no stored bars for context symbol {sym}, which this model's custom features read; fetch its history first"));
         }
@@ -1439,7 +1662,11 @@ pub async fn model_signal_history(
             probability: batch.probabilities[k],
         })
         .collect();
-    Ok(ModelSignalHistoryDto { model_id, symbol, points })
+    Ok(ModelSignalHistoryDto {
+        model_id,
+        symbol,
+        points,
+    })
 }
 
 // ── Delete ───────────────────────────────────────────────────────────
@@ -1448,13 +1675,20 @@ pub async fn model_signal_history(
 /// artifact, training log and estimator copy to `models/archive/<id>@v<n>/`. Nothing is removed. The
 /// model disappears from the list and cannot be scored; `restore_model` brings it back. Returns whether
 /// there was a live model.
-pub(crate) fn delete_model_files(models_dir: &Path, model_id: &str, actor: &str) -> Result<bool, String> {
+pub(crate) fn delete_model_files(
+    models_dir: &Path,
+    model_id: &str,
+    actor: &str,
+) -> Result<bool, String> {
     validate_model_id(model_id)?;
     let _guard = lock_model_files();
     let ledger = model_ledger(models_dir)?;
     // Registers a model from before the ledger, so its last state is in the history before the delete.
     sync_model_locked(&ledger, models_dir, model_id)?;
-    if !ledger.head(Kind::Model, model_id).is_some_and(|h| !h.is_tombstone()) {
+    if !ledger
+        .head(Kind::Model, model_id)
+        .is_some_and(|h| !h.is_tombstone())
+    {
         return Ok(false);
     }
     let files = model_file_set(models_dir, model_id)?;
@@ -1499,8 +1733,9 @@ pub(crate) fn restore_model_files(
         None => return Err("Say which version to restore".into()),
     };
     let bytes = ledger.content(Kind::Model, model_id, target)?;
-    let meta: ModelMetadataFile = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("Version {target} of `{model_id}` does not hold readable model metadata: {e}"))?;
+    let meta: ModelMetadataFile = serde_json::from_slice(&bytes).map_err(|e| {
+        format!("Version {target} of `{model_id}` does not hold readable model metadata: {e}")
+    })?;
     validate_model_file(&meta.model_file)?;
 
     let path = metadata_path(models_dir, model_id);
@@ -1508,32 +1743,53 @@ pub(crate) fn restore_model_files(
     let archive = archive_dir(models_dir, model_id, head.version);
     if head.is_tombstone() {
         if !archive.is_dir() {
-            return Err(format!("The archived files of `{model_id}` were not found at {}", archive.display()));
+            return Err(format!(
+                "The archived files of `{model_id}` were not found at {}",
+                archive.display()
+            ));
         }
-        for name in [meta.model_file.clone(), format!("{model_id}.log"), format!("{model_id}_estimator.py")] {
+        for name in [
+            meta.model_file.clone(),
+            format!("{model_id}.log"),
+            format!("{model_id}_estimator.py"),
+        ] {
             let from = archive.join(&name);
             if from.exists() {
                 if models_dir.join(&name).exists() {
-                    return Err(format!("{name} already exists in the models directory; refusing to overwrite it"));
+                    return Err(format!(
+                        "{name} already exists in the models directory; refusing to overwrite it"
+                    ));
                 }
                 to_move.push(from);
             }
         }
-        if !to_move.iter().any(|f| f.file_name().and_then(|n| n.to_str()) == Some(meta.model_file.as_str()))
+        if !to_move
+            .iter()
+            .any(|f| f.file_name().and_then(|n| n.to_str()) == Some(meta.model_file.as_str()))
             && !models_dir.join(&meta.model_file).exists()
         {
-            return Err(format!("The model file {} of `{model_id}` is not in the archive", meta.model_file));
+            return Err(format!(
+                "The model file {} of `{model_id}` is not in the archive",
+                meta.model_file
+            ));
         }
         if path.exists() {
-            return Err(format!("{} already exists; refusing to overwrite it", path.display()));
+            return Err(format!(
+                "{} already exists; refusing to overwrite it",
+                path.display()
+            ));
         }
     }
 
     // Same order as a save: the new metadata beside its place first, then the ledger, then the rename.
     let pending = ledger::pending_path(&path)?;
     if pending.exists() {
-        let aside = pending.with_extension(format!("apexnew.orphan-{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
-        fs::rename(&pending, &aside).map_err(|e| format!("Failed to set aside a leftover pending file: {e}"))?;
+        let aside = pending.with_extension(format!(
+            "apexnew.orphan-{}",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        fs::rename(&pending, &aside)
+            .map_err(|e| format!("Failed to set aside a leftover pending file: {e}"))?;
     }
     {
         let mut f = fs::OpenOptions::new()
@@ -1541,20 +1797,27 @@ pub(crate) fn restore_model_files(
             .create_new(true)
             .open(&pending)
             .map_err(|e| format!("Failed to write {}: {e}", pending.display()))?;
-        std::io::Write::write_all(&mut f, &bytes).and_then(|_| f.sync_all()).map_err(|e| {
-            let _ = fs::remove_file(&pending);
-            format!("Failed to write {}: {e}", pending.display())
-        })?;
+        std::io::Write::write_all(&mut f, &bytes)
+            .and_then(|_| f.sync_all())
+            .map_err(|e| {
+                let _ = fs::remove_file(&pending);
+                format!("Failed to write {}: {e}", pending.display())
+            })?;
     }
     let undo = |e: String| {
         let _ = fs::remove_file(&pending);
         e
     };
     for from in &to_move {
-        let Some(name) = from.file_name() else { continue };
-        fs::rename(from, models_dir.join(name)).map_err(|e| undo(format!("Failed to move {} back: {e}", from.display())))?;
+        let Some(name) = from.file_name() else {
+            continue;
+        };
+        fs::rename(from, models_dir.join(name))
+            .map_err(|e| undo(format!("Failed to move {} back: {e}", from.display())))?;
     }
-    let (record, _) = ledger.restore(Kind::Model, model_id, target, actor).map_err(undo)?;
+    let (record, _) = ledger
+        .restore(Kind::Model, model_id, target, actor)
+        .map_err(undo)?;
     fs::rename(&pending, &path).map_err(|e| {
         format!("Restored as version {} in the audit ledger, but {} could not be written ({e}); it is completed the next time models are listed", record.version, path.display())
     })?;
@@ -1571,8 +1834,9 @@ pub(crate) fn restore_model(
     version: Option<u32>,
     actor: &str,
 ) -> Result<ModelDetailDto, String> {
-    let result = restore_model_files(models_dir, model_id, version, actor)
-        .and_then(|record| build_detail(models_dir, model_id, usages_of(state, model_id)).map(|d| (record, d)));
+    let result = restore_model_files(models_dir, model_id, version, actor).and_then(|record| {
+        build_detail(models_dir, model_id, usages_of(state, model_id)).map(|d| (record, d))
+    });
     match &result {
         Ok((record, _)) => crate::activity::record(
             state,
@@ -1580,12 +1844,23 @@ pub(crate) fn restore_model(
             "model.restore",
             "model",
             model_id,
-            &format!("Restored model {model_id} as version {} (from version {})", record.version, record.restored_from.unwrap_or(0)),
+            &format!(
+                "Restored model {model_id} as version {} (from version {})",
+                record.version,
+                record.restored_from.unwrap_or(0)
+            ),
             true,
             None,
         ),
         Err(error) => crate::activity::record(
-            state, actor, "model.restore", "model", model_id, &format!("Restoring {model_id} failed"), false, Some(error.clone()),
+            state,
+            actor,
+            "model.restore",
+            "model",
+            model_id,
+            &format!("Restoring {model_id} failed"),
+            false,
+            Some(error.clone()),
         ),
     }
     result.map(|(_, detail)| detail)
@@ -1646,9 +1921,17 @@ mod tests {
 
     /// Remove the whole temp root of a [`temp`] directory (the models directory and its `data` sibling).
     fn cleanup(models_dir: &Path) {
-        let root = models_dir.parent().expect("a temp models directory has a parent");
+        let root = models_dir
+            .parent()
+            .expect("a temp models directory has a parent");
         // Never remove anything but a root made by `temp`.
-        assert!(root.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("apex-ml-")), "{}", root.display());
+        assert!(
+            root.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("apex-ml-")),
+            "{}",
+            root.display()
+        );
         let _ = fs::remove_dir_all(root);
     }
 
@@ -1661,15 +1944,38 @@ mod tests {
         // Everything the old allow-list accepted still passes.
         assert!(validate_hyperparams("random_forest", &hp(json!({"n_estimators": 200, "max_depth": null, "min_samples_leaf": 3, "max_features": "sqrt", "class_weight": "balanced", "random_state": 7}))).is_ok());
         assert!(validate_hyperparams("random_forest", &hp(json!({"max_features": 0.5}))).is_ok());
-        assert!(validate_hyperparams("gradient_boosting", &hp(json!({"learning_rate": 0.05, "subsample": 0.8, "max_depth": 3}))).is_ok());
-        assert!(validate_hyperparams("logistic_regression", &hp(json!({"C": 0.5, "max_iter": 500, "class_weight": "balanced"}))).is_ok());
-        assert!(validate_hyperparams("xgboost", &hp(json!({"colsample_bytree": 0.7, "learning_rate": 0.1}))).is_ok());
+        assert!(validate_hyperparams(
+            "gradient_boosting",
+            &hp(json!({"learning_rate": 0.05, "subsample": 0.8, "max_depth": 3}))
+        )
+        .is_ok());
+        assert!(validate_hyperparams(
+            "logistic_regression",
+            &hp(json!({"C": 0.5, "max_iter": 500, "class_weight": "balanced"}))
+        )
+        .is_ok());
+        assert!(validate_hyperparams(
+            "xgboost",
+            &hp(json!({"colsample_bytree": 0.7, "learning_rate": 0.1}))
+        )
+        .is_ok());
         assert!(validate_hyperparams("random_forest", &HashMap::new()).is_ok());
         // Parameters the old list did not know are fine, and so are the new algorithms.
-        assert!(validate_hyperparams("random_forest", &hp(json!({"min_samples_split": 8, "bootstrap": false, "criterion": "entropy"}))).is_ok());
-        assert!(validate_hyperparams("hist_gradient_boosting", &hp(json!({"max_iter": 50, "l2_regularization": 1.5}))).is_ok());
+        assert!(validate_hyperparams(
+            "random_forest",
+            &hp(json!({"min_samples_split": 8, "bootstrap": false, "criterion": "entropy"}))
+        )
+        .is_ok());
+        assert!(validate_hyperparams(
+            "hist_gradient_boosting",
+            &hp(json!({"max_iter": 50, "l2_regularization": 1.5}))
+        )
+        .is_ok());
         assert!(validate_hyperparams("extra_trees", &hp(json!({"n_estimators": 50}))).is_ok());
-        assert!(validate_hyperparams("svm", &HashMap::new()).is_err(), "unknown algorithm");
+        assert!(
+            validate_hyperparams("svm", &HashMap::new()).is_err(),
+            "unknown algorithm"
+        );
 
         // Cost parameters have hard caps; the caps themselves are allowed.
         for (algo, key, cap) in [
@@ -1679,40 +1985,87 @@ mod tests {
             ("gradient_boosting", "max_depth", 200),
             ("xgboost", "max_depth", 200),
         ] {
-            assert!(validate_hyperparams(algo, &hp(json!({ key: cap }))).is_ok(), "{algo} {key}");
+            assert!(
+                validate_hyperparams(algo, &hp(json!({ key: cap }))).is_ok(),
+                "{algo} {key}"
+            );
             let err = validate_hyperparams(algo, &hp(json!({ key: cap + 1 }))).unwrap_err();
             assert!(err.contains(key) && err.contains(&cap.to_string()), "{err}");
         }
         // Objects, arrays, bad names and too many keys never reach Python.
-        for bad in [json!({"init": {"a": 1}}), json!({"n_estimators": [1, 2]}), json!({"bad key": 1}), json!({"1x": 1}), json!({"": 1})] {
-            assert!(validate_hyperparams("random_forest", &hp(bad.clone())).is_err(), "{bad}");
+        for bad in [
+            json!({"init": {"a": 1}}),
+            json!({"n_estimators": [1, 2]}),
+            json!({"bad key": 1}),
+            json!({"1x": 1}),
+            json!({"": 1}),
+        ] {
+            assert!(
+                validate_hyperparams("random_forest", &hp(bad.clone())).is_err(),
+                "{bad}"
+            );
         }
         let many: HashMap<String, Value> = (0..61).map(|i| (format!("k{i}"), json!(1))).collect();
-        assert!(validate_hyperparams("custom", &many).unwrap_err().contains("too many"));
+        assert!(validate_hyperparams("custom", &many)
+            .unwrap_err()
+            .contains("too many"));
         // Custom estimators take lists of scalars.
         assert!(validate_hyperparams("custom", &hp(json!({"weights": [1, 2, 3], "k": 4}))).is_ok());
         assert!(validate_hyperparams("custom", &hp(json!({"weights": [[1]]}))).is_err());
     }
 
-    fn param(key: &str, kind: &str, min: Option<f64>, max: Option<f64>, choices: Option<Vec<&str>>) -> crate::dto::ParamDefDto {
+    fn param(
+        key: &str,
+        kind: &str,
+        min: Option<f64>,
+        max: Option<f64>,
+        choices: Option<Vec<&str>>,
+    ) -> crate::dto::ParamDefDto {
         crate::dto::ParamDefDto {
-            key: key.into(), label: key.into(), kind: kind.into(), default: Value::Null, min, max,
-            choices: choices.map(|c| c.into_iter().map(String::from).collect()), help: String::new(),
+            key: key.into(),
+            label: key.into(),
+            kind: kind.into(),
+            default: Value::Null,
+            min,
+            max,
+            choices: choices.map(|c| c.into_iter().map(String::from).collect()),
+            help: String::new(),
         }
     }
 
     fn mini_catalog() -> Vec<crate::dto::AlgorithmDto> {
         vec![
             crate::dto::AlgorithmDto {
-                id: "random_forest".into(), label: "RF".into(), description: String::new(), accepts_extra_params: true,
+                id: "random_forest".into(),
+                label: "RF".into(),
+                description: String::new(),
+                accepts_extra_params: true,
                 params: vec![
                     param("n_estimators", "int", Some(1.0), Some(5000.0), None),
-                    param("max_features", "choice", None, None, Some(vec!["sqrt", "log2"])),
+                    param(
+                        "max_features",
+                        "choice",
+                        None,
+                        None,
+                        Some(vec!["sqrt", "log2"]),
+                    ),
                     param("bootstrap", "bool", None, None, None),
-                    param("min_weight_fraction_leaf", "float", Some(0.0), Some(0.5), None),
+                    param(
+                        "min_weight_fraction_leaf",
+                        "float",
+                        Some(0.0),
+                        Some(0.5),
+                        None,
+                    ),
                 ],
             },
-            crate::dto::AlgorithmDto { id: "custom".into(), label: "C".into(), description: String::new(), accepts_extra_params: true, params: vec![] },
+            crate::dto::AlgorithmDto {
+                id: "custom".into(),
+                label: "C".into(),
+                description: String::new(),
+                accepts_extra_params: true,
+                params: vec![],
+            },
         ]
     }
 
@@ -1721,12 +2074,27 @@ mod tests {
         let cat = mini_catalog();
         let check = |v: Value| ml_estimators::validate_with_catalog(&cat, "random_forest", &hp(v));
         assert!(check(json!({"n_estimators": 10, "max_features": "log2", "bootstrap": false, "min_weight_fraction_leaf": 0.1})).is_ok());
-        assert!(check(json!({"max_features": 3})).is_ok(), "a count is a valid max_features");
-        assert!(check(json!({"n_jobs": 8})).is_ok(), "n_jobs is clamped by the trainer, not rejected");
-        assert!(check(json!({"max_depth": null})).is_err(), "not in this mini catalog");
+        assert!(
+            check(json!({"max_features": 3})).is_ok(),
+            "a count is a valid max_features"
+        );
+        assert!(
+            check(json!({"n_jobs": 8})).is_ok(),
+            "n_jobs is clamped by the trainer, not rejected"
+        );
+        assert!(
+            check(json!({"max_depth": null})).is_err(),
+            "not in this mini catalog"
+        );
         let err = check(json!({"definitely_not_real": 1})).unwrap_err();
-        assert!(err.contains("unknown hyperparameter `definitely_not_real`"), "{err}");
-        assert!(err.contains("valid: n_estimators, max_features, bootstrap, min_weight_fraction_leaf"), "{err}");
+        assert!(
+            err.contains("unknown hyperparameter `definitely_not_real`"),
+            "{err}"
+        );
+        assert!(
+            err.contains("valid: n_estimators, max_features, bootstrap, min_weight_fraction_leaf"),
+            "{err}"
+        );
         for (bad, key) in [
             (json!({"n_estimators": 0}), "n_estimators"),
             (json!({"n_estimators": 5001}), "n_estimators"),
@@ -1734,7 +2102,10 @@ mod tests {
             (json!({"n_estimators": "10"}), "n_estimators"),
             (json!({"max_features": "auto"}), "max_features"),
             (json!({"bootstrap": 1}), "bootstrap"),
-            (json!({"min_weight_fraction_leaf": 0.9}), "min_weight_fraction_leaf"),
+            (
+                json!({"min_weight_fraction_leaf": 0.9}),
+                "min_weight_fraction_leaf",
+            ),
             (json!({"n_jobs": 0}), "n_jobs"),
             (json!({"n_jobs": 2.5}), "n_jobs"),
         ] {
@@ -1742,10 +2113,17 @@ mod tests {
             assert!(err.contains(key), "{bad}: {err}");
         }
         // An algorithm that is not installed (xgboost missing) is reported as such.
-        let err = ml_estimators::validate_with_catalog(&cat, "xgboost", &HashMap::new()).unwrap_err();
-        assert!(err.contains("not available") && err.contains("random_forest"), "{err}");
+        let err =
+            ml_estimators::validate_with_catalog(&cat, "xgboost", &HashMap::new()).unwrap_err();
+        assert!(
+            err.contains("not available") && err.contains("random_forest"),
+            "{err}"
+        );
         // Custom estimators take any parameter names.
-        assert!(ml_estimators::validate_with_catalog(&cat, "custom", &hp(json!({"anything": 1}))).is_ok());
+        assert!(
+            ml_estimators::validate_with_catalog(&cat, "custom", &hp(json!({"anything": 1})))
+                .is_ok()
+        );
     }
 
     #[test]
@@ -1834,7 +2212,9 @@ mod tests {
         doc["feature_importance"] = json!([{"feature": "ret_1", "importance": 0.7}]);
         doc["trading"] = json!({"strategy_return_pct": 4.0, "buy_hold_return_pct": 2.0, "hit_rate": 0.55, "trades": 30, "max_drawdown_pct": -3.0, "sharpe": 1.2});
         fs::write(dir.join(format!("{id}.json")), doc.to_string()).unwrap();
-        let log: String = (0..5000).map(|i| char::from(b'a' + (i % 26) as u8)).collect();
+        let log: String = (0..5000)
+            .map(|i| char::from(b'a' + (i % 26) as u8))
+            .collect();
         fs::write(dir.join(format!("{id}.log")), &log).unwrap();
 
         let d = build_detail(&dir, &id, vec![]).unwrap();
@@ -1860,20 +2240,46 @@ mod tests {
         doc["hyperparams"] = json!({"n_estimators": 50});
         fs::write(dir.join(format!("{id}.json")), doc.to_string()).unwrap();
 
-        update_model_metadata(&dir, &id, Some("  Nice name "), Some("notes here"), Some(&["x".into(), " y ".into(), "x".into(), "".into()]), "user").unwrap();
-        let after: Value = serde_json::from_str(&fs::read_to_string(dir.join(format!("{id}.json"))).unwrap()).unwrap();
+        update_model_metadata(
+            &dir,
+            &id,
+            Some("  Nice name "),
+            Some("notes here"),
+            Some(&["x".into(), " y ".into(), "x".into(), "".into()]),
+            "user",
+        )
+        .unwrap();
+        let after: Value =
+            serde_json::from_str(&fs::read_to_string(dir.join(format!("{id}.json"))).unwrap())
+                .unwrap();
         assert_eq!(after["display_name"], "Nice name");
         assert_eq!(after["notes"], "notes here");
         assert_eq!(after["tags"], json!(["x", "y"]));
         assert_eq!(after["future_field"], json!({"nested": [1, 2, 3]}));
-        for key in ["model_id", "algorithm", "feature_names", "metrics", "model_file", "created_utc", "data_path", "hyperparams", "n_splits", "target_column"] {
+        for key in [
+            "model_id",
+            "algorithm",
+            "feature_names",
+            "metrics",
+            "model_file",
+            "created_utc",
+            "data_path",
+            "hyperparams",
+            "n_splits",
+            "target_column",
+        ] {
             assert_eq!(after[key], doc[key], "{key} changed");
         }
-        assert!(!dir.join(format!("{id}.json.tmp")).exists(), "temp file left behind");
+        assert!(
+            !dir.join(format!("{id}.json.tmp")).exists(),
+            "temp file left behind"
+        );
 
         // Omitted fields stay as they are.
         update_model_metadata(&dir, &id, None, Some("only notes"), None, "user").unwrap();
-        let again: Value = serde_json::from_str(&fs::read_to_string(dir.join(format!("{id}.json"))).unwrap()).unwrap();
+        let again: Value =
+            serde_json::from_str(&fs::read_to_string(dir.join(format!("{id}.json"))).unwrap())
+                .unwrap();
         assert_eq!(again["display_name"], "Nice name");
         assert_eq!(again["notes"], "only notes");
         assert_eq!(again["tags"], json!(["x", "y"]));
@@ -1885,15 +2291,26 @@ mod tests {
         let dir = temp("limits");
         let id = write_old_model(&dir);
         let before = fs::read_to_string(dir.join(format!("{id}.json"))).unwrap();
-        assert!(update_model_metadata(&dir, &id, Some(&"n".repeat(81)), None, None, "user").is_err());
-        assert!(update_model_metadata(&dir, &id, Some(&"n".repeat(80)), None, None, "user").is_ok());
-        assert!(update_model_metadata(&dir, &id, None, Some(&"n".repeat(4001)), None, "user").is_err());
+        assert!(
+            update_model_metadata(&dir, &id, Some(&"n".repeat(81)), None, None, "user").is_err()
+        );
+        assert!(
+            update_model_metadata(&dir, &id, Some(&"n".repeat(80)), None, None, "user").is_ok()
+        );
+        assert!(
+            update_model_metadata(&dir, &id, None, Some(&"n".repeat(4001)), None, "user").is_err()
+        );
         let many: Vec<String> = (0..13).map(|i| format!("t{i}")).collect();
         assert!(update_model_metadata(&dir, &id, None, None, Some(&many), "user").is_err());
         assert!(update_model_metadata(&dir, &id, None, None, Some(&many[..12]), "user").is_ok());
-        assert!(update_model_metadata(&dir, &id, None, None, Some(&["t".repeat(31)]), "user").is_err());
+        assert!(
+            update_model_metadata(&dir, &id, None, None, Some(&["t".repeat(31)]), "user").is_err()
+        );
         assert!(update_model_metadata(&dir, "nope", Some("x"), None, None, "user").is_err());
-        assert_ne!(before, fs::read_to_string(dir.join(format!("{id}.json"))).unwrap());
+        assert_ne!(
+            before,
+            fs::read_to_string(dir.join(format!("{id}.json"))).unwrap()
+        );
         cleanup(&dir);
     }
 
@@ -1907,12 +2324,17 @@ mod tests {
             let name = format!("name-{i}");
             let notes = format!("notes-{i}");
             let (n2, o2) = (name.clone(), notes.clone());
-            let t1 = std::thread::spawn(move || update_model_metadata(&a, &ida, Some(&n2), None, None, "user"));
-            let t2 = std::thread::spawn(move || update_model_metadata(&b, &idb, None, Some(&o2), None, "user"));
+            let t1 = std::thread::spawn(move || {
+                update_model_metadata(&a, &ida, Some(&n2), None, None, "user")
+            });
+            let t2 = std::thread::spawn(move || {
+                update_model_metadata(&b, &idb, None, Some(&o2), None, "user")
+            });
             t1.join().unwrap().expect("name edit");
             t2.join().unwrap().expect("notes edit");
             let doc: Value =
-                serde_json::from_str(&fs::read_to_string(dir.join(format!("{id}.json"))).unwrap()).unwrap();
+                serde_json::from_str(&fs::read_to_string(dir.join(format!("{id}.json"))).unwrap())
+                    .unwrap();
             assert_eq!(doc["display_name"], name, "name lost on round {i}");
             assert_eq!(doc["notes"], notes, "notes lost on round {i}");
         }
@@ -1965,7 +2387,10 @@ mod tests {
         fs::write(dir.join(format!("{id}.json")), meta).unwrap();
         fs::write(dir.join(format!("{id}.joblib")), b"x").unwrap();
         // SPY is recorded and has a formula, but the model's features do not use it.
-        assert_eq!(scoring_context_symbols(&dir, id).unwrap(), vec!["QQQ".to_string()]);
+        assert_eq!(
+            scoring_context_symbols(&dir, id).unwrap(),
+            vec!["QQQ".to_string()]
+        );
         let old = write_old_model(&dir);
         assert!(scoring_context_symbols(&dir, &old).unwrap().is_empty());
     }
@@ -1999,7 +2424,13 @@ mod tests {
     #[test]
     fn parity_inference_path_equals_the_matrix_row_used_for_training() {
         let bars = synthetic_bars(200);
-        let names: Vec<String> = vec!["ret_5".into(), "rsi_14".into(), "vol_20".into(), "rsi_14_lag3".into(), "ret_1_lag1".into()];
+        let names: Vec<String> = vec![
+            "ret_5".into(),
+            "rsi_14".into(),
+            "vol_20".into(),
+            "rsi_14_lag3".into(),
+            "ret_1_lag1".into(),
+        ];
         let latest = ml_features::latest_features(&bars, &names, "TEST").unwrap();
         let matrix = ml_features::model_matrix(&bars, &names).unwrap();
         for (j, n) in names.iter().enumerate() {
@@ -2012,7 +2443,8 @@ mod tests {
         let old = r#"{"algorithm":"random_forest","data_path":"data/sample.csv","target_column":"signal","feature_columns":["a"],"hyperparams":{},"n_splits":5,"lag_periods":[1,5]}"#;
         let r: MLTrainingRequestDto = serde_json::from_str(old).unwrap();
         assert!(r.dataset.is_none() && r.return_column.is_none());
-        let minimal: MLTrainingRequestDto = serde_json::from_str(r#"{"algorithm":"xgboost","dataset":"d"}"#).unwrap();
+        let minimal: MLTrainingRequestDto =
+            serde_json::from_str(r#"{"algorithm":"xgboost","dataset":"d"}"#).unwrap();
         assert_eq!(minimal.n_splits, 5);
         assert!(minimal.lag_periods.is_empty() && minimal.feature_columns.is_empty());
         assert_eq!(minimal.dataset.as_deref(), Some("d"));
@@ -2030,8 +2462,16 @@ mod tests {
             timeframe: "1d".into(),
             bars: 200,
             features: vec!["ret_1".into()],
-            custom_features: vec![CustomFeatureDto { name: "mom".into(), expr: "ret(close, 5)".into() }],
-            label: LabelSpecDto { horizon_bars: 3, kind: "direction".into(), threshold_pct: 0.0, ..Default::default() },
+            custom_features: vec![CustomFeatureDto {
+                name: "mom".into(),
+                expr: "ret(close, 5)".into(),
+            }],
+            label: LabelSpecDto {
+                horizon_bars: 3,
+                kind: "direction".into(),
+                threshold_pct: 0.0,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let req = ml_datasets::normalize_request(&req).unwrap();
@@ -2048,17 +2488,22 @@ mod tests {
         ml_datasets::write_dataset(&ml_datasets::datasets_dir(&paths), &csv, &info).unwrap();
 
         // Default: every column of the dataset, custom ones included.
-        let request: MLTrainingRequestDto = serde_json::from_str(r#"{"algorithm":"random_forest","dataset":"ds2"}"#).unwrap();
+        let request: MLTrainingRequestDto =
+            serde_json::from_str(r#"{"algorithm":"random_forest","dataset":"ds2"}"#).unwrap();
         let p = prepare_training(&request, &models, &paths, "user").unwrap();
         assert_eq!(p.payload["feature_columns"], json!(["ret_1", "mom"]));
 
         // Explicit selection may name the custom column; unknown names are still rejected.
-        let request: MLTrainingRequestDto =
-            serde_json::from_str(r#"{"algorithm":"random_forest","dataset":"ds2","feature_columns":["mom"]}"#).unwrap();
+        let request: MLTrainingRequestDto = serde_json::from_str(
+            r#"{"algorithm":"random_forest","dataset":"ds2","feature_columns":["mom"]}"#,
+        )
+        .unwrap();
         let p = prepare_training(&request, &models, &paths, "user").unwrap();
         assert_eq!(p.payload["feature_columns"], json!(["mom"]));
-        let request: MLTrainingRequestDto =
-            serde_json::from_str(r#"{"algorithm":"random_forest","dataset":"ds2","feature_columns":["nope"]}"#).unwrap();
+        let request: MLTrainingRequestDto = serde_json::from_str(
+            r#"{"algorithm":"random_forest","dataset":"ds2","feature_columns":["nope"]}"#,
+        )
+        .unwrap();
         let err = prepare_training(&request, &models, &paths, "user").unwrap_err();
         assert!(err.contains("nope") && err.contains("mom"), "{err}");
     }
@@ -2075,19 +2520,38 @@ mod tests {
             timeframe: "1d".into(),
             bars: 200,
             features: vec!["ret_1".into(), "rsi_14".into()],
-            label: LabelSpecDto { horizon_bars: 3, kind: "direction".into(), threshold_pct: 0.0, ..Default::default() },
+            label: LabelSpecDto {
+                horizon_bars: 3,
+                kind: "direction".into(),
+                threshold_pct: 0.0,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let req = ml_datasets::normalize_request(&req).unwrap();
         let rel = ml_datasets::relative_csv_path(&paths, "ds1");
-        let (csv, info) = ml_datasets::assemble(&req, &[("AAPL".into(), synthetic_bars(120))], "user", &rel, chrono::Utc::now()).unwrap();
+        let (csv, info) = ml_datasets::assemble(
+            &req,
+            &[("AAPL".into(), synthetic_bars(120))],
+            "user",
+            &rel,
+            chrono::Utc::now(),
+        )
+        .unwrap();
         ml_datasets::write_dataset(&ml_datasets::datasets_dir(&paths), &csv, &info).unwrap();
 
-        let mut request: MLTrainingRequestDto = serde_json::from_str(r#"{"algorithm":"random_forest","dataset":"ds1"}"#).unwrap();
+        let mut request: MLTrainingRequestDto =
+            serde_json::from_str(r#"{"algorithm":"random_forest","dataset":"ds1"}"#).unwrap();
         let p = prepare_training(&request, &models, &paths, "copilot").unwrap();
         assert_eq!(p.data_path, "data/datasets/ds1/v1.csv");
         assert_eq!(p.payload["provenance"]["dataset_version"], 1);
-        assert_eq!(p.payload["provenance"]["dataset_csv_sha256"].as_str().unwrap().len(), 64);
+        assert_eq!(
+            p.payload["provenance"]["dataset_csv_sha256"]
+                .as_str()
+                .unwrap()
+                .len(),
+            64
+        );
         assert_eq!(p.payload["target_column"], "target");
         assert_eq!(p.payload["return_column"], "fwd_ret");
         assert_eq!(p.payload["feature_columns"], json!(["ret_1", "rsi_14"]));
@@ -2097,17 +2561,26 @@ mod tests {
         assert_eq!(p.payload["dataset_meta"]["symbols"], json!(["AAPL"]));
 
         request.feature_columns = vec!["vol_10".into()];
-        assert!(prepare_training(&request, &models, &paths, "user").unwrap_err().contains("vol_10"));
+        assert!(prepare_training(&request, &models, &paths, "user")
+            .unwrap_err()
+            .contains("vol_10"));
         request.feature_columns.clear();
         request.dataset = Some("../x".into());
         assert!(prepare_training(&request, &models, &paths, "user").is_err());
         request.dataset = Some("missing".into());
-        assert!(prepare_training(&request, &models, &paths, "user").unwrap_err().contains("unknown dataset"));
+        assert!(prepare_training(&request, &models, &paths, "user")
+            .unwrap_err()
+            .contains("unknown dataset"));
         request.dataset = None;
-        assert!(prepare_training(&request, &models, &paths, "user").is_err(), "no data_path");
+        assert!(
+            prepare_training(&request, &models, &paths, "user").is_err(),
+            "no data_path"
+        );
         request.dataset = Some("ds1".into());
         request.hyperparams = hp(json!({"bad key": 1}));
-        assert!(prepare_training(&request, &models, &paths, "user").unwrap_err().contains("bad key"));
+        assert!(prepare_training(&request, &models, &paths, "user")
+            .unwrap_err()
+            .contains("bad key"));
         request.hyperparams.clear();
         request.n_splits = 1;
         assert!(prepare_training(&request, &models, &paths, "user").is_err());
@@ -2123,7 +2596,12 @@ mod tests {
         use crate::dto::{BuildDatasetRequestDto, LabelSpecDto};
         let repo = python_runtime::repo_root().unwrap();
         let python_root = repo.join("apex-python");
-        if !python_root.join(".venv").join("bin").join("python").exists() {
+        if !python_root
+            .join(".venv")
+            .join("bin")
+            .join("python")
+            .exists()
+        {
             eprintln!("skipping: apex-python virtualenv not found");
             return;
         }
@@ -2141,14 +2619,29 @@ mod tests {
             symbols: vec!["AAA".into(), "BBB".into()],
             timeframe: "1d".into(),
             bars: 400,
-            features: vec!["ret_1".into(), "ret_5".into(), "rsi_14".into(), "vol_10".into(), "macd_hist".into()],
-            label: LabelSpecDto { horizon_bars: 5, kind: "direction".into(), threshold_pct: 0.0, ..Default::default() },
+            features: vec![
+                "ret_1".into(),
+                "ret_5".into(),
+                "rsi_14".into(),
+                "vol_10".into(),
+                "macd_hist".into(),
+            ],
+            label: LabelSpecDto {
+                horizon_bars: 5,
+                kind: "direction".into(),
+                threshold_pct: 0.0,
+                ..Default::default()
+            },
             ..Default::default()
         })
         .unwrap();
-        let series = vec![("AAA".to_string(), synthetic_bars(400)), ("BBB".to_string(), synthetic_bars(380))];
+        let series = vec![
+            ("AAA".to_string(), synthetic_bars(400)),
+            ("BBB".to_string(), synthetic_bars(380)),
+        ];
         let rel = ml_datasets::relative_csv_path(&paths, "e2e");
-        let (csv, info) = ml_datasets::assemble(&req, &series, "user", &rel, chrono::Utc::now()).unwrap();
+        let (csv, info) =
+            ml_datasets::assemble(&req, &series, "user", &rel, chrono::Utc::now()).unwrap();
         ml_datasets::write_dataset(&ml_datasets::datasets_dir(&paths), &csv, &info).unwrap();
 
         let request: MLTrainingRequestDto = serde_json::from_value(json!({
@@ -2156,8 +2649,13 @@ mod tests {
             "hyperparams": {"n_estimators": 15, "max_depth": 4}
         }))
         .unwrap();
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let result = rt.block_on(train_core(&request, &models, &paths, "copilot")).unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let result = rt
+            .block_on(train_core(&request, &models, &paths, "copilot"))
+            .unwrap();
         assert_eq!(result.status, "completed");
         assert!(result.duration_secs.is_some());
 
@@ -2172,8 +2670,14 @@ mod tests {
         let total: f64 = detail.feature_importance.iter().map(|f| f.importance).sum();
         assert!((total - 1.0).abs() < 1e-6, "importances sum to {total}");
         assert!(detail.log_tail.contains("Fold 1"), "{}", detail.log_tail);
-        assert_eq!(detail.feature_names, vec!["ret_1", "ret_5", "rsi_14", "vol_10", "macd_hist"]);
-        assert!(load_registered_models(&models).unwrap().iter().any(|m| m.model_id == result.model_id));
+        assert_eq!(
+            detail.feature_names,
+            vec!["ret_1", "ret_5", "rsi_14", "vol_10", "macd_hist"]
+        );
+        assert!(load_registered_models(&models)
+            .unwrap()
+            .iter()
+            .any(|m| m.model_id == result.model_id));
 
         // Inference on features from the shared pipeline: batch == single for the last bar.
         let model = load_scoring_model(&models, &result.model_id).unwrap();
@@ -2182,11 +2686,19 @@ mod tests {
         let single_features = ml_features::latest_features(&bars, names, "AAA").unwrap();
         let (idx, rows) = scorable_rows(&bars, names, 30).unwrap();
         assert_eq!(*idx.last().unwrap(), 299);
-        let rt2 = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let rt2 = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         let single: PredictorCliResult = serde_json::from_str(
             &rt2.block_on(run_predictor(
                 &paths,
-                vec!["--model-path".into(), model.model_path.clone().into_os_string(), "--features-json".into(), serde_json::to_string(&single_features).unwrap().into()],
+                vec![
+                    "--model-path".into(),
+                    model.model_path.clone().into_os_string(),
+                    "--features-json".into(),
+                    serde_json::to_string(&single_features).unwrap().into(),
+                ],
                 "e2e",
             ))
             .unwrap(),
@@ -2195,7 +2707,12 @@ mod tests {
         let batch: PredictorBatchResult = serde_json::from_str(
             &rt2.block_on(run_predictor(
                 &paths,
-                vec!["--model-path".into(), model.model_path.clone().into_os_string(), "--features-matrix-json".into(), serde_json::to_string(&rows).unwrap().into()],
+                vec![
+                    "--model-path".into(),
+                    model.model_path.clone().into_os_string(),
+                    "--features-matrix-json".into(),
+                    serde_json::to_string(&rows).unwrap().into(),
+                ],
                 "e2e",
             ))
             .unwrap(),
@@ -2206,43 +2723,74 @@ mod tests {
         assert_eq!(single.features_used, *names);
 
         // Lag features the model never saw are not requested; an unknown one is named.
-        assert!(ml_features::latest_features(&bars, &["not_a_feature".to_string()], "AAA").unwrap_err().contains("not_a_feature"));
+        assert!(
+            ml_features::latest_features(&bars, &["not_a_feature".to_string()], "AAA")
+                .unwrap_err()
+                .contains("not_a_feature")
+        );
         cleanup(&root);
     }
 
-
     // ── Trade mode, hold-out, seeds, custom estimators ───────────────
 
-    fn build_dataset_files(paths: &python_runtime::RuntimePaths, name: &str, symbols: &[&str], bars: usize) {
+    fn build_dataset_files(
+        paths: &python_runtime::RuntimePaths,
+        name: &str,
+        symbols: &[&str],
+        bars: usize,
+    ) {
         build_dataset_files_with(paths, name, symbols, bars, json!({}));
     }
 
     /// Like [`build_dataset_files`], with extra request fields (custom_features, fee_pct, ...), built
     /// by the real builder so the CSV and the sidecar agree.
-    fn build_dataset_files_with(paths: &python_runtime::RuntimePaths, name: &str, symbols: &[&str], bars: usize, extra: Value) {
+    fn build_dataset_files_with(
+        paths: &python_runtime::RuntimePaths,
+        name: &str,
+        symbols: &[&str],
+        bars: usize,
+        extra: Value,
+    ) {
         use crate::dto::BuildDatasetRequestDto;
         let mut doc = json!({
             "name": name, "symbols": symbols, "timeframe": "1d", "bars": bars,
             "features": ["ret_1", "ret_5", "rsi_14", "vol_10", "macd_hist"],
             "label": {"horizon_bars": 5, "kind": "direction", "threshold_pct": 0.0}
         });
-        doc.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        doc.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
         let req: BuildDatasetRequestDto = serde_json::from_value(doc).unwrap();
         let req = ml_datasets::normalize_request(&req).unwrap();
-        let series: Vec<(String, Vec<apex_core::domain::models::OHLCV>)> =
-            symbols.iter().enumerate().map(|(i, s)| (s.to_string(), synthetic_bars(bars - i * 15))).collect();
+        let series: Vec<(String, Vec<apex_core::domain::models::OHLCV>)> = symbols
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.to_string(), synthetic_bars(bars - i * 15)))
+            .collect();
         let rel = ml_datasets::relative_csv_path(paths, name);
-        let (csv, info) =
-            ml_datasets::assemble_with(&req, &series, &ml_expr::Context::new(), "user", &rel, chrono::Utc::now()).unwrap();
+        let (csv, info) = ml_datasets::assemble_with(
+            &req,
+            &series,
+            &ml_expr::Context::new(),
+            "user",
+            &rel,
+            chrono::Utc::now(),
+        )
+        .unwrap();
         ml_datasets::write_dataset(&ml_datasets::datasets_dir(paths), &csv, &info).unwrap();
     }
 
     /// Change fields of a dataset's info the way a custom-feature build would have written them.
-    fn edit_sidecar(paths: &python_runtime::RuntimePaths, name: &str, edit: impl FnOnce(&mut Value)) {
+    fn edit_sidecar(
+        paths: &python_runtime::RuntimePaths,
+        name: &str,
+        edit: impl FnOnce(&mut Value),
+    ) {
         // Datasets are write-once, so "editing" one is a new version with the same rows.
         let dir = ml_datasets::datasets_dir(paths);
         let info = ml_datasets::read_info(&dir, name).unwrap();
-        let csv = fs::read_to_string(dir.join(name).join(format!("v{}.csv", info.version))).unwrap();
+        let csv =
+            fs::read_to_string(dir.join(name).join(format!("v{}.csv", info.version))).unwrap();
         let mut doc = serde_json::to_value(&info).unwrap();
         edit(&mut doc);
         let mut edited: crate::dto::DatasetInfoDto = serde_json::from_value(doc).unwrap();
@@ -2271,7 +2819,11 @@ mod tests {
     }
 
     fn block_on<F: std::future::Future>(f: F) -> F::Output {
-        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(f)
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(f)
     }
 
     #[test]
@@ -2281,12 +2833,24 @@ mod tests {
             "holdout_pct": 15.0, "random_state": 7, "hyperparams": {"k": 3}
         }))
         .unwrap();
-        assert_eq!((r.trade_mode.as_deref(), r.holdout_pct, r.random_state), (Some("long_short"), Some(15.0), Some(7)));
+        assert_eq!(
+            (r.trade_mode.as_deref(), r.holdout_pct, r.random_state),
+            (Some("long_short"), Some(15.0), Some(7))
+        );
         assert_eq!(r.estimator_file.as_deref(), Some("mine.py"));
-        let plain: MLTrainingRequestDto = serde_json::from_str(r#"{"algorithm":"random_forest","dataset":"d"}"#).unwrap();
-        assert!(plain.trade_mode.is_none() && plain.holdout_pct.is_none() && plain.estimator_file.is_none() && plain.random_state.is_none());
+        let plain: MLTrainingRequestDto =
+            serde_json::from_str(r#"{"algorithm":"random_forest","dataset":"d"}"#).unwrap();
+        assert!(
+            plain.trade_mode.is_none()
+                && plain.holdout_pct.is_none()
+                && plain.estimator_file.is_none()
+                && plain.random_state.is_none()
+        );
         let back = serde_json::to_value(&plain).unwrap();
-        assert!(back.get("trade_mode").is_none(), "unset options are not serialized");
+        assert!(
+            back.get("trade_mode").is_none(),
+            "unset options are not serialized"
+        );
         assert_eq!(MLTrainingRequestDto::default().n_splits, 5);
     }
 
@@ -2302,12 +2866,16 @@ mod tests {
             d["fee_pct"] = json!(0.1);
         });
 
-        let mut req: MLTrainingRequestDto = serde_json::from_str(r#"{"algorithm":"random_forest","dataset":"dsx"}"#).unwrap();
+        let mut req: MLTrainingRequestDto =
+            serde_json::from_str(r#"{"algorithm":"random_forest","dataset":"dsx"}"#).unwrap();
         let p = prepare_training(&req, &models, &paths, "user").unwrap();
         assert_eq!(p.payload["trade_mode"], "long_flat");
         assert_eq!(p.payload["holdout_pct"], 0.0);
         assert!(p.payload["random_state"].is_null());
-        assert_eq!(p.payload["dataset_meta"]["custom_features"], json!([{"name": "mom", "expr": "close / shift(close, 5) - 1"}]));
+        assert_eq!(
+            p.payload["dataset_meta"]["custom_features"],
+            json!([{"name": "mom", "expr": "close / shift(close, 5) - 1"}])
+        );
         assert_eq!(p.payload["dataset_meta"]["context_symbols"], json!(["SPY"]));
         assert_eq!(p.payload["dataset_meta"]["fee_pct"], 0.1);
         assert!(p.payload.get("estimator_path").is_none());
@@ -2316,35 +2884,67 @@ mod tests {
         req.holdout_pct = Some(25.0);
         req.random_state = Some(9);
         let p = prepare_training(&req, &models, &paths, "user").unwrap();
-        assert_eq!((p.payload["trade_mode"].as_str(), p.payload["holdout_pct"].as_f64(), p.payload["random_state"].as_i64()), (Some("long_short"), Some(25.0), Some(9)));
+        assert_eq!(
+            (
+                p.payload["trade_mode"].as_str(),
+                p.payload["holdout_pct"].as_f64(),
+                p.payload["random_state"].as_i64()
+            ),
+            (Some("long_short"), Some(25.0), Some(9))
+        );
 
         for (mutate, fragment) in [
-            (Box::new(|r: &mut MLTrainingRequestDto| r.trade_mode = Some("short_only".into())) as Box<dyn Fn(&mut MLTrainingRequestDto)>, "trade_mode"),
+            (
+                Box::new(|r: &mut MLTrainingRequestDto| r.trade_mode = Some("short_only".into()))
+                    as Box<dyn Fn(&mut MLTrainingRequestDto)>,
+                "trade_mode",
+            ),
             (Box::new(|r| r.holdout_pct = Some(41.0)), "holdout_pct"),
             (Box::new(|r| r.holdout_pct = Some(-1.0)), "holdout_pct"),
             (Box::new(|r| r.holdout_pct = Some(f64::NAN)), "holdout_pct"),
             (Box::new(|r| r.random_state = Some(-1)), "random_state"),
-            (Box::new(|r| r.random_state = Some(2_147_483_648)), "random_state"),
-            (Box::new(|r| r.algorithm = "svm".into()), "Unknown algorithm"),
+            (
+                Box::new(|r| r.random_state = Some(2_147_483_648)),
+                "random_state",
+            ),
+            (
+                Box::new(|r| r.algorithm = "svm".into()),
+                "Unknown algorithm",
+            ),
         ] {
             let mut bad = req.clone();
             mutate(&mut bad);
-            assert!(prepare_training(&bad, &models, &paths, "user").unwrap_err().contains(fragment), "{fragment}");
+            assert!(
+                prepare_training(&bad, &models, &paths, "user")
+                    .unwrap_err()
+                    .contains(fragment),
+                "{fragment}"
+            );
         }
         req.holdout_pct = Some(40.0);
-        assert!(prepare_training(&req, &models, &paths, "user").is_ok(), "40 is allowed");
+        assert!(
+            prepare_training(&req, &models, &paths, "user").is_ok(),
+            "40 is allowed"
+        );
 
         // Custom estimators need a saved file, found by exact name inside <work root>/estimators.
         req.algorithm = "custom".into();
-        assert!(prepare_training(&req, &models, &paths, "user").unwrap_err().contains("estimator_file"));
+        assert!(prepare_training(&req, &models, &paths, "user")
+            .unwrap_err()
+            .contains("estimator_file"));
         req.estimator_file = Some("../evil.py".into());
         assert!(prepare_training(&req, &models, &paths, "user").is_err());
         req.estimator_file = Some("mine.py".into());
-        assert!(prepare_training(&req, &models, &paths, "user").unwrap_err().contains("not found"));
+        assert!(prepare_training(&req, &models, &paths, "user")
+            .unwrap_err()
+            .contains("not found"));
         ml_estimators::write_file(&root, "mine.py", ml_estimators::ESTIMATOR_TEMPLATE).unwrap();
         let p = prepare_training(&req, &models, &paths, "user").unwrap();
         assert_eq!(p.payload["estimator_file"], "mine.py");
-        assert_eq!(p.payload["estimator_path"].as_str().unwrap(), root.join("estimators").join("mine.py").to_string_lossy());
+        assert_eq!(
+            p.payload["estimator_path"].as_str().unwrap(),
+            root.join("estimators").join("mine.py").to_string_lossy()
+        );
         cleanup(&root);
     }
 
@@ -2354,7 +2954,11 @@ mod tests {
         let id = write_old_model(&dir);
         let old = build_detail(&dir, &id, vec![]).unwrap();
         assert_eq!(old.trade_mode, "long_flat");
-        assert!(old.holdout.is_none() && old.custom_features.is_empty() && old.context_symbols.is_empty());
+        assert!(
+            old.holdout.is_none()
+                && old.custom_features.is_empty()
+                && old.context_symbols.is_empty()
+        );
         assert_eq!(old.fee_pct, 0.0);
         assert!(old.estimator_file.is_none());
 
@@ -2371,7 +2975,10 @@ mod tests {
         let d = build_detail(&dir, &id, vec![]).unwrap();
         assert_eq!(d.trade_mode, "long_short");
         let h = d.holdout.unwrap();
-        assert_eq!((h.rows, h.accuracy, h.baseline_accuracy), (40, 0.55, Some(0.5)));
+        assert_eq!(
+            (h.rows, h.accuracy, h.baseline_accuracy),
+            (40, 0.55, Some(0.5))
+        );
         assert_eq!(h.trading.unwrap().trades, 12);
         assert_eq!(d.custom_features.len(), 1);
         assert_eq!(d.custom_features[0].name, "mom");
@@ -2388,7 +2995,14 @@ mod tests {
         assert!(d.holdout.is_none());
         // And the serialized detail has the field names the UI reads.
         let wire = serde_json::to_value(&d).unwrap();
-        for key in ["trade_mode", "holdout", "custom_features", "context_symbols", "fee_pct", "estimator_file"] {
+        for key in [
+            "trade_mode",
+            "holdout",
+            "custom_features",
+            "context_symbols",
+            "fee_pct",
+            "estimator_file",
+        ] {
             assert!(wire.get(key).is_some(), "{key}");
         }
         cleanup(&dir);
@@ -2398,7 +3012,11 @@ mod tests {
     fn deleting_a_model_also_removes_its_estimator_copy() {
         let dir = temp("delete-copy");
         let id = write_old_model(&dir);
-        fs::write(dir.join(format!("{id}_estimator.py")), "def make_estimator(p): pass\n").unwrap();
+        fs::write(
+            dir.join(format!("{id}_estimator.py")),
+            "def make_estimator(p): pass\n",
+        )
+        .unwrap();
         fs::write(dir.join("other_estimator.py"), "keep").unwrap();
         assert!(delete_model_files(&dir, &id, "user").unwrap());
         assert!(!dir.join(format!("{id}_estimator.py")).exists());
@@ -2418,26 +3036,56 @@ mod tests {
 
     #[test]
     fn a_slow_training_run_is_stopped_with_a_clear_message() {
-        let Some((root, paths, models)) = python_root("timeout") else { return };
+        let Some((root, paths, models)) = python_root("timeout") else {
+            return;
+        };
         build_dataset_files(&paths, "slow", &["AAA"], 300);
-        let request: MLTrainingRequestDto = serde_json::from_value(json!({"algorithm": "random_forest", "dataset": "slow", "n_splits": 3})).unwrap();
-        let err = block_on(train_core_with(&request, &models, &paths, "user", std::time::Duration::from_millis(50))).unwrap_err();
-        assert!(err.contains("longer than 50 ms") && err.contains("was stopped"), "{err}");
-        assert!(fs::read_dir(&models).unwrap().next().is_none(), "a stopped run leaves no model behind");
+        let request: MLTrainingRequestDto = serde_json::from_value(
+            json!({"algorithm": "random_forest", "dataset": "slow", "n_splits": 3}),
+        )
+        .unwrap();
+        let err = block_on(train_core_with(
+            &request,
+            &models,
+            &paths,
+            "user",
+            std::time::Duration::from_millis(50),
+        ))
+        .unwrap_err();
+        assert!(
+            err.contains("longer than 50 ms") && err.contains("was stopped"),
+            "{err}"
+        );
+        assert!(
+            fs::read_dir(&models).unwrap().next().is_none(),
+            "a stopped run leaves no model behind"
+        );
         cleanup(&root);
     }
 
     #[test]
     fn unknown_hyperparameters_fail_before_a_trainer_is_started() {
-        let Some((root, paths, models)) = python_root("badkey") else { return };
+        let Some((root, paths, models)) = python_root("badkey") else {
+            return;
+        };
         build_dataset_files(&paths, "bk", &["AAA"], 200);
         let request: MLTrainingRequestDto = serde_json::from_value(json!({
             "algorithm": "random_forest", "dataset": "bk", "hyperparams": {"learning_rate": 0.1}
         }))
         .unwrap();
         // A zero-length limit would fail with "stopped" if a trainer were started.
-        let err = block_on(train_core_with(&request, &models, &paths, "user", std::time::Duration::from_millis(1))).unwrap_err();
-        assert!(err.contains("unknown hyperparameter `learning_rate`") && err.contains("n_estimators"), "{err}");
+        let err = block_on(train_core_with(
+            &request,
+            &models,
+            &paths,
+            "user",
+            std::time::Duration::from_millis(1),
+        ))
+        .unwrap_err();
+        assert!(
+            err.contains("unknown hyperparameter `learning_rate`") && err.contains("n_estimators"),
+            "{err}"
+        );
         // A parameter the old list never allowed passes the catalog check and trains.
         let ok: MLTrainingRequestDto = serde_json::from_value(json!({
             "algorithm": "extra_trees", "dataset": "bk", "n_splits": 3, "random_state": 11,
@@ -2448,14 +3096,19 @@ mod tests {
         let d = build_detail(&models, &r.model_id, vec![]).unwrap();
         assert_eq!(d.algorithm, "extra_trees");
         assert_eq!(d.hyperparams["criterion"], "entropy");
-        assert_eq!(d.hyperparams["n_jobs"], 4, "n_jobs is clamped, never passed through");
+        assert_eq!(
+            d.hyperparams["n_jobs"], 4,
+            "n_jobs is clamped, never passed through"
+        );
         assert_eq!(d.hyperparams["random_state"], 11);
         cleanup(&root);
     }
 
     #[test]
     fn trade_mode_holdout_and_the_dataset_recipe_reach_the_model_detail() {
-        let Some((root, paths, models)) = python_root("modes") else { return };
+        let Some((root, paths, models)) = python_root("modes") else {
+            return;
+        };
         // A real custom feature, so its column is in the data file as well as the sidecar.
         build_dataset_files_with(
             &paths,
@@ -2470,7 +3123,9 @@ mod tests {
         });
         let train = |extra: Value| {
             let mut req = json!({"algorithm": "random_forest", "dataset": "md", "n_splits": 3, "hyperparams": {"n_estimators": 12, "max_depth": 4}});
-            req.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            req.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
             let request: MLTrainingRequestDto = serde_json::from_value(req).unwrap();
             let r = block_on(train_core(&request, &models, &paths, "user")).unwrap();
             build_detail(&models, &r.model_id, vec![]).unwrap()
@@ -2489,14 +3144,19 @@ mod tests {
         assert!(h.rows > 0 && (0.0..=1.0).contains(&h.accuracy));
         assert!(h.baseline_accuracy.is_some());
         let t = both.trading.unwrap();
-        assert!(t.trades > plain.trading.unwrap().trades, "class 0 now shorts, so there are more trades");
+        assert!(
+            t.trades > plain.trading.unwrap().trades,
+            "class 0 now shorts, so there are more trades"
+        );
         assert!(both.log_tail.contains("Hold-out"), "{}", both.log_tail);
         cleanup(&root);
     }
 
     #[test]
     fn a_custom_estimator_trains_and_is_scored_from_its_copy_after_the_original_is_deleted() {
-        let Some((root, paths, models)) = python_root("custom") else { return };
+        let Some((root, paths, models)) = python_root("custom") else {
+            return;
+        };
         build_dataset_files(&paths, "cu", &["AAA", "BBB"], 300);
         // The template the UI offers is itself a working estimator.
         ml_estimators::write_file(&root, "centroid.py", ml_estimators::ESTIMATOR_TEMPLATE).unwrap();
@@ -2511,19 +3171,40 @@ mod tests {
         assert_eq!(d.estimator_file.as_deref(), Some("centroid.py"));
         assert!(d.holdout.is_some());
         let copy = models.join(format!("{}_estimator.py", r.model_id));
-        assert_eq!(fs::read_to_string(&copy).unwrap(), ml_estimators::ESTIMATOR_TEMPLATE);
-        let raw: Value = serde_json::from_str(&fs::read_to_string(models.join(format!("{}.json", r.model_id))).unwrap()).unwrap();
+        assert_eq!(
+            fs::read_to_string(&copy).unwrap(),
+            ml_estimators::ESTIMATOR_TEMPLATE
+        );
+        let raw: Value = serde_json::from_str(
+            &fs::read_to_string(models.join(format!("{}.json", r.model_id))).unwrap(),
+        )
+        .unwrap();
         assert_eq!(raw["estimator_sha256"].as_str().unwrap().len(), 64);
-        assert_eq!(raw["estimator_copy"], format!("{}_estimator.py", r.model_id));
+        assert_eq!(
+            raw["estimator_copy"],
+            format!("{}_estimator.py", r.model_id)
+        );
 
         // Edit, then delete the original; the model must still score.
-        ml_estimators::write_file(&root, "centroid.py", "def make_estimator(params):\n    raise RuntimeError('edited')\n").unwrap();
+        ml_estimators::write_file(
+            &root,
+            "centroid.py",
+            "def make_estimator(params):\n    raise RuntimeError('edited')\n",
+        )
+        .unwrap();
         ml_estimators::remove_file(&root, "centroid.py").unwrap();
         let model = load_scoring_model(&models, &r.model_id).unwrap();
-        let features = ml_features::latest_features(&synthetic_bars(300), &model.meta.feature_names, "AAA").unwrap();
+        let features =
+            ml_features::latest_features(&synthetic_bars(300), &model.meta.feature_names, "AAA")
+                .unwrap();
         let out = block_on(run_predictor(
             &paths,
-            vec!["--model-path".into(), model.model_path.clone().into_os_string(), "--features-json".into(), serde_json::to_string(&features).unwrap().into()],
+            vec![
+                "--model-path".into(),
+                model.model_path.clone().into_os_string(),
+                "--features-json".into(),
+                serde_json::to_string(&features).unwrap().into(),
+            ],
             "custom",
         ))
         .unwrap();
@@ -2539,10 +3220,20 @@ mod tests {
 
     #[test]
     fn a_broken_custom_estimator_fails_with_the_python_error() {
-        let Some((root, paths, models)) = python_root("custom-bad") else { return };
+        let Some((root, paths, models)) = python_root("custom-bad") else {
+            return;
+        };
         build_dataset_files(&paths, "cb", &["AAA"], 200);
-        ml_estimators::write_file(&root, "broken.py", "def make_estimator(params):\n    return object()\n").unwrap();
-        let request: MLTrainingRequestDto = serde_json::from_value(json!({"algorithm": "custom", "dataset": "cb", "estimator_file": "broken.py"})).unwrap();
+        ml_estimators::write_file(
+            &root,
+            "broken.py",
+            "def make_estimator(params):\n    return object()\n",
+        )
+        .unwrap();
+        let request: MLTrainingRequestDto = serde_json::from_value(
+            json!({"algorithm": "custom", "dataset": "cb", "estimator_file": "broken.py"}),
+        )
+        .unwrap();
         let err = block_on(train_core(&request, &models, &paths, "user")).unwrap_err();
         assert!(err.contains("fit()"), "{err}");
         assert!(fs::read_dir(&models).unwrap().next().is_none());
@@ -2563,17 +3254,26 @@ mod tests {
 
     #[test]
     fn old_requests_and_metadata_load_without_recipe_fields() {
-        let r: MLTrainingRequestDto = serde_json::from_str(r#"{"algorithm":"random_forest","dataset":"d"}"#).unwrap();
+        let r: MLTrainingRequestDto =
+            serde_json::from_str(r#"{"algorithm":"random_forest","dataset":"d"}"#).unwrap();
         assert!(r.recipe.is_none());
-        assert!(serde_json::to_value(&r).unwrap().get("recipe").is_none(), "unset recipe is not serialized");
-        let r: MLTrainingRequestDto = serde_json::from_str(r#"{"algorithm":"recipe","dataset":"d","recipe":"mine"}"#).unwrap();
+        assert!(
+            serde_json::to_value(&r).unwrap().get("recipe").is_none(),
+            "unset recipe is not serialized"
+        );
+        let r: MLTrainingRequestDto =
+            serde_json::from_str(r#"{"algorithm":"recipe","dataset":"d","recipe":"mine"}"#)
+                .unwrap();
         assert_eq!(r.recipe.as_deref(), Some("mine"));
 
         let dir = temp("detail-recipe");
         let id = write_old_model(&dir);
         let old = build_detail(&dir, &id, vec![]).unwrap();
         assert!(old.recipe.is_none());
-        assert!(serde_json::to_value(&old).unwrap()["recipe"].is_null(), "the UI reads recipe: null");
+        assert!(
+            serde_json::to_value(&old).unwrap()["recipe"].is_null(),
+            "the UI reads recipe: null"
+        );
 
         let mut doc: Value = serde_json::from_str(OLD_METADATA).unwrap();
         doc["algorithm"] = json!("recipe");
@@ -2583,7 +3283,10 @@ mod tests {
         let d = build_detail(&dir, &id, vec![]).unwrap();
         assert_eq!(d.algorithm, "recipe");
         assert_eq!(d.recipe.as_ref().unwrap().label, "Scaled forest");
-        assert!(load_registered_models(&dir).unwrap().iter().any(|m| m.model_id == id && m.algorithm == "recipe"));
+        assert!(load_registered_models(&dir)
+            .unwrap()
+            .iter()
+            .any(|m| m.model_id == id && m.algorithm == "recipe"));
 
         // A recipe that does not parse never hides the model.
         doc["recipe"] = json!({"name": "mine", "model": {"kind": "bagging"}});
@@ -2616,7 +3319,11 @@ mod tests {
         assert_eq!(p.payload["recipe"]["label"], "Scaled forest");
         assert_eq!(p.payload["recipe"]["model"]["kind"], "single");
         assert_eq!(p.payload["recipe"]["steps"][0]["kind"], "standard_scaler");
-        assert_eq!(p.payload["hyperparams"], json!({}), "hyperparams are forced empty");
+        assert_eq!(
+            p.payload["hyperparams"],
+            json!({}),
+            "hyperparams are forced empty"
+        );
         assert_eq!(p.payload["trade_mode"], "long_short");
         assert_eq!(p.payload["holdout_pct"], 20.0);
         assert_eq!(p.payload["random_state"], 5);
@@ -2627,12 +3334,19 @@ mod tests {
 
         // The recipe name is required, and must be a name (no path tricks).
         req.recipe = None;
-        assert!(prepare_training(&req, &models, &paths, "user").unwrap_err().contains("recipe name"));
+        assert!(prepare_training(&req, &models, &paths, "user")
+            .unwrap_err()
+            .contains("recipe name"));
         req.recipe = Some("  ".into());
-        assert!(prepare_training(&req, &models, &paths, "user").unwrap_err().contains("recipe name"));
+        assert!(prepare_training(&req, &models, &paths, "user")
+            .unwrap_err()
+            .contains("recipe name"));
         for bad in ["../mine", "mine.json", "Mine", "a/b"] {
             req.recipe = Some(bad.into());
-            assert!(prepare_training(&req, &models, &paths, "user").is_err(), "{bad}");
+            assert!(
+                prepare_training(&req, &models, &paths, "user").is_err(),
+                "{bad}"
+            );
         }
 
         // A recipe name on another algorithm is ignored; the other algorithms are untouched.
@@ -2641,7 +3355,9 @@ mod tests {
         assert!(p.payload.get("recipe").is_none() && p.payload.get("recipe_name").is_none());
         assert_eq!(p.payload["hyperparams"], json!({"n_estimators": 7}));
         plain.algorithm = "custom".into();
-        assert!(prepare_training(&plain, &models, &paths, "user").unwrap_err().contains("estimator_file"));
+        assert!(prepare_training(&plain, &models, &paths, "user")
+            .unwrap_err()
+            .contains("estimator_file"));
 
         // A hand-edited recipe file that breaks the structural rules is refused with its problems.
         let file = ml_recipes::recipes_dir(&root).join("mine.json");
@@ -2650,13 +3366,19 @@ mod tests {
         fs::write(&file, doc.to_string()).unwrap();
         req.recipe = Some("mine".into());
         let err = prepare_training(&req, &models, &paths, "user").unwrap_err();
-        assert!(err.contains("model.members") && err.contains("model.members[0].algorithm"), "{err}");
+        assert!(
+            err.contains("model.members") && err.contains("model.members[0].algorithm"),
+            "{err}"
+        );
         cleanup(&root);
     }
 
     /// A work root whose apex-python holds only the given stub modules (and the real virtualenv),
     /// to test what Rust sends and how it reads the answers without the real Python code.
-    fn stub_python_root(name: &str, files: &[(&str, &str)]) -> Option<(PathBuf, python_runtime::RuntimePaths, PathBuf)> {
+    fn stub_python_root(
+        name: &str,
+        files: &[(&str, &str)],
+    ) -> Option<(PathBuf, python_runtime::RuntimePaths, PathBuf)> {
         let repo = python_runtime::repo_root().unwrap();
         let venv = repo.join("apex-python").join(".venv");
         if !venv.join("bin").join("python").exists() {
@@ -2706,7 +3428,12 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
 
     #[test]
     fn a_recipe_is_deep_checked_then_the_trainer_gets_the_recipe_and_its_name() {
-        let Some((root, paths, models)) = stub_python_root("stub-recipe", &[("recipes.py", STUB_RECIPES), ("trainer.py", STUB_TRAINER)]) else { return };
+        let Some((root, paths, models)) = stub_python_root(
+            "stub-recipe",
+            &[("recipes.py", STUB_RECIPES), ("trainer.py", STUB_TRAINER)],
+        ) else {
+            return;
+        };
         build_dataset_files(&paths, "dst", &["AAA"], 150);
         ml_recipes::write_recipe(&root, &sample_recipe("mine")).unwrap();
         let request: MLTrainingRequestDto = serde_json::from_value(json!({
@@ -2715,7 +3442,9 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         .unwrap();
         let r = block_on(train_core(&request, &models, &paths, "user")).unwrap();
         assert_eq!(r.model_id, "m_stub");
-        let seen: Value = serde_json::from_str(&fs::read_to_string(models.join("payload.json")).unwrap()).unwrap();
+        let seen: Value =
+            serde_json::from_str(&fs::read_to_string(models.join("payload.json")).unwrap())
+                .unwrap();
         assert_eq!(seen["algorithm"], "recipe");
         assert_eq!(seen["recipe_name"], "mine");
         assert_eq!(seen["recipe"]["model"]["algorithm"], "random_forest");
@@ -2727,10 +3456,16 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         rejected.label = "reject me".into();
         ml_recipes::write_recipe(&root, &rejected).unwrap();
         fs::remove_file(models.join("payload.json")).unwrap();
-        let bad: MLTrainingRequestDto = serde_json::from_value(json!({"algorithm": "recipe", "dataset": "dst", "recipe": "rejected"})).unwrap();
+        let bad: MLTrainingRequestDto = serde_json::from_value(
+            json!({"algorithm": "recipe", "dataset": "dst", "recipe": "rejected"}),
+        )
+        .unwrap();
         let err = block_on(train_core(&bad, &models, &paths, "user")).unwrap_err();
         assert_eq!(err, "steps[0].params.k: k too big; model.members[1]: twice");
-        assert!(!models.join("payload.json").exists(), "the trainer never started");
+        assert!(
+            !models.join("payload.json").exists(),
+            "the trainer never started"
+        );
 
         // Saving goes through the same check and writes nothing when it fails.
         let err = block_on(ml_recipes::require_valid(&paths, &rejected)).unwrap_err();
@@ -2742,7 +3477,13 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
 
         // Saving goes through the check and writes the file; a failed check writes nothing.
         let state = block_on(crate::state::AppState::init(paths.clone())).expect("test AppState");
-        let saved = block_on(ml_recipes::save_inner(&state, &paths, &sample_recipe("kept"), "user")).unwrap();
+        let saved = block_on(ml_recipes::save_inner(
+            &state,
+            &paths,
+            &sample_recipe("kept"),
+            "user",
+        ))
+        .unwrap();
         assert!(saved.updated_at.is_some());
         let err = block_on(ml_recipes::save_inner(&state, &paths, &rejected, "user")).unwrap_err();
         assert!(err.contains("k too big"));
@@ -2755,8 +3496,16 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
 
     #[test]
     fn training_with_a_recipe_works_end_to_end_and_the_detail_keeps_a_copy() {
-        let Some((root, paths, models)) = python_root("recipe-e2e") else { return };
-        if !python_runtime::repo_root().unwrap().join("apex-python").join("ml").join("recipes.py").exists() {
+        let Some((root, paths, models)) = python_root("recipe-e2e") else {
+            return;
+        };
+        if !python_runtime::repo_root()
+            .unwrap()
+            .join("apex-python")
+            .join("ml")
+            .join("recipes.py")
+            .exists()
+        {
             eprintln!("skipping: apex-python/ml/recipes.py not found");
             return;
         }
@@ -2801,7 +3550,10 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
     }
 
     fn actions(history: &[VersionRecord]) -> Vec<(u32, &str)> {
-        history.iter().map(|r| (r.version, r.action.as_str())).collect()
+        history
+            .iter()
+            .map(|r| (r.version, r.action.as_str()))
+            .collect()
     }
 
     #[test]
@@ -2813,11 +3565,21 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         assert_eq!(load_registered_models(&dir).unwrap().len(), 1);
         let history = ledger.history(Kind::Model, &id);
         assert_eq!(history.len(), 1);
-        assert_eq!((history[0].action.as_str(), history[0].actor.as_str()), ("create", "system"));
-        assert_eq!(ledger.content(Kind::Model, &id, 1).unwrap(), OLD_METADATA.as_bytes(), "the original file, byte for byte");
+        assert_eq!(
+            (history[0].action.as_str(), history[0].actor.as_str()),
+            ("create", "system")
+        );
+        assert_eq!(
+            ledger.content(Kind::Model, &id, 1).unwrap(),
+            OLD_METADATA.as_bytes(),
+            "the original file, byte for byte"
+        );
         load_registered_models(&dir).unwrap();
         assert_eq!(ledger.history(Kind::Model, &id).len(), 1);
-        assert_eq!(build_detail(&dir, &id, vec![]).unwrap().ledger_version, Some(1));
+        assert_eq!(
+            build_detail(&dir, &id, vec![]).unwrap().ledger_version,
+            Some(1)
+        );
         cleanup(&dir);
     }
 
@@ -2826,27 +3588,57 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         let dir = temp("model-versions");
         let id = write_old_model(&dir);
         let rec = update_model_metadata(&dir, &id, Some("First name"), None, None, "user").unwrap();
-        assert_eq!((rec.version, rec.action.as_str(), rec.actor.as_str()), (2, "update", "user"));
-        update_model_metadata(&dir, &id, None, Some("some notes"), Some(&["a".to_string()]), "copilot").unwrap();
+        assert_eq!(
+            (rec.version, rec.action.as_str(), rec.actor.as_str()),
+            (2, "update", "user")
+        );
+        update_model_metadata(
+            &dir,
+            &id,
+            None,
+            Some("some notes"),
+            Some(&["a".to_string()]),
+            "copilot",
+        )
+        .unwrap();
         // The same edit again changes nothing and adds no version.
-        let noop = update_model_metadata(&dir, &id, None, Some("some notes"), None, "user").unwrap();
+        let noop =
+            update_model_metadata(&dir, &id, None, Some("some notes"), None, "user").unwrap();
         assert_eq!(noop.version, 3);
 
         let ledger = model_ledger_of(&dir);
         let history = ledger.history(Kind::Model, &id);
-        assert_eq!(actions(&history), vec![(1, "create"), (2, "update"), (3, "update")]);
+        assert_eq!(
+            actions(&history),
+            vec![(1, "create"), (2, "update"), (3, "update")]
+        );
         assert_eq!(history[2].actor, "copilot");
         // Version 1 is still the file as it was; 2 and 3 hold the metadata at their time.
-        assert_eq!(ledger.content(Kind::Model, &id, 1).unwrap(), OLD_METADATA.as_bytes());
-        let v2: Value = serde_json::from_slice(&ledger.content(Kind::Model, &id, 2).unwrap()).unwrap();
+        assert_eq!(
+            ledger.content(Kind::Model, &id, 1).unwrap(),
+            OLD_METADATA.as_bytes()
+        );
+        let v2: Value =
+            serde_json::from_slice(&ledger.content(Kind::Model, &id, 2).unwrap()).unwrap();
         assert_eq!(v2["display_name"], "First name");
         assert!(v2["notes"].is_null(), "the old file had no notes field");
-        let v3: Value = serde_json::from_slice(&ledger.content(Kind::Model, &id, 3).unwrap()).unwrap();
-        assert_eq!((v3["display_name"].as_str(), v3["notes"].as_str(), v3["tags"].clone()), (Some("First name"), Some("some notes"), json!(["a"])));
+        let v3: Value =
+            serde_json::from_slice(&ledger.content(Kind::Model, &id, 3).unwrap()).unwrap();
+        assert_eq!(
+            (
+                v3["display_name"].as_str(),
+                v3["notes"].as_str(),
+                v3["tags"].clone()
+            ),
+            (Some("First name"), Some("some notes"), json!(["a"]))
+        );
         // The working file is the mirror of the head.
         let on_disk = fs::read(dir.join(format!("{id}.json"))).unwrap();
         assert_eq!(on_disk, ledger.content(Kind::Model, &id, 3).unwrap());
-        assert_eq!(build_detail(&dir, &id, vec![]).unwrap().ledger_version, Some(3));
+        assert_eq!(
+            build_detail(&dir, &id, vec![]).unwrap().ledger_version,
+            Some(3)
+        );
         assert!(ledger.verify().ok);
         cleanup(&dir);
     }
@@ -2862,12 +3654,25 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         fs::write(&path, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
         update_model_metadata(&dir, &id, None, None, Some(&["t".to_string()]), "user").unwrap();
         let history = model_ledger_of(&dir).history(Kind::Model, &id);
-        assert_eq!(actions(&history), vec![(1, "create"), (2, "update"), (3, "external"), (4, "update")]);
+        assert_eq!(
+            actions(&history),
+            vec![(1, "create"), (2, "update"), (3, "external"), (4, "update")]
+        );
         assert_eq!(history[2].actor, "external");
-        let v3: Value = serde_json::from_slice(&model_ledger_of(&dir).content(Kind::Model, &id, 3).unwrap()).unwrap();
-        assert_eq!(v3["notes"], "edited in a text editor", "the hand edit is kept in the history");
-        let v4: Value = serde_json::from_slice(&model_ledger_of(&dir).content(Kind::Model, &id, 4).unwrap()).unwrap();
-        assert_eq!(v4["notes"], "edited in a text editor", "and carried into the next version");
+        let v3: Value =
+            serde_json::from_slice(&model_ledger_of(&dir).content(Kind::Model, &id, 3).unwrap())
+                .unwrap();
+        assert_eq!(
+            v3["notes"], "edited in a text editor",
+            "the hand edit is kept in the history"
+        );
+        let v4: Value =
+            serde_json::from_slice(&model_ledger_of(&dir).content(Kind::Model, &id, 4).unwrap())
+                .unwrap();
+        assert_eq!(
+            v4["notes"], "edited in a text editor",
+            "and carried into the next version"
+        );
         cleanup(&dir);
     }
 
@@ -2882,13 +3687,19 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         doc["display_name"] = json!("after the crash");
         let bytes = serde_json::to_vec_pretty(&doc).unwrap();
         let ledger = model_ledger_of(&dir);
-        ledger.put(Kind::Model, &id, &bytes, "user", "Edited display name").unwrap();
+        ledger
+            .put(Kind::Model, &id, &bytes, "user", "Edited display name")
+            .unwrap();
         fs::write(dir.join(format!("{id}.json.apexnew")), &bytes).unwrap();
         let listed = load_registered_models(&dir).unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(fs::read(dir.join(format!("{id}.json"))).unwrap(), bytes);
         assert!(!dir.join(format!("{id}.json.apexnew")).exists());
-        assert_eq!(ledger.history(Kind::Model, &id).len(), 2, "no extra version for finishing the rename");
+        assert_eq!(
+            ledger.history(Kind::Model, &id).len(),
+            2,
+            "no extra version for finishing the rename"
+        );
         cleanup(&dir);
     }
 
@@ -2897,35 +3708,71 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         let dir = temp("model-delete");
         let id = write_old_model(&dir);
         fs::write(dir.join(format!("{id}.log")), "the log").unwrap();
-        fs::write(dir.join(format!("{id}_estimator.py")), "def make_estimator(p): pass\n").unwrap();
+        fs::write(
+            dir.join(format!("{id}_estimator.py")),
+            "def make_estimator(p): pass\n",
+        )
+        .unwrap();
         fs::write(dir.join("keep.txt"), "x").unwrap();
         update_model_metadata(&dir, &id, Some("named"), None, None, "user").unwrap();
 
         assert!(delete_model_files(&dir, &id, "user").unwrap());
-        assert!(!delete_model_files(&dir, &id, "user").unwrap(), "already deleted");
+        assert!(
+            !delete_model_files(&dir, &id, "user").unwrap(),
+            "already deleted"
+        );
         // Gone from the models directory and from every reader...
-        for name in [format!("{id}.json"), format!("{id}.joblib"), format!("{id}.log"), format!("{id}_estimator.py")] {
+        for name in [
+            format!("{id}.json"),
+            format!("{id}.joblib"),
+            format!("{id}.log"),
+            format!("{id}_estimator.py"),
+        ] {
             assert!(!dir.join(&name).exists(), "{name}");
         }
         assert!(dir.join("keep.txt").exists());
         assert!(load_registered_models(&dir).unwrap().is_empty());
         let err = build_detail(&dir, &id, vec![]).unwrap_err();
         assert!(err.contains("deleted"), "{err}");
-        assert!(load_scoring_model(&dir, &id).err().unwrap().contains("deleted"));
+        assert!(load_scoring_model(&dir, &id)
+            .err()
+            .unwrap()
+            .contains("deleted"));
         assert!(model_timeframe(&dir, &id).is_err());
         // ...but every file is in the archive, named after the delete's ledger version.
         let archive = dir.join("archive").join(format!("{id}@v3"));
-        for name in [format!("{id}.json"), format!("{id}.joblib"), format!("{id}.log"), format!("{id}_estimator.py")] {
+        for name in [
+            format!("{id}.json"),
+            format!("{id}.joblib"),
+            format!("{id}.log"),
+            format!("{id}_estimator.py"),
+        ] {
             assert!(archive.join(&name).is_file(), "{name} is archived");
         }
-        assert_eq!(fs::read(archive.join(format!("{id}.joblib"))).unwrap().len(), 321, "the artifact is untouched");
+        assert_eq!(
+            fs::read(archive.join(format!("{id}.joblib")))
+                .unwrap()
+                .len(),
+            321,
+            "the artifact is untouched"
+        );
         // The ledger has the whole story and lists the model only when deleted ones are asked for.
         let ledger = model_ledger_of(&dir);
-        assert_eq!(actions(&ledger.history(Kind::Model, &id)), vec![(1, "create"), (2, "update"), (3, "delete")]);
+        assert_eq!(
+            actions(&ledger.history(Kind::Model, &id)),
+            vec![(1, "create"), (2, "update"), (3, "delete")]
+        );
         assert!(ledger.objects(Kind::Model, false).is_empty());
         let all = ledger.objects(Kind::Model, true);
-        assert_eq!((all.len(), all[0].deleted, all[0].head_version), (1, true, 3));
-        assert!(update_model_metadata(&dir, &id, Some("x"), None, None, "user").unwrap_err().contains("deleted"));
+        assert_eq!(
+            (all.len(), all[0].deleted, all[0].head_version),
+            (1, true, 3)
+        );
+        assert!(
+            update_model_metadata(&dir, &id, Some("x"), None, None, "user")
+                .unwrap_err()
+                .contains("deleted")
+        );
         cleanup(&dir);
     }
 
@@ -2938,26 +3785,44 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         delete_model_files(&dir, &id, "user").unwrap();
 
         let rec = restore_model_files(&dir, &id, None, "user").unwrap();
-        assert_eq!((rec.version, rec.action.as_str(), rec.restored_from), (4, "restore", Some(2)));
+        assert_eq!(
+            (rec.version, rec.action.as_str(), rec.restored_from),
+            (4, "restore", Some(2))
+        );
         for ext in ["json", "joblib", "log"] {
             assert!(dir.join(format!("{id}.{ext}")).is_file(), "{ext}");
         }
         let detail = build_detail(&dir, &id, vec![]).unwrap();
-        assert_eq!((detail.display_name.as_str(), detail.ledger_version), ("before delete", Some(4)));
+        assert_eq!(
+            (detail.display_name.as_str(), detail.ledger_version),
+            ("before delete", Some(4))
+        );
         assert_eq!(load_registered_models(&dir).unwrap().len(), 1);
         let ledger = model_ledger_of(&dir);
-        assert_eq!(actions(&ledger.history(Kind::Model, &id)), vec![(1, "create"), (2, "update"), (3, "delete"), (4, "restore")]);
-        assert_eq!(fs::read(dir.join(format!("{id}.json"))).unwrap(), ledger.content(Kind::Model, &id, 4).unwrap());
+        assert_eq!(
+            actions(&ledger.history(Kind::Model, &id)),
+            vec![(1, "create"), (2, "update"), (3, "delete"), (4, "restore")]
+        );
+        assert_eq!(
+            fs::read(dir.join(format!("{id}.json"))).unwrap(),
+            ledger.content(Kind::Model, &id, 4).unwrap()
+        );
         // Restoring a live model without a version is refused; a named older version is a rollback that
         // appends yet another version.
         assert!(restore_model_files(&dir, &id, None, "user").is_err());
         let back = restore_model_files(&dir, &id, Some(1), "user").unwrap();
         assert_eq!((back.version, back.restored_from), (5, Some(1)));
         assert_eq!(build_detail(&dir, &id, vec![]).unwrap().display_name, "");
-        assert!(ledger.content(Kind::Model, &id, 2).is_ok(), "the edit that was rolled back is still in the history");
+        assert!(
+            ledger.content(Kind::Model, &id, 2).is_ok(),
+            "the edit that was rolled back is still in the history"
+        );
         // A second delete after a restore archives under its own version number: nothing collides.
         delete_model_files(&dir, &id, "user").unwrap();
-        assert!(dir.join("archive").join(format!("{id}@v3")).is_dir() && dir.join("archive").join(format!("{id}@v6")).is_dir());
+        assert!(
+            dir.join("archive").join(format!("{id}@v3")).is_dir()
+                && dir.join("archive").join(format!("{id}@v6")).is_dir()
+        );
         assert!(ledger.verify().ok);
         cleanup(&dir);
     }
@@ -2969,9 +3834,18 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         delete_model_files(&dir, &id, "user").unwrap();
         // A new file under the same name appeared: restore must not overwrite it.
         fs::write(dir.join(format!("{id}.joblib")), "someone else's").unwrap();
-        assert!(restore_model_files(&dir, &id, None, "user").unwrap_err().contains("refusing to overwrite"));
-        assert_eq!(fs::read_to_string(dir.join(format!("{id}.joblib"))).unwrap(), "someone else's");
-        assert_eq!(model_ledger_of(&dir).history(Kind::Model, &id).len(), 2, "nothing was recorded");
+        assert!(restore_model_files(&dir, &id, None, "user")
+            .unwrap_err()
+            .contains("refusing to overwrite"));
+        assert_eq!(
+            fs::read_to_string(dir.join(format!("{id}.joblib"))).unwrap(),
+            "someone else's"
+        );
+        assert_eq!(
+            model_ledger_of(&dir).history(Kind::Model, &id).len(),
+            2,
+            "nothing was recorded"
+        );
         assert!(restore_model_files(&dir, "no_such_model", None, "user").is_err());
         cleanup(&dir);
     }
@@ -2981,12 +3855,22 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         let dir = temp("model-half-delete");
         let id = write_old_model(&dir);
         load_registered_models(&dir).unwrap();
-        model_ledger_of(&dir).tombstone(Kind::Model, &id, "user", "half done").unwrap();
+        model_ledger_of(&dir)
+            .tombstone(Kind::Model, &id, "user", "half done")
+            .unwrap();
         assert!(dir.join(format!("{id}.json")).exists());
         assert!(load_registered_models(&dir).unwrap().is_empty());
         assert!(!dir.join(format!("{id}.json")).exists());
-        assert!(dir.join("archive").join(format!("{id}@v2")).join(format!("{id}.joblib")).is_file());
-        assert_eq!(model_ledger_of(&dir).history(Kind::Model, &id).len(), 2, "no spurious external version");
+        assert!(dir
+            .join("archive")
+            .join(format!("{id}@v2"))
+            .join(format!("{id}.joblib"))
+            .is_file());
+        assert_eq!(
+            model_ledger_of(&dir).history(Kind::Model, &id).len(),
+            2,
+            "no spurious external version"
+        );
         cleanup(&dir);
     }
 
@@ -2995,7 +3879,12 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         let dir = temp("model-prov");
         let id = write_old_model(&dir);
         let old = build_detail(&dir, &id, vec![]).unwrap();
-        assert!(old.dataset_version.is_none() && old.dataset_csv_sha256.is_none() && old.estimator_version.is_none() && old.recipe_version.is_none());
+        assert!(
+            old.dataset_version.is_none()
+                && old.dataset_csv_sha256.is_none()
+                && old.estimator_version.is_none()
+                && old.recipe_version.is_none()
+        );
         let mut doc: Value = serde_json::from_str(OLD_METADATA).unwrap();
         doc["dataset_version"] = json!(4);
         doc["dataset_csv_sha256"] = json!("ab".repeat(32));
@@ -3003,8 +3892,14 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         doc["recipe_version"] = json!(7);
         fs::write(dir.join(format!("{id}.json")), doc.to_string()).unwrap();
         let d = build_detail(&dir, &id, vec![]).unwrap();
-        assert_eq!((d.dataset_version, d.estimator_version, d.recipe_version), (Some(4), Some(2), Some(7)));
-        assert_eq!(d.dataset_csv_sha256.as_deref(), Some("ab".repeat(32).as_str()));
+        assert_eq!(
+            (d.dataset_version, d.estimator_version, d.recipe_version),
+            (Some(4), Some(2), Some(7))
+        );
+        assert_eq!(
+            d.dataset_csv_sha256.as_deref(),
+            Some("ab".repeat(32).as_str())
+        );
         cleanup(&dir);
     }
 
@@ -3016,34 +3911,52 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         build_dataset_files(&paths, "dsv", &["AAPL"], 120);
         build_dataset_files(&paths, "dsv", &["AAPL"], 150);
         let dir = ml_datasets::datasets_dir(&paths);
-        let (v1, v2) = (ml_datasets::read_info_version(&dir, "dsv", Some(1)).unwrap(), ml_datasets::read_info_version(&dir, "dsv", Some(2)).unwrap());
+        let (v1, v2) = (
+            ml_datasets::read_info_version(&dir, "dsv", Some(1)).unwrap(),
+            ml_datasets::read_info_version(&dir, "dsv", Some(2)).unwrap(),
+        );
         assert_ne!(v1.csv_sha256, v2.csv_sha256);
 
-        let mut req: MLTrainingRequestDto = serde_json::from_str(r#"{"algorithm":"random_forest","dataset":"dsv"}"#).unwrap();
+        let mut req: MLTrainingRequestDto =
+            serde_json::from_str(r#"{"algorithm":"random_forest","dataset":"dsv"}"#).unwrap();
         let latest = prepare_training(&req, &models, &paths, "user").unwrap();
         assert_eq!(latest.payload["provenance"]["dataset_version"], 2);
-        assert_eq!(latest.payload["provenance"]["dataset_csv_sha256"], json!(v2.csv_sha256));
+        assert_eq!(
+            latest.payload["provenance"]["dataset_csv_sha256"],
+            json!(v2.csv_sha256)
+        );
         assert_eq!(latest.data_path, "data/datasets/dsv/v2.csv");
         req.dataset_version = Some(1);
         let first = prepare_training(&req, &models, &paths, "user").unwrap();
         assert_eq!(first.payload["provenance"]["dataset_version"], 1);
-        assert_eq!(first.payload["provenance"]["dataset_csv_sha256"], json!(v1.csv_sha256));
+        assert_eq!(
+            first.payload["provenance"]["dataset_csv_sha256"],
+            json!(v1.csv_sha256)
+        );
         assert_eq!(first.data_path, "data/datasets/dsv/v1.csv");
         req.dataset_version = Some(9);
-        assert!(prepare_training(&req, &models, &paths, "user").unwrap_err().contains("version 9"));
+        assert!(prepare_training(&req, &models, &paths, "user")
+            .unwrap_err()
+            .contains("version 9"));
         req.dataset = None;
         req.dataset_version = Some(1);
-        assert!(prepare_training(&req, &models, &paths, "user").unwrap_err().contains("needs a dataset"));
+        assert!(prepare_training(&req, &models, &paths, "user")
+            .unwrap_err()
+            .contains("needs a dataset"));
         // A deleted dataset cannot be trained on, by name or by version.
         req.dataset = Some("dsv".into());
         ml_datasets::delete_in(&dir, "dsv").unwrap();
-        assert!(prepare_training(&req, &models, &paths, "user").unwrap_err().contains("unknown dataset"));
+        assert!(prepare_training(&req, &models, &paths, "user")
+            .unwrap_err()
+            .contains("unknown dataset"));
         cleanup(&root);
     }
 
     #[test]
     fn a_model_records_the_dataset_version_it_saw_and_a_later_rebuild_does_not_change_it() {
-        let Some((root, paths, models)) = python_root("prov-e2e") else { return };
+        let Some((root, paths, models)) = python_root("prov-e2e") else {
+            return;
+        };
         build_dataset_files(&paths, "pv", &["AAA", "BBB"], 300);
         build_dataset_files(&paths, "pv", &["AAA", "BBB"], 360);
         let dir = ml_datasets::datasets_dir(&paths);
@@ -3051,18 +3964,33 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         assert_eq!(v2.version, 2);
         let request = |extra: Value| -> MLTrainingRequestDto {
             let mut req = json!({"algorithm": "random_forest", "dataset": "pv", "n_splits": 3, "hyperparams": {"n_estimators": 8, "max_depth": 3}});
-            req.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            req.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
             serde_json::from_value(req).unwrap()
         };
         let latest = block_on(train_core(&request(json!({})), &models, &paths, "user")).unwrap();
         let detail = build_detail(&models, &latest.model_id, vec![]).unwrap();
-        assert_eq!((detail.dataset_version, detail.dataset_csv_sha256.as_deref()), (Some(2), Some(v2.csv_sha256.as_str())));
-        assert!(detail.log_tail.contains("Dataset pv version 2") && detail.log_tail.contains(&v2.csv_sha256), "{}", detail.log_tail);
+        assert_eq!(
+            (detail.dataset_version, detail.dataset_csv_sha256.as_deref()),
+            (Some(2), Some(v2.csv_sha256.as_str()))
+        );
+        assert!(
+            detail.log_tail.contains("Dataset pv version 2")
+                && detail.log_tail.contains(&v2.csv_sha256),
+            "{}",
+            detail.log_tail
+        );
         // Version 1 of the model object exists, created by the user, with the provenance inside.
         let ledger = model_ledger_of(&models);
         let h = ledger.history(Kind::Model, &latest.model_id);
-        assert_eq!((h.len(), h[0].action.as_str(), h[0].actor.as_str()), (1, "create", "user"));
-        let stored: Value = serde_json::from_slice(&ledger.content(Kind::Model, &latest.model_id, 1).unwrap()).unwrap();
+        assert_eq!(
+            (h.len(), h[0].action.as_str(), h[0].actor.as_str()),
+            (1, "create", "user")
+        );
+        let stored: Value =
+            serde_json::from_slice(&ledger.content(Kind::Model, &latest.model_id, 1).unwrap())
+                .unwrap();
         assert_eq!(stored["dataset_version"], 2);
         assert!(stored["artifact_sha256"].as_str().unwrap().len() == 64);
 
@@ -3070,12 +3998,31 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         build_dataset_files(&paths, "pv", &["AAA", "BBB"], 330);
         assert_eq!(ml_datasets::read_info(&dir, "pv").unwrap().version, 3);
         let again = build_detail(&models, &latest.model_id, vec![]).unwrap();
-        assert_eq!((again.dataset_version, again.dataset_csv_sha256.as_deref()), (Some(2), Some(v2.csv_sha256.as_str())));
-        assert_eq!(ml_datasets::hash_file(&dir.join("pv").join("v2.csv")).unwrap().0, v2.csv_sha256);
+        assert_eq!(
+            (again.dataset_version, again.dataset_csv_sha256.as_deref()),
+            (Some(2), Some(v2.csv_sha256.as_str()))
+        );
+        assert_eq!(
+            ml_datasets::hash_file(&dir.join("pv").join("v2.csv"))
+                .unwrap()
+                .0,
+            v2.csv_sha256
+        );
 
         // A model trained on an explicit older version says so.
-        let first = block_on(train_core(&request(json!({"dataset_version": 1})), &models, &paths, "user")).unwrap();
-        assert_eq!(build_detail(&models, &first.model_id, vec![]).unwrap().dataset_version, Some(1));
+        let first = block_on(train_core(
+            &request(json!({"dataset_version": 1})),
+            &models,
+            &paths,
+            "user",
+        ))
+        .unwrap();
+        assert_eq!(
+            build_detail(&models, &first.model_id, vec![])
+                .unwrap()
+                .dataset_version,
+            Some(1)
+        );
 
         // The trainer refuses a file that no longer matches the recorded hash.
         let v1_path = dir.join("pv").join("v1.csv");
@@ -3086,12 +4033,21 @@ print(json.dumps({"model_id": "m_stub", "algorithm": "recipe", "metrics": {"accu
         let mut tampered = fs::read_to_string(&v1_path).unwrap();
         tampered.push_str("2030-01-01T00:00:00Z,AAA,0.1,50,0.1,0.0,0\n");
         fs::write(&v1_path, tampered).unwrap();
-        let err = block_on(train_core(&request(json!({"dataset_version": 1})), &models, &paths, "user")).unwrap_err();
+        let err = block_on(train_core(
+            &request(json!({"dataset_version": 1})),
+            &models,
+            &paths,
+            "user",
+        ))
+        .unwrap_err();
         assert!(err.contains("does not match the audit ledger"), "{err}");
 
         // Deleting the model archives it and it can no longer be scored.
         assert!(delete_model_files(&models, &latest.model_id, "user").unwrap());
-        assert!(load_scoring_model(&models, &latest.model_id).err().unwrap().contains("deleted"));
+        assert!(load_scoring_model(&models, &latest.model_id)
+            .err()
+            .unwrap()
+            .contains("deleted"));
         restore_model_files(&models, &latest.model_id, None, "user").unwrap();
         assert!(load_scoring_model(&models, &latest.model_id).is_ok());
         cleanup(&root);

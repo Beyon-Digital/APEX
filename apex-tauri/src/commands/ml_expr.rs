@@ -42,7 +42,8 @@ const SETTLE_EPS: f64 = 0.01;
 const DEFAULT_RSI: usize = 14;
 const DEFAULT_ATR: usize = 14;
 
-const FUNCTIONS: &str = "sma, ema, std, sum, max, min, zscore, rsi, ret, shift, abs, log, sqrt, atr, other";
+const FUNCTIONS: &str =
+    "sma, ema, std, sum, max, min, zscore, rsi, ret, shift, abs, log, sqrt, atr, other";
 const FIELD_NAMES: &str = "open, high, low, close, volume";
 
 /// Bars of the context symbols, keyed by upper-case symbol.
@@ -57,11 +58,17 @@ pub struct ExprError {
 
 impl ExprError {
     fn at(pos: usize, message: impl Into<String>) -> Self {
-        Self { message: message.into(), pos: Some(pos) }
+        Self {
+            message: message.into(),
+            pos: Some(pos),
+        }
     }
 
     fn plain(message: impl Into<String>) -> Self {
-        Self { message: message.into(), pos: None }
+        Self {
+            message: message.into(),
+            pos: None,
+        }
     }
 }
 
@@ -133,7 +140,8 @@ fn tokenize(chars: &[char]) -> Result<Vec<Token>, ExprError> {
             i += 1;
             continue;
         }
-        if c.is_ascii_digit() || (c == '.' && chars.get(i + 1).is_some_and(|d| d.is_ascii_digit())) {
+        if c.is_ascii_digit() || (c == '.' && chars.get(i + 1).is_some_and(|d| d.is_ascii_digit()))
+        {
             let start = i;
             while i < chars.len() && chars[i].is_ascii_digit() {
                 i += 1;
@@ -164,7 +172,10 @@ fn tokenize(chars: &[char]) -> Result<Vec<Token>, ExprError> {
             if !v.is_finite() {
                 return Err(ExprError::at(pos, format!("number `{text}` is too large")));
             }
-            out.push(Token { tok: Tok::Num(v), pos });
+            out.push(Token {
+                tok: Tok::Num(v),
+                pos,
+            });
             continue;
         }
         if c.is_ascii_alphabetic() || c == '_' {
@@ -172,8 +183,14 @@ fn tokenize(chars: &[char]) -> Result<Vec<Token>, ExprError> {
             while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
                 i += 1;
             }
-            let text: String = chars[start..i].iter().collect::<String>().to_ascii_lowercase();
-            out.push(Token { tok: Tok::Ident(text), pos });
+            let text: String = chars[start..i]
+                .iter()
+                .collect::<String>()
+                .to_ascii_lowercase();
+            out.push(Token {
+                tok: Tok::Ident(text),
+                pos,
+            });
             continue;
         }
         if c == '"' || c == '\'' {
@@ -188,7 +205,10 @@ fn tokenize(chars: &[char]) -> Result<Vec<Token>, ExprError> {
             }
             let text: String = chars[start..i].iter().collect();
             i += 1;
-            out.push(Token { tok: Tok::Str(text), pos });
+            out.push(Token {
+                tok: Tok::Str(text),
+                pos,
+            });
             continue;
         }
         let tok = match c {
@@ -202,7 +222,11 @@ fn tokenize(chars: &[char]) -> Result<Vec<Token>, ExprError> {
             '>' | '<' => {
                 if chars.get(i + 1) == Some(&'=') {
                     i += 1;
-                    if c == '>' { Tok::Ge } else { Tok::Le }
+                    if c == '>' {
+                        Tok::Ge
+                    } else {
+                        Tok::Le
+                    }
                 } else if c == '>' {
                     Tok::Gt
                 } else {
@@ -210,14 +234,25 @@ fn tokenize(chars: &[char]) -> Result<Vec<Token>, ExprError> {
                 }
             }
             '=' | '!' => {
-                return Err(ExprError::at(pos, format!("`{c}` is not supported; compare with > < >= <=")));
+                return Err(ExprError::at(
+                    pos,
+                    format!("`{c}` is not supported; compare with > < >= <="),
+                ));
             }
-            other => return Err(ExprError::at(pos, format!("unexpected character `{other}`"))),
+            other => {
+                return Err(ExprError::at(
+                    pos,
+                    format!("unexpected character `{other}`"),
+                ))
+            }
         };
         i += 1;
         out.push(Token { tok, pos });
     }
-    out.push(Token { tok: Tok::End, pos: chars.len() });
+    out.push(Token {
+        tok: Tok::End,
+        pos: chars.len(),
+    });
     Ok(out)
 }
 
@@ -322,7 +357,9 @@ fn warmup_of(node: &Node) -> usize {
             let inner = warmup_of(x);
             match kind {
                 // A window of n values is first complete at index n - 1.
-                Roll::Sma | Roll::Std | Roll::Sum | Roll::Max | Roll::Min | Roll::Zscore => inner + n - 1,
+                Roll::Sma | Roll::Std | Roll::Sum | Roll::Max | Roll::Min | Roll::Zscore => {
+                    inner + n - 1
+                }
                 Roll::Ema => inner + n - 1 + settle_bars(2.0 / (*n as f64 + 1.0)),
                 // n changes need n + 1 values; Wilder smoothing then forgets its seed at 1/n a bar.
                 Roll::Rsi => inner + n + settle_bars(1.0 / *n as f64),
@@ -349,7 +386,6 @@ fn collect_symbols(node: &Node, out: &mut Vec<String>) {
         Node::Num(_) | Node::Field(_) | Node::Atr(_) => {}
     }
 }
-
 
 // ── Parser ───────────────────────────────────────────────────────────
 
@@ -382,7 +418,10 @@ impl Parser {
     fn enter(&mut self, pos: usize) -> Result<(), ExprError> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
-            return Err(ExprError::at(pos, format!("formula is nested too deeply (limit {MAX_DEPTH} levels)")));
+            return Err(ExprError::at(
+                pos,
+                format!("formula is nested too deeply (limit {MAX_DEPTH} levels)"),
+            ));
         }
         Ok(())
     }
@@ -471,15 +510,24 @@ impl Parser {
                         format!("`{name}` is a function: write it with parentheses, like {name}(close, 20)"),
                     ))
                 } else {
-                    Err(ExprError::at(t.pos, format!("unknown name `{name}`; use {FIELD_NAMES}")))
+                    Err(ExprError::at(
+                        t.pos,
+                        format!("unknown name `{name}`; use {FIELD_NAMES}"),
+                    ))
                 }
             }
             Tok::Str(s) => Err(ExprError::at(
                 t.pos,
                 format!("text \"{s}\" is only allowed inside other(\"SYMBOL\", \"field\")"),
             )),
-            Tok::End => Err(ExprError::at(t.pos, "the formula ends early; a value is missing")),
-            other => Err(ExprError::at(t.pos, format!("expected a value but found {}", describe(&other)))),
+            Tok::End => Err(ExprError::at(
+                t.pos,
+                "the formula ends early; a value is missing",
+            )),
+            other => Err(ExprError::at(
+                t.pos,
+                format!("expected a value but found {}", describe(&other)),
+            )),
         }
     }
 
@@ -491,7 +539,10 @@ impl Parser {
                 Ok(())
             }
             Tok::End => Err(ExprError::at(open_pos, "this `(` is never closed")),
-            other => Err(ExprError::at(t.pos, format!("expected `)` or an operator but found {}", describe(&other)))),
+            other => Err(ExprError::at(
+                t.pos,
+                format!("expected `)` or an operator but found {}", describe(&other)),
+            )),
         }
     }
 
@@ -524,7 +575,10 @@ impl Parser {
                 }
                 Tok::End => return Err(ExprError::at(open.pos, "this `(` is never closed")),
                 other => {
-                    return Err(ExprError::at(t.pos, format!("expected `,` or `)` but found {}", describe(&other))));
+                    return Err(ExprError::at(
+                        t.pos,
+                        format!("expected `,` or `)` but found {}", describe(&other)),
+                    ));
                 }
             }
         }
@@ -537,7 +591,11 @@ impl Parser {
         let count_err = |want: &str| {
             ExprError::at(
                 name_pos,
-                format!("{name}() takes {want} but {} {} given", args.len(), if args.len() == 1 { "was" } else { "were" }),
+                format!(
+                    "{name}() takes {want} but {} {} given",
+                    args.len(),
+                    if args.len() == 1 { "was" } else { "were" }
+                ),
             )
         };
         match name {
@@ -570,7 +628,11 @@ impl Parser {
                     Some(a) => window_arg(name, a, 1)?,
                     None => default,
                 };
-                Ok(Node::Roll(if name == "rsi" { Roll::Rsi } else { Roll::Ret }, Box::new(x), n))
+                Ok(Node::Roll(
+                    if name == "rsi" { Roll::Rsi } else { Roll::Ret },
+                    Box::new(x),
+                    n,
+                ))
             }
             "shift" => {
                 if args.len() != 2 {
@@ -611,7 +673,10 @@ impl Parser {
                 let (sym, sym_pos) = it.next().unwrap();
                 let (fld, fld_pos) = it.next().unwrap();
                 let ArgVal::Text(symbol) = sym else {
-                    return Err(ExprError::at(sym_pos, "the first argument of other() must be a quoted symbol, like \"SPY\""));
+                    return Err(ExprError::at(
+                        sym_pos,
+                        "the first argument of other() must be a quoted symbol, like \"SPY\"",
+                    ));
                 };
                 let ArgVal::Text(field) = fld else {
                     return Err(ExprError::at(
@@ -622,16 +687,28 @@ impl Parser {
                 let symbol = symbol.trim().to_uppercase();
                 if symbol.is_empty()
                     || symbol.len() > 32
-                    || !symbol.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '^' | '=' | ':' | '/'))
+                    || !symbol.chars().all(|c| {
+                        c.is_ascii_alphanumeric()
+                            || matches!(c, '.' | '-' | '_' | '^' | '=' | ':' | '/')
+                    })
                 {
-                    return Err(ExprError::at(sym_pos, format!("`{symbol}` is not a valid symbol")));
+                    return Err(ExprError::at(
+                        sym_pos,
+                        format!("`{symbol}` is not a valid symbol"),
+                    ));
                 }
                 let field = Field::parse(&field.trim().to_ascii_lowercase()).ok_or_else(|| {
-                    ExprError::at(fld_pos, format!("unknown field \"{field}\" in other(); use {FIELD_NAMES}"))
+                    ExprError::at(
+                        fld_pos,
+                        format!("unknown field \"{field}\" in other(); use {FIELD_NAMES}"),
+                    )
                 })?;
                 Ok(Node::Other { symbol, field })
             }
-            _ => Err(ExprError::at(name_pos, format!("unknown function `{name}`; available: {FUNCTIONS}"))),
+            _ => Err(ExprError::at(
+                name_pos,
+                format!("unknown function `{name}`; available: {FUNCTIONS}"),
+            )),
         }
     }
 }
@@ -639,7 +716,10 @@ impl Parser {
 fn series_arg(func: &str, (val, pos): Arg) -> Result<Node, ExprError> {
     match val {
         ArgVal::Expr(n) => Ok(n),
-        ArgVal::Text(_) => Err(ExprError::at(pos, format!("{func}() needs a number or series here, not text"))),
+        ArgVal::Text(_) => Err(ExprError::at(
+            pos,
+            format!("{func}() needs a number or series here, not text"),
+        )),
     }
 }
 
@@ -650,12 +730,17 @@ fn window_arg(func: &str, (val, pos): Arg, min: usize) -> Result<usize, ExprErro
         _ => {
             return Err(ExprError::at(
                 pos,
-                format!("the window of {func}() must be a whole-number literal such as 20, not a formula"),
+                format!(
+                "the window of {func}() must be a whole-number literal such as 20, not a formula"
+            ),
             ))
         }
     };
     if v.fract() != 0.0 {
-        return Err(ExprError::at(pos, format!("the window of {func}() must be a whole number, got {v}")));
+        return Err(ExprError::at(
+            pos,
+            format!("the window of {func}() must be a whole number, got {v}"),
+        ));
     }
     if v < min as f64 || v > MAX_WINDOW as f64 {
         return Err(ExprError::at(
@@ -681,19 +766,35 @@ pub struct Compiled {
 pub fn compile(expr: &str) -> Result<Compiled, ExprError> {
     let chars: Vec<char> = expr.chars().collect();
     if chars.iter().all(|c| c.is_whitespace()) {
-        return Err(ExprError::at(0, "enter a formula, for example sma(close, 20) / close - 1"));
+        return Err(ExprError::at(
+            0,
+            "enter a formula, for example sma(close, 20) / close - 1",
+        ));
     }
     if chars.len() > MAX_LEN {
-        return Err(ExprError::at(MAX_LEN, format!("formula is too long: {} characters, the limit is {MAX_LEN}", chars.len())));
+        return Err(ExprError::at(
+            MAX_LEN,
+            format!(
+                "formula is too long: {} characters, the limit is {MAX_LEN}",
+                chars.len()
+            ),
+        ));
     }
     let toks = tokenize(&chars)?;
-    let mut p = Parser { toks, i: 0, depth: 0 };
+    let mut p = Parser {
+        toks,
+        i: 0,
+        depth: 0,
+    };
     let root = p.parse_comparison()?;
     let t = p.peek().clone();
     if t.tok != Tok::End {
         let hint = match t.tok {
             Tok::RParen => "there is a `)` without a matching `(`".to_string(),
-            ref other => format!("unexpected {}; an operator (+ - * / > <) is needed between values", describe(other)),
+            ref other => format!(
+                "unexpected {}; an operator (+ - * / > <) is needed between values",
+                describe(other)
+            ),
         };
         return Err(ExprError::at(t.pos, hint));
     }
@@ -705,7 +806,11 @@ pub fn compile(expr: &str) -> Result<Compiled, ExprError> {
     }
     let mut referenced_symbols = Vec::new();
     collect_symbols(&root, &mut referenced_symbols);
-    Ok(Compiled { warmup, referenced_symbols, root })
+    Ok(Compiled {
+        warmup,
+        referenced_symbols,
+        root,
+    })
 }
 
 // ── Evaluation ───────────────────────────────────────────────────────
@@ -713,7 +818,11 @@ pub fn compile(expr: &str) -> Result<Compiled, ExprError> {
 /// Replace infinities with NaN so non-finite values never escape.
 #[inline]
 fn fin(v: f64) -> f64 {
-    if v.is_finite() { v } else { f64::NAN }
+    if v.is_finite() {
+        v
+    } else {
+        f64::NAN
+    }
 }
 
 struct Frame<'a> {
@@ -746,14 +855,19 @@ impl<'a> Frame<'a> {
                  (fetch its history first)"
             ))
         })?;
-        let mut series: Vec<(DateTime<Utc>, f64)> = ctx.iter().map(|b| (b.time, fin(f.of(b)))).collect();
+        let mut series: Vec<(DateTime<Utc>, f64)> =
+            ctx.iter().map(|b| (b.time, fin(f.of(b)))).collect();
         series.sort_by_key(|(t, _)| *t);
         let out: Vec<f64> = self
             .bars
             .iter()
             .map(|b| {
                 let k = series.partition_point(|(t, _)| *t <= b.time);
-                if k == 0 { f64::NAN } else { series[k - 1].1 }
+                if k == 0 {
+                    f64::NAN
+                } else {
+                    series[k - 1].1
+                }
             })
             .collect();
         self.others.insert(key, out.clone());
@@ -763,8 +877,18 @@ impl<'a> Frame<'a> {
 
 /// Compute `compiled` for every bar. The result has one value per bar (NaN where undefined).
 /// Fails only when an `other(...)` symbol has no bars in `context`.
-pub fn evaluate(compiled: &Compiled, bars: &[OHLCV], context: &Context) -> Result<Vec<f64>, ExprError> {
-    let mut frame = Frame { n: bars.len(), bars, context, own: HashMap::new(), others: HashMap::new() };
+pub fn evaluate(
+    compiled: &Compiled,
+    bars: &[OHLCV],
+    context: &Context,
+) -> Result<Vec<f64>, ExprError> {
+    let mut frame = Frame {
+        n: bars.len(),
+        bars,
+        context,
+        own: HashMap::new(),
+        others: HashMap::new(),
+    };
     eval(&compiled.root, &mut frame)
 }
 
@@ -780,8 +904,20 @@ fn eval(node: &Node, fr: &mut Frame) -> Result<Vec<f64>, ExprError> {
             xs.into_iter()
                 .map(|v| match f {
                     MathFn::Abs => v.abs(),
-                    MathFn::Log => if v > 0.0 { fin(v.ln()) } else { f64::NAN },
-                    MathFn::Sqrt => if v >= 0.0 { fin(v.sqrt()) } else { f64::NAN },
+                    MathFn::Log => {
+                        if v > 0.0 {
+                            fin(v.ln())
+                        } else {
+                            f64::NAN
+                        }
+                    }
+                    MathFn::Sqrt => {
+                        if v >= 0.0 {
+                            fin(v.sqrt())
+                        } else {
+                            f64::NAN
+                        }
+                    }
                 })
                 .collect()
         }
@@ -806,7 +942,13 @@ fn binary(op: BinOp, x: f64, y: f64) -> f64 {
         BinOp::Add => fin(x + y),
         BinOp::Sub => fin(x - y),
         BinOp::Mul => fin(x * y),
-        BinOp::Div => if y == 0.0 { f64::NAN } else { fin(x / y) },
+        BinOp::Div => {
+            if y == 0.0 {
+                f64::NAN
+            } else {
+                fin(x / y)
+            }
+        }
         BinOp::Gt => flag(x > y),
         BinOp::Lt => flag(x < y),
         BinOp::Ge => flag(x >= y),
@@ -818,7 +960,9 @@ fn roll(kind: Roll, x: &[f64], w: usize) -> Vec<f64> {
     match kind {
         Roll::Sma => windowed(x, w, |s| s.iter().sum::<f64>() / s.len() as f64),
         Roll::Sum => windowed(x, w, |s| s.iter().sum::<f64>()),
-        Roll::Max => windowed(x, w, |s| s.iter().cloned().fold(f64::NEG_INFINITY, f64::max)),
+        Roll::Max => windowed(x, w, |s| {
+            s.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+        }),
         Roll::Min => windowed(x, w, |s| s.iter().cloned().fold(f64::INFINITY, f64::min)),
         Roll::Std => windowed(x, w, |s| mean_sd(s).1),
         Roll::Zscore => windowed(x, w, |s| {
@@ -832,10 +976,18 @@ fn roll(kind: Roll, x: &[f64], w: usize) -> Vec<f64> {
         Roll::Ema => ema(x, w),
         Roll::Rsi => rsi(x, w),
         Roll::Ret => (0..x.len())
-            .map(|i| if i >= w { binary(BinOp::Div, x[i], x[i - w]) - 1.0 } else { f64::NAN })
+            .map(|i| {
+                if i >= w {
+                    binary(BinOp::Div, x[i], x[i - w]) - 1.0
+                } else {
+                    f64::NAN
+                }
+            })
             .map(fin)
             .collect(),
-        Roll::Shift => (0..x.len()).map(|i| if i >= w { x[i - w] } else { f64::NAN }).collect(),
+        Roll::Shift => (0..x.len())
+            .map(|i| if i >= w { x[i - w] } else { f64::NAN })
+            .collect(),
     }
 }
 
@@ -903,7 +1055,11 @@ fn rsi(x: &[f64], w: usize) -> Vec<f64> {
     let mut run = 0usize; // consecutive valid changes
     let score = |g: f64, l: f64| {
         if l == 0.0 {
-            if g == 0.0 { 50.0 } else { 100.0 }
+            if g == 0.0 {
+                50.0
+            } else {
+                100.0
+            }
         } else {
             100.0 - 100.0 / (1.0 + g / l)
         }
@@ -921,7 +1077,11 @@ fn rsi(x: &[f64], w: usize) -> Vec<f64> {
             let (mut g, mut l) = (0.0, 0.0);
             for j in i + 1 - w..=i {
                 let d = x[j] - x[j - 1];
-                if d > 0.0 { g += d } else { l -= d }
+                if d > 0.0 {
+                    g += d
+                } else {
+                    l -= d
+                }
             }
             gain = g / w as f64;
             loss = l / w as f64;
@@ -1064,7 +1224,10 @@ mod tests {
             assert_eq!(last(expr, &b), want, "{expr}");
         }
         let b = bars_from_closes(&[1.0, 2.0, 3.0, 2.0, 1.0]);
-        assert_eq!(run("close > shift(close, 1)", &b)[1..], [1.0, 1.0, 0.0, 0.0]);
+        assert_eq!(
+            run("close > shift(close, 1)", &b)[1..],
+            [1.0, 1.0, 0.0, 0.0]
+        );
     }
 
     #[test]
@@ -1088,8 +1251,13 @@ mod tests {
         assert!(approx(last("sum(close, 3)", &b), 24.0));
         assert!(approx(last("max(close, 3)", &b), 12.0));
         assert!(approx(last("min(close, 3)", &b), 2.0));
-        let sd = (((2.0f64 - 8.0).powi(2) + (10.0f64 - 8.0).powi(2) + (12.0f64 - 8.0).powi(2)) / 3.0).sqrt();
-        assert!(approx(last("std(close, 3)", &b), sd), "population standard deviation");
+        let sd = (((2.0f64 - 8.0).powi(2) + (10.0f64 - 8.0).powi(2) + (12.0f64 - 8.0).powi(2))
+            / 3.0)
+            .sqrt();
+        assert!(
+            approx(last("std(close, 3)", &b), sd),
+            "population standard deviation"
+        );
         assert!(approx(last("zscore(close, 3)", &b), (12.0 - 8.0) / sd));
         assert!(approx(last("shift(close, 2)", &b), 2.0));
         assert!(approx(last("shift(close, 0)", &b), 12.0));
@@ -1122,7 +1290,12 @@ mod tests {
             assert!(approx(got[14 + k], *w), "rsi at {}", 14 + k);
         }
         assert!(got[13].is_nan());
-        assert!(got.iter().zip(run("rsi(close)", &b)).all(|(a, b)| approx(*a, b)), "default window is 14");
+        assert!(
+            got.iter()
+                .zip(run("rsi(close)", &b))
+                .all(|(a, b)| approx(*a, b)),
+            "default window is 14"
+        );
 
         let got = run("atr(14)", &b);
         let want = ind::atr(&high, &low, &close, 14).unwrap();
@@ -1130,7 +1303,10 @@ mod tests {
             assert!(approx(got[14 + k], *w), "atr at {}", 14 + k);
         }
         assert!(got[13].is_nan());
-        assert!(got.iter().zip(run("atr()", &b)).all(|(a, b)| approx(*a, b)), "default window is 14");
+        assert!(
+            got.iter().zip(run("atr()", &b)).all(|(a, b)| approx(*a, b)),
+            "default window is 14"
+        );
     }
 
     #[test]
@@ -1160,11 +1336,19 @@ mod tests {
         let d = run("1 / close", &b);
         assert!(d[0].is_nan() && d[1] == 0.5);
         assert!(run("close * close", &b)[2].is_nan(), "overflow gives NaN");
-        assert!(run("(close - close) / (close - close)", &b).iter().all(|v| v.is_nan()));
-        assert!(run("ret(close, 1)", &b)[1].is_nan(), "ret from 0 is undefined");
+        assert!(run("(close - close) / (close - close)", &b)
+            .iter()
+            .all(|v| v.is_nan()));
+        assert!(
+            run("ret(close, 1)", &b)[1].is_nan(),
+            "ret from 0 is undefined"
+        );
         // NaN propagates through everything and comparisons.
         assert!(run("(1 / 0) > 1", &b).iter().all(|v| v.is_nan()));
-        assert!(run("sma(1 / close, 2)", &b)[1].is_nan(), "a NaN inside a window poisons it");
+        assert!(
+            run("sma(1 / close, 2)", &b)[1].is_nan(),
+            "a NaN inside a window poisons it"
+        );
         assert!(run("sma(1 / close, 2)", &b)[2].is_finite());
     }
 
@@ -1213,7 +1397,11 @@ mod tests {
             let (a, b) = (*full.last().unwrap(), *tail.last().unwrap());
             assert!(a.is_finite() && b.is_finite(), "`{expr}`: {a} {b}");
             let rel = (a - b).abs() / a.abs().max(1e-9);
-            assert!(rel < 5e-3, "`{expr}`: full {a} vs {need}-bar window {b} differ by {:.3}%", rel * 100.0);
+            assert!(
+                rel < 5e-3,
+                "`{expr}`: full {a} vs {need}-bar window {b} differ by {:.3}%",
+                rel * 100.0
+            );
         }
     }
 
@@ -1238,7 +1426,10 @@ mod tests {
             let v = evaluate(&c, &b, &no_ctx()).unwrap();
             let leading = v.iter().take_while(|x| x.is_nan()).count();
             assert_eq!(leading, warmup, "leading NaNs of `{expr}`");
-            assert!(v[warmup..].iter().all(|x| x.is_finite()), "`{expr}` has a NaN after its warmup");
+            assert!(
+                v[warmup..].iter().all(|x| x.is_finite()),
+                "`{expr}` has a NaN after its warmup"
+            );
         }
     }
 
@@ -1307,12 +1498,19 @@ mod tests {
         let nest = |k: usize| format!("{}1{}", "(".repeat(k), ")".repeat(k));
         assert!(compile(&nest(MAX_DEPTH)).is_ok());
         let e = err(&nest(MAX_DEPTH + 1));
-        assert!(e.message.contains("nested too deeply") && e.pos == Some(MAX_DEPTH), "{e}");
+        assert!(
+            e.message.contains("nested too deeply") && e.pos == Some(MAX_DEPTH),
+            "{e}"
+        );
         // Calls and unary minus count as nesting too.
         let calls = |k: usize| format!("{}close{}", "abs(".repeat(k), ")".repeat(k));
         assert!(compile(&calls(MAX_DEPTH)).is_ok());
-        assert!(err(&calls(MAX_DEPTH + 1)).message.contains("nested too deeply"));
-        assert!(err(&format!("{}close", "-".repeat(MAX_DEPTH + 1))).message.contains("nested too deeply"));
+        assert!(err(&calls(MAX_DEPTH + 1))
+            .message
+            .contains("nested too deeply"));
+        assert!(err(&format!("{}close", "-".repeat(MAX_DEPTH + 1)))
+            .message
+            .contains("nested too deeply"));
 
         // Windows.
         assert!(compile("sma(close, 500)").is_ok());
@@ -1320,16 +1518,30 @@ mod tests {
 
         // Total warmup: chained windows add up.
         assert_eq!(compile("sma(sma(close, 500), 500)").unwrap().warmup, 998);
-        assert_eq!(compile("sma(sma(sma(close, 500), 500), 500)").unwrap().warmup, 1497);
+        assert_eq!(
+            compile("sma(sma(sma(close, 500), 500), 500)")
+                .unwrap()
+                .warmup,
+            1497
+        );
         assert!(compile("sma(sma(sma(sma(close, 500), 500), 500), 500)").is_err());
         let e = err("sma(sma(sma(sma(close, 500), 500), 500), 500)");
-        assert!(e.message.contains("1996") && e.message.contains("1800") && e.pos.is_none(), "{e}");
-        assert!(compile("sma(close, 500) + sma(close, 400)").is_ok(), "parallel windows do not add");
+        assert!(
+            e.message.contains("1996") && e.message.contains("1800") && e.pos.is_none(),
+            "{e}"
+        );
+        assert!(
+            compile("sma(close, 500) + sma(close, 400)").is_ok(),
+            "parallel windows do not add"
+        );
     }
 
     #[test]
     fn referenced_symbols_are_collected_upper_cased_and_unique() {
-        let c = compile("other(\"spy\", \"close\") / other(\"QQQ\", \"open\") - other(\"SPY\", 'volume')").unwrap();
+        let c = compile(
+            "other(\"spy\", \"close\") / other(\"QQQ\", \"open\") - other(\"SPY\", 'volume')",
+        )
+        .unwrap();
         assert_eq!(c.referenced_symbols, vec!["SPY", "QQQ"]);
         assert!(compile("close").unwrap().referenced_symbols.is_empty());
         assert!(compile("other(\"BAD SYM\", \"close\")").is_err());
@@ -1355,7 +1567,11 @@ mod tests {
         // Main symbol trades days 0..=6; the context symbol is missing days 2, 3 and 5, and starts
         // on day 1.
         let main: Vec<OHLCV> = (0..7).map(|d| bar_at("AAA", d, 100.0 + d as f64)).collect();
-        let ctx_bars = vec![bar_at("SPY", 1, 10.0), bar_at("SPY", 4, 40.0), bar_at("SPY", 6, 60.0)];
+        let ctx_bars = vec![
+            bar_at("SPY", 1, 10.0),
+            bar_at("SPY", 4, 40.0),
+            bar_at("SPY", 6, 60.0),
+        ];
         let mut ctx = Context::new();
         ctx.insert("SPY".into(), ctx_bars);
         let c = compile("other(\"SPY\", \"close\")").unwrap();
@@ -1368,12 +1584,22 @@ mod tests {
     fn context_forward_fill_never_uses_a_later_bar() {
         let main: Vec<OHLCV> = (0..5).map(|d| bar_at("AAA", d, 100.0)).collect();
         let mut ctx = Context::new();
-        ctx.insert("SPY".into(), vec![bar_at("SPY", 0, 1.0), bar_at("SPY", 3, 999.0)]);
+        ctx.insert(
+            "SPY".into(),
+            vec![bar_at("SPY", 0, 1.0), bar_at("SPY", 3, 999.0)],
+        );
         let c = compile("other(\"SPY\", \"close\")").unwrap();
         let before = evaluate(&c, &main, &ctx).unwrap();
-        assert_eq!(before[..3], [1.0, 1.0, 1.0], "the day-3 value is invisible on days 0 to 2");
+        assert_eq!(
+            before[..3],
+            [1.0, 1.0, 1.0],
+            "the day-3 value is invisible on days 0 to 2"
+        );
         // Change the future context bar: earlier values must not move.
-        ctx.insert("SPY".into(), vec![bar_at("SPY", 0, 1.0), bar_at("SPY", 3, -5.0)]);
+        ctx.insert(
+            "SPY".into(),
+            vec![bar_at("SPY", 0, 1.0), bar_at("SPY", 3, -5.0)],
+        );
         let after = evaluate(&c, &main, &ctx).unwrap();
         assert_eq!(before[..3], after[..3]);
         assert_eq!(after[3], -5.0);
@@ -1382,11 +1608,14 @@ mod tests {
     #[test]
     fn context_unsorted_input_and_composition_with_other_functions() {
         let main: Vec<OHLCV> = (0..30).map(|d| bar_at("AAA", d, 50.0 + d as f64)).collect();
-        let mut shuffled: Vec<OHLCV> = (0..30).map(|d| bar_at("SPY", d, 200.0 + 2.0 * d as f64)).collect();
+        let mut shuffled: Vec<OHLCV> = (0..30)
+            .map(|d| bar_at("SPY", d, 200.0 + 2.0 * d as f64))
+            .collect();
         shuffled.reverse();
         let mut ctx = Context::new();
         ctx.insert("SPY".into(), shuffled);
-        let c = compile("close / other(\"SPY\", \"close\") - sma(other('spy', 'close'), 5) * 0").unwrap();
+        let c = compile("close / other(\"SPY\", \"close\") - sma(other('spy', 'close'), 5) * 0")
+            .unwrap();
         assert_eq!(c.referenced_symbols, vec!["SPY"]);
         let v = evaluate(&c, &main, &ctx).unwrap();
         assert!(approx(v[10], 60.0 / 220.0));
@@ -1401,12 +1630,18 @@ mod tests {
         let main = synthetic_bars(10);
         let c = compile("other(\"QQQ\", \"close\")").unwrap();
         let e = evaluate(&c, &main, &no_ctx()).unwrap_err();
-        assert!(e.message.contains("QQQ") && e.message.contains("context symbol"), "{e}");
+        assert!(
+            e.message.contains("QQQ") && e.message.contains("context symbol"),
+            "{e}"
+        );
         // A symbol present but with no bars is also an unknown to the user: it still evaluates
         // (all NaN) so the caller decides; the empty case is handled by the dataset layer.
         let mut ctx = Context::new();
         ctx.insert("QQQ".into(), vec![]);
-        assert!(evaluate(&c, &main, &ctx).unwrap().iter().all(|v| v.is_nan()));
+        assert!(evaluate(&c, &main, &ctx)
+            .unwrap()
+            .iter()
+            .all(|v| v.is_nan()));
     }
 
     // ── No lookahead ─────────────────────────────────────────────────
@@ -1445,11 +1680,31 @@ mod tests {
         }
         let w = 1 + rng.below(12);
         match rng.below(14) {
-            0 => format!("({} + {})", gen_formula(rng, depth - 1), gen_formula(rng, depth - 1)),
-            1 => format!("({} - {})", gen_formula(rng, depth - 1), gen_formula(rng, depth - 1)),
-            2 => format!("({} * {})", gen_formula(rng, depth - 1), gen_formula(rng, depth - 1)),
-            3 => format!("({} / {})", gen_formula(rng, depth - 1), gen_formula(rng, depth - 1)),
-            4 => format!("({} > {})", gen_formula(rng, depth - 1), gen_formula(rng, depth - 1)),
+            0 => format!(
+                "({} + {})",
+                gen_formula(rng, depth - 1),
+                gen_formula(rng, depth - 1)
+            ),
+            1 => format!(
+                "({} - {})",
+                gen_formula(rng, depth - 1),
+                gen_formula(rng, depth - 1)
+            ),
+            2 => format!(
+                "({} * {})",
+                gen_formula(rng, depth - 1),
+                gen_formula(rng, depth - 1)
+            ),
+            3 => format!(
+                "({} / {})",
+                gen_formula(rng, depth - 1),
+                gen_formula(rng, depth - 1)
+            ),
+            4 => format!(
+                "({} > {})",
+                gen_formula(rng, depth - 1),
+                gen_formula(rng, depth - 1)
+            ),
             5 => format!("-{}", gen_formula(rng, depth - 1)),
             6 => format!("sma({}, {w})", gen_formula(rng, depth - 1)),
             7 => format!("ema({}, {w})", gen_formula(rng, depth - 1)),
@@ -1527,7 +1782,13 @@ mod tests {
             b.volume += 100;
         }
         // The context symbol is missing every 4th bar so forward fill is exercised too.
-        let sparse = |v: &[OHLCV]| v.iter().enumerate().filter(|(i, _)| i % 4 != 3).map(|(_, b)| b.clone()).collect::<Vec<_>>();
+        let sparse = |v: &[OHLCV]| {
+            v.iter()
+                .enumerate()
+                .filter(|(i, _)| i % 4 != 3)
+                .map(|(_, b)| b.clone())
+                .collect::<Vec<_>>()
+        };
         let mut ctx = Context::new();
         ctx.insert("SPY".into(), sparse(&ctx_bars));
         let corpus = lookahead_corpus();
@@ -1588,7 +1849,17 @@ mod tests {
 
     fn nasty_bars(rng: &mut Rng, n: usize) -> Vec<OHLCV> {
         let mut bars = synthetic_bars(n);
-        let specials = [0.0, -1.0, 1e-300, 1e300, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1.0, 5e-324];
+        let specials = [
+            0.0,
+            -1.0,
+            1e-300,
+            1e300,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            1.0,
+            5e-324,
+        ];
         for b in bars.iter_mut() {
             for slot in [&mut b.open, &mut b.high, &mut b.low, &mut b.close] {
                 match rng.below(5) {
@@ -1607,10 +1878,57 @@ mod tests {
     #[test]
     fn fuzz_garbage_strings_and_hostile_series_never_panic_and_never_yield_infinity() {
         let pieces = [
-            "close", "open", "volume", "sma(", "ema(", "rsi(", "atr(", "other(", "\"SPY\"", "'x'", ",", ")", "(", "+",
-            "-", "*", "/", ">", "<", ">=", "<=", "=", "0", "1", "14", "500", "501", "1e999", "1e-999", ".", "..",
-            " ", "\t", "é", "日本", "\"", "'", "log(", "sqrt(", "abs(", "shift(", "zscore(", "ret(", "std(", "9999999999999999999999",
-            "-0", "--", "((((", "))))", "\u{0}", "\n",
+            "close",
+            "open",
+            "volume",
+            "sma(",
+            "ema(",
+            "rsi(",
+            "atr(",
+            "other(",
+            "\"SPY\"",
+            "'x'",
+            ",",
+            ")",
+            "(",
+            "+",
+            "-",
+            "*",
+            "/",
+            ">",
+            "<",
+            ">=",
+            "<=",
+            "=",
+            "0",
+            "1",
+            "14",
+            "500",
+            "501",
+            "1e999",
+            "1e-999",
+            ".",
+            "..",
+            " ",
+            "\t",
+            "é",
+            "日本",
+            "\"",
+            "'",
+            "log(",
+            "sqrt(",
+            "abs(",
+            "shift(",
+            "zscore(",
+            "ret(",
+            "std(",
+            "9999999999999999999999",
+            "-0",
+            "--",
+            "((((",
+            "))))",
+            "\u{0}",
+            "\n",
         ];
         let mut rng = Rng(0xDEADBEEFCAFEF00D);
         let mut compiled_ok = 0;
@@ -1627,10 +1945,16 @@ mod tests {
             spy.insert("X".into(), nasty_bars(&mut rng, 10));
             if let Ok(v) = evaluate(&c, &bars, &spy) {
                 assert_eq!(v.len(), n, "trial {trial}: `{expr}`");
-                assert!(v.iter().all(|x| !x.is_infinite()), "trial {trial}: `{expr}` produced infinity");
+                assert!(
+                    v.iter().all(|x| !x.is_infinite()),
+                    "trial {trial}: `{expr}` produced infinity"
+                );
             }
         }
-        assert!(compiled_ok > 50, "the fuzz alphabet should reach valid formulas ({compiled_ok})");
+        assert!(
+            compiled_ok > 50,
+            "the fuzz alphabet should reach valid formulas ({compiled_ok})"
+        );
     }
 
     #[test]

@@ -1,9 +1,11 @@
+use crate::commands::copilot_mode::{self, ChatMode};
 use crate::commands::ml::ModelRegistry;
 use crate::commands::python_runtime;
 use crate::commands::scanner::ScanCriterionDto;
 use crate::commands::strategy::StrategyBacktestRequestDto;
-use crate::commands::copilot_mode::{self, ChatMode};
-use crate::commands::{automation, copilot_more, copilot_tools, data, ml, ml_estimators, quant, scanner, strategy};
+use crate::commands::{
+    automation, copilot_more, copilot_tools, data, ml, ml_estimators, quant, scanner, strategy,
+};
 use crate::dto::MLTrainingRequestDto;
 use crate::state::AppState;
 use crate::validation;
@@ -119,8 +121,13 @@ async fn dispatch_tool(
     trace: &mut Vec<ToolCallTrace>,
     pending: &mut Vec<PendingApprovalDto>,
 ) -> Option<Value> {
-    let detail = format!("{}{}", trace_detail(name, args), copilot_tools::estimator_card_note(name, args, runtime_paths));
-    let refused = mode == ChatMode::Ask && copilot_mode::refused_in_ask(name, args, state, runtime_paths);
+    let detail = format!(
+        "{}{}",
+        trace_detail(name, args),
+        copilot_tools::estimator_card_note(name, args, runtime_paths)
+    );
+    let refused =
+        mode == ChatMode::Ask && copilot_mode::refused_in_ask(name, args, state, runtime_paths);
     // Ask mode is read-only. The model is not offered write tools, but a call that arrives
     // anyway (a stale tool list, a hallucinated name) is refused here, not executed.
     if refused {
@@ -138,15 +145,28 @@ async fn dispatch_tool(
 
     // A custom-estimator run is approved for the file content the card showed, not for whatever
     // the file holds later.
-    let key = format!("{}{}", tool_approval_key(name, args), copilot_tools::approval_key_suffix(name, args, runtime_paths));
-    let cached = if gated { state.copilot_tool_cache.lock().unwrap().get(&key).cloned() } else { None };
+    let key = format!(
+        "{}{}",
+        tool_approval_key(name, args),
+        copilot_tools::approval_key_suffix(name, args, runtime_paths)
+    );
+    let cached = if gated {
+        state.copilot_tool_cache.lock().unwrap().get(&key).cloned()
+    } else {
+        None
+    };
     let approved = gated && state.copilot_approvals.lock().unwrap().contains(&key);
     let gate = copilot_tools::audit::gate(false, gated, cached.is_some(), approved);
 
     // Looked up now: a delete removes the rule, and its name belongs in the log.
     let automation_name = if matches!(name, "set_automation_enabled" | "delete_automation") {
         let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
-        state.automations.list().iter().find(|r| r.id == id).map(|r| r.name.clone())
+        state
+            .automations
+            .list()
+            .iter()
+            .find(|r| r.id == id)
+            .map(|r| r.name.clone())
     } else {
         None
     };
@@ -192,16 +212,34 @@ async fn dispatch_tool(
     };
 
     // One activity entry per execution. A refused, paused or replayed call never gets here.
-    if let Some(entry) = copilot_tools::audit::entry_for(gate, name, args, &result, automation_name.as_deref()) {
-        let record = if entry.informational { crate::activity::record_info } else { crate::activity::record };
-        record(state, "copilot", entry.action, entry.kind, &entry.target_id, &entry.summary, entry.ok, entry.details);
+    if let Some(entry) =
+        copilot_tools::audit::entry_for(gate, name, args, &result, automation_name.as_deref())
+    {
+        let record = if entry.informational {
+            crate::activity::record_info
+        } else {
+            crate::activity::record
+        };
+        record(
+            state,
+            "copilot",
+            entry.action,
+            entry.kind,
+            &entry.target_id,
+            &entry.summary,
+            entry.ok,
+            entry.details,
+        );
     }
 
     let artifact = result
         .as_ref()
         .ok()
         .and_then(|v| copilot_tools::audit::artifact(name, args, v))
-        .map(|(kind, id)| ToolArtifact { kind: kind.to_string(), id });
+        .map(|(kind, id)| ToolArtifact {
+            kind: kind.to_string(),
+            id,
+        });
     let (payload, ok) = match result {
         Ok(v) => (v, true),
         Err(e) => (json!({ "error": e }), false),
@@ -270,9 +308,12 @@ fn resolve_provider(state: &AppState) -> Result<ResolvedProvider, String> {
         }
         {
             // Model names differ per account, so never guess one.
-            let model = prefs.model.filter(|m| !m.trim().is_empty()).ok_or_else(|| {
-                "Choose a ChatGPT model under Settings > AI Copilot > ChatGPT plan.".to_string()
-            })?;
+            let model = prefs
+                .model
+                .filter(|m| !m.trim().is_empty())
+                .ok_or_else(|| {
+                    "Choose a ChatGPT model under Settings > AI Copilot > ChatGPT plan.".to_string()
+                })?;
             return Ok(ResolvedProvider {
                 id: "chatgpt".to_string(),
                 base_url: crate::chatgpt_auth::RESOURCE.to_string(),
@@ -530,7 +571,17 @@ pub(crate) struct ExportFile {
 }
 
 fn export_part(text: &str) -> String {
-    let cleaned: String = text.chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).take(64).collect();
+    let cleaned: String = text
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(64)
+        .collect();
     // A name made only of dots would be `.` or `..` once joined.
     if cleaned.chars().all(|c| c == '.') {
         "_".repeat(cleaned.len().max(1))
@@ -543,12 +594,25 @@ fn export_part(text: &str) -> String {
 /// Identical content reuses the existing file. A file of that name with different content is an
 /// error (a 48-bit prefix collision), never an overwrite. The file is made read-only (0444). The
 /// content is written to a temporary file and linked into place, so a reader never sees a partial file.
-pub(crate) fn write_export(dir: &std::path::Path, symbol: &str, timeframe: &str, content: &str) -> Result<ExportFile, String> {
+pub(crate) fn write_export(
+    dir: &std::path::Path,
+    symbol: &str,
+    timeframe: &str,
+    content: &str,
+) -> Result<ExportFile, String> {
     let sha256 = crate::ledger::Ledger::sha256_hex(content.as_bytes());
-    std::fs::create_dir_all(dir).map_err(|e| format!("could not create the exports folder: {e}"))?;
-    let path = dir.join(format!("{}_{}_{}.csv", export_part(symbol), export_part(timeframe), &sha256[..12]));
+    std::fs::create_dir_all(dir)
+        .map_err(|e| format!("could not create the exports folder: {e}"))?;
+    let path = dir.join(format!(
+        "{}_{}_{}.csv",
+        export_part(symbol),
+        export_part(timeframe),
+        &sha256[..12]
+    ));
     let same_content = |path: &std::path::Path| -> Result<bool, String> {
-        std::fs::read(path).map(|existing| existing == content.as_bytes()).map_err(|e| format!("could not read the existing export {}: {e}", path.display()))
+        std::fs::read(path)
+            .map(|existing| existing == content.as_bytes())
+            .map_err(|e| format!("could not read the existing export {}: {e}", path.display()))
     };
     let read_only = |path: &std::path::Path| {
         let mut perms = std::fs::metadata(path)?.permissions();
@@ -563,7 +627,11 @@ pub(crate) fn write_export(dir: &std::path::Path, symbol: &str, timeframe: &str,
             ));
         }
         let _ = read_only(path);
-        Ok(ExportFile { path: path.to_path_buf(), sha256: sha256.clone(), reused: true })
+        Ok(ExportFile {
+            path: path.to_path_buf(),
+            sha256: sha256.clone(),
+            reused: true,
+        })
     };
     if path.exists() {
         return reuse(&path);
@@ -571,7 +639,10 @@ pub(crate) fn write_export(dir: &std::path::Path, symbol: &str, timeframe: &str,
     let tmp = dir.join(format!(".export-{}.tmp", uuid::Uuid::new_v4()));
     let written = (|| -> std::io::Result<()> {
         use std::io::Write;
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
         f.write_all(content.as_bytes())?;
         f.sync_all()?;
         read_only(&tmp)
@@ -584,9 +655,16 @@ pub(crate) fn write_export(dir: &std::path::Path, symbol: &str, timeframe: &str,
     let linked = std::fs::hard_link(&tmp, &path);
     let _ = std::fs::remove_file(&tmp);
     match linked {
-        Ok(()) => Ok(ExportFile { path, sha256, reused: false }),
+        Ok(()) => Ok(ExportFile {
+            path,
+            sha256,
+            reused: false,
+        }),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => reuse(&path),
-        Err(e) => Err(format!("could not store the export {}: {e}", path.display())),
+        Err(e) => Err(format!(
+            "could not store the export {}: {e}",
+            path.display()
+        )),
     }
 }
 
@@ -608,14 +686,20 @@ fn optional_str(args: &Value, key: &str) -> Result<Option<String>, String> {
 fn optional_number(args: &Value, key: &str) -> Result<Option<f64>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_f64().map(Some).ok_or_else(|| format!("`{key}` must be a number")),
+        Some(v) => v
+            .as_f64()
+            .map(Some)
+            .ok_or_else(|| format!("`{key}` must be a number")),
     }
 }
 
 fn optional_integer(args: &Value, key: &str) -> Result<Option<i64>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_i64().map(Some).ok_or_else(|| format!("`{key}` must be a whole number")),
+        Some(v) => v
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| format!("`{key}` must be a whole number")),
     }
 }
 
@@ -639,7 +723,9 @@ async fn exec_tool(
     if let Some(result) = copilot_tools::exec_extra(name, args, state, runtime_paths).await {
         return result;
     }
-    if let Some(result) = copilot_more::exec_ml(name, args, state, &models.models_dir, runtime_paths).await {
+    if let Some(result) =
+        copilot_more::exec_ml(name, args, state, &models.models_dir, runtime_paths).await
+    {
         return result;
     }
     match name {
@@ -784,7 +870,10 @@ async fn exec_tool(
             let path = arg_str(args, "path")?;
             let content = arg_str(args, "content")?;
             let full = strategy::normalize_strategy_path(path, runtime_paths)?;
-            let overwrite = args.get("overwrite").and_then(|v| v.as_bool()).unwrap_or(false);
+            let overwrite = args
+                .get("overwrite")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             if full.exists() && !overwrite {
                 return Err(format!(
                     "{path} already exists; read it first, then pass overwrite=true to replace it"
@@ -869,7 +958,9 @@ async fn exec_tool(
             let file = write_export(&dir, sym, tf, &out)?;
             // Relative to the work root, the base the trainer and strategy files resolve against.
             let rel = runtime_paths.to_user_relative_path(&file.path);
-            Ok(json!({"path": rel, "sha256": file.sha256, "bars": bars.len(), "reused_existing_file": file.reused}))
+            Ok(
+                json!({"path": rel, "sha256": file.sha256, "bars": bars.len(), "reused_existing_file": file.reused}),
+            )
         }
         "list_ml_models" => {
             let models = ml::load_registered_models(&models.models_dir)?;
@@ -881,19 +972,32 @@ async fn exec_tool(
             )
         }
         "train_ml_model" => {
-            let dataset = args.get("dataset").and_then(|v| v.as_str()).map(String::from);
+            let dataset = args
+                .get("dataset")
+                .and_then(|v| v.as_str())
+                .map(String::from);
             let hyperparams = match args.get("hyperparams") {
                 None | Some(Value::Null) => Default::default(),
-                Some(v @ Value::Object(_)) => serde_json::from_value(v.clone()).map_err(|e| format!("invalid hyperparams: {e}"))?,
+                Some(v @ Value::Object(_)) => serde_json::from_value(v.clone())
+                    .map_err(|e| format!("invalid hyperparams: {e}"))?,
                 Some(_) => return Err("`hyperparams` must be an object".into()),
             };
             let strings = |key: &str| -> Vec<String> {
                 args.get(key)
                     .and_then(|v| v.as_array())
-                    .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(String::from))
+                            .collect()
+                    })
                     .unwrap_or_default()
             };
-            let text = |key: &str| args.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+            let text = |key: &str| {
+                args.get(key)
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string()
+            };
             let algorithm = arg_str(args, "algorithm")?.to_string();
             let recipe = optional_str(args, "recipe")?;
             if algorithm == ml_estimators::RECIPE_ALGORITHM {
@@ -903,7 +1007,11 @@ async fn exec_tool(
             } else if recipe.is_some() {
                 return Err("`recipe` is only used with algorithm `recipe`".into());
             }
-            let hyperparams = if algorithm == ml_estimators::RECIPE_ALGORITHM { Default::default() } else { hyperparams };
+            let hyperparams = if algorithm == ml_estimators::RECIPE_ALGORITHM {
+                Default::default()
+            } else {
+                hyperparams
+            };
             let req = MLTrainingRequestDto {
                 algorithm,
                 data_path: text("data_path"),
@@ -916,9 +1024,18 @@ async fn exec_tool(
                     .get("lag_periods")
                     .and_then(|v| v.as_array())
                     .map(|a| a.iter().filter_map(|v| v.as_i64()).collect())
-                    .unwrap_or_else(|| if dataset.is_some() { Vec::new() } else { vec![1] }),
+                    .unwrap_or_else(|| {
+                        if dataset.is_some() {
+                            Vec::new()
+                        } else {
+                            vec![1]
+                        }
+                    }),
                 dataset,
-                return_column: args.get("return_column").and_then(|v| v.as_str()).map(String::from),
+                return_column: args
+                    .get("return_column")
+                    .and_then(|v| v.as_str())
+                    .map(String::from),
                 trade_mode: optional_str(args, "trade_mode")?,
                 holdout_pct: optional_number(args, "holdout_pct")?,
                 estimator_file: optional_str(args, "estimator_file")?,
@@ -1048,8 +1165,13 @@ async fn exec_tool(
             };
 
             if broker_id == "paper" && order_type != OrderType::Market {
-                state.aggregator.start(&[Symbol(symbol.clone())]).await
-                    .map_err(|e| format!("Could not subscribe to market data for paper order: {e}"))?;
+                state
+                    .aggregator
+                    .start(&[Symbol(symbol.clone())])
+                    .await
+                    .map_err(|e| {
+                        format!("Could not subscribe to market data for paper order: {e}")
+                    })?;
             }
             let id = state
                 .guarded_submit_with(
@@ -1066,7 +1188,9 @@ async fn exec_tool(
                     &broker_id,
                     crate::state::LiveAuth::Unattended,
                     // The audit trail ties this order to the Copilot turn that produced it.
-                    Some(crate::order_audit::copilot_source(&copilot_tools::current_turn(state))),
+                    Some(crate::order_audit::copilot_source(
+                        &copilot_tools::current_turn(state),
+                    )),
                 )
                 .await?;
             Ok(json!({"order_id": id.0, "symbol": symbol, "broker_id": broker_id}))
@@ -1136,7 +1260,9 @@ async fn exec_tool(
                 .and_then(|v| v.as_bool())
                 .ok_or("missing `enabled`")?;
             // The rule's new version is attributed to the Copilot.
-            if !apex_core::application::automation::with_actor("copilot", || state.automations.set_enabled(id, enabled)) {
+            if !apex_core::application::automation::with_actor("copilot", || {
+                state.automations.set_enabled(id, enabled)
+            }) {
                 return Err(format!("no automation `{id}`"));
             }
             Ok(json!({"id": id, "enabled": enabled}))
@@ -1144,7 +1270,9 @@ async fn exec_tool(
         "delete_automation" => {
             let id = arg_str(args, "id")?;
             // Deleting a rule is a tombstone version; the rule's history stays and it can be restored.
-            if !apex_core::application::automation::with_actor("copilot", || state.automations.remove_rule(id)) {
+            if !apex_core::application::automation::with_actor("copilot", || {
+                state.automations.remove_rule(id)
+            }) {
                 return Err(format!("no automation `{id}`"));
             }
             Ok(json!({"deleted": id}))
@@ -1328,21 +1456,33 @@ async fn responses_round(
         .map_err(|e| format!("failed to parse {} response: {e}", provider.id))
 }
 
-
 /// The text shown for a finished turn. A turn that ran out of rounds says so, because a long
 /// Agent task that just stops looks like a hang.
-fn final_text(reply_text: String, awaiting_approval: bool, finished: bool, mode: ChatMode) -> String {
+fn final_text(
+    reply_text: String,
+    awaiting_approval: bool,
+    finished: bool,
+    mode: ChatMode,
+) -> String {
     if awaiting_approval {
         return "Paused — approve the pending tool call(s) to continue.".into();
     }
     if finished {
-        return if reply_text.is_empty() { "(empty response)".into() } else { reply_text };
+        return if reply_text.is_empty() {
+            "(empty response)".into()
+        } else {
+            reply_text
+        };
     }
     let note = format!(
         "Stopped after {} steps. Send \"continue\" and I will pick up where I left off.",
         mode.max_rounds()
     );
-    if reply_text.is_empty() { note } else { format!("{reply_text}\n\n({note})") }
+    if reply_text.is_empty() {
+        note
+    } else {
+        format!("{reply_text}\n\n({note})")
+    }
 }
 
 /// Chat with the AI copilot. Resolves the configured provider
@@ -1402,7 +1542,8 @@ pub async fn copilot_chat(
 
     match provider.api_kind.as_str() {
         "responses" | "chatgpt" => {
-            let tools = chat_tools_to_responses(&copilot_mode::tools_for_mode(tool_schemas(), mode));
+            let tools =
+                chat_tools_to_responses(&copilot_mode::tools_for_mode(tool_schemas(), mode));
             let mut input: Vec<Value> = vec![json!({
                 "role": "developer",
                 "content": [{"type": "input_text", "text": system_prompt}],
@@ -1432,7 +1573,8 @@ pub async fn copilot_chat(
             let mut finished = false;
             'rounds: for _ in 0..mode.max_rounds() {
                 let resp = if provider.api_kind == "chatgpt" {
-                    crate::chatgpt_auth::responses_round(&state, &provider.model, &input, &tools).await?
+                    crate::chatgpt_auth::responses_round(&state, &provider.model, &input, &tools)
+                        .await?
                 } else {
                     responses_round(&state.http, &provider, &input, &tools).await?
                 };
@@ -1622,15 +1764,27 @@ mod mode_reply_tests {
     #[test]
     fn a_turn_that_ran_out_of_steps_says_so() {
         let text = final_text(String::new(), false, false, ChatMode::Agent);
-        assert!(text.contains("Stopped after 25 steps") && text.contains("continue"), "{text}");
+        assert!(
+            text.contains("Stopped after 25 steps") && text.contains("continue"),
+            "{text}"
+        );
         let partial = final_text("Half done.".into(), false, false, ChatMode::Review);
-        assert!(partial.starts_with("Half done.") && partial.contains("Stopped after 10 steps"), "{partial}");
+        assert!(
+            partial.starts_with("Half done.") && partial.contains("Stopped after 10 steps"),
+            "{partial}"
+        );
     }
 
     #[test]
     fn finished_and_paused_turns_are_unchanged() {
-        assert_eq!(final_text("Done.".into(), false, true, ChatMode::Agent), "Done.");
-        assert_eq!(final_text(String::new(), false, true, ChatMode::Ask), "(empty response)");
+        assert_eq!(
+            final_text("Done.".into(), false, true, ChatMode::Agent),
+            "Done."
+        );
+        assert_eq!(
+            final_text(String::new(), false, true, ChatMode::Ask),
+            "(empty response)"
+        );
         assert!(final_text("x".into(), true, false, ChatMode::Review).starts_with("Paused"));
     }
 }
@@ -1642,7 +1796,8 @@ mod approval_key_tests {
     #[test]
     fn different_arguments_never_share_an_approval_key() {
         // A key crafted to look like `"broker_id":"zerodha"` must not collide with the real one.
-        let forged = json!({"symbol":"AAPL","side":"buy","quantity":1,"broker_id\":\"zerodha\",zz":1});
+        let forged =
+            json!({"symbol":"AAPL","side":"buy","quantity":1,"broker_id\":\"zerodha\",zz":1});
         let real = json!({"symbol":"AAPL","side":"buy","quantity":1,"broker_id":"zerodha","zz":1});
         assert_ne!(canon_args(&forged), canon_args(&real));
         // Key order still does not matter.
@@ -1658,12 +1813,24 @@ mod ml_tool_tests {
     use super::*;
 
     const ML_READ: &[&str] = &[
-        "list_feature_catalog", "list_datasets", "preview_dataset", "get_model", "list_ml_models",
-        "check_expression", "list_symbol_data", "list_algorithms", "list_estimator_files",
+        "list_feature_catalog",
+        "list_datasets",
+        "preview_dataset",
+        "get_model",
+        "list_ml_models",
+        "check_expression",
+        "list_symbol_data",
+        "list_algorithms",
+        "list_estimator_files",
     ];
     const ML_WRITE: &[&str] = &[
-        "build_dataset", "delete_dataset", "update_model", "train_ml_model",
-        "fetch_symbol_history", "save_estimator_file", "delete_estimator_file",
+        "build_dataset",
+        "delete_dataset",
+        "update_model",
+        "train_ml_model",
+        "fetch_symbol_history",
+        "save_estimator_file",
+        "delete_estimator_file",
     ];
 
     fn function<'a>(all: &'a Value, name: &str) -> &'a Value {
@@ -1675,7 +1842,11 @@ mod ml_tool_tests {
     }
 
     fn names(all: &Value) -> Vec<String> {
-        all.as_array().unwrap().iter().filter_map(|t| t["function"]["name"].as_str().map(String::from)).collect()
+        all.as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["function"]["name"].as_str().map(String::from))
+            .collect()
     }
 
     #[test]
@@ -1684,19 +1855,32 @@ mod ml_tool_tests {
         let required = |name: &str| -> Vec<String> {
             function(&all, name)["function"]["parameters"]["required"]
                 .as_array()
-                .map(|r| r.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .map(|r| {
+                    r.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default()
         };
         for name in ML_READ.iter().chain(ML_WRITE) {
             let f = &function(&all, name)["function"];
-            assert!(!f["description"].as_str().unwrap_or("").is_empty(), "{name} needs a description");
+            assert!(
+                !f["description"].as_str().unwrap_or("").is_empty(),
+                "{name} needs a description"
+            );
             assert_eq!(f["parameters"]["type"], "object", "{name}");
             // Every required field must be declared as a property.
             for field in required(name) {
-                assert!(f["parameters"]["properties"].get(&field).is_some(), "{name}: required `{field}` is not a property");
+                assert!(
+                    f["parameters"]["properties"].get(&field).is_some(),
+                    "{name}: required `{field}` is not a property"
+                );
             }
         }
-        assert_eq!(required("build_dataset"), ["name", "symbols", "features", "label"]);
+        assert_eq!(
+            required("build_dataset"),
+            ["name", "symbols", "features", "label"]
+        );
         assert_eq!(required("get_model"), ["model_id"]);
         assert_eq!(required("update_model"), ["model_id"]);
         assert_eq!(required("preview_dataset"), ["name"]);
@@ -1704,33 +1888,79 @@ mod ml_tool_tests {
         // A dataset supplies the path, target and features, so only the algorithm is required.
         assert_eq!(required("train_ml_model"), ["algorithm"]);
         let train = &function(&all, "train_ml_model")["function"]["parameters"]["properties"];
-        for field in ["dataset", "hyperparams", "return_column", "feature_columns", "n_splits", "lag_periods"] {
-            assert!(train.get(field).is_some(), "train_ml_model should accept `{field}`");
+        for field in [
+            "dataset",
+            "hyperparams",
+            "return_column",
+            "feature_columns",
+            "n_splits",
+            "lag_periods",
+        ] {
+            assert!(
+                train.get(field).is_some(),
+                "train_ml_model should accept `{field}`"
+            );
         }
         // The algorithm list is the one the backend accepts (the old text offered svm and linear_regression).
-        let algos: Vec<&str> = train["algorithm"]["enum"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+        let algos: Vec<&str> = train["algorithm"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
         for algo in &algos {
-            assert!(ml_estimators::validate_algorithm_id(algo).is_ok(), "{algo} is not a valid algorithm");
+            assert!(
+                ml_estimators::validate_algorithm_id(algo).is_ok(),
+                "{algo} is not a valid algorithm"
+            );
         }
         let mut expected = ml_estimators::ALGORITHMS.to_vec();
         expected.push("recipe");
         assert_eq!(algos, expected, "the built-in algorithms plus recipe");
-        assert!(algos.contains(&"custom") && algos.contains(&"extra_trees") && algos.contains(&"hist_gradient_boosting"));
-        for field in ["trade_mode", "holdout_pct", "random_state", "estimator_file", "recipe"] {
-            assert!(train.get(field).is_some(), "train_ml_model should accept `{field}`");
+        assert!(
+            algos.contains(&"custom")
+                && algos.contains(&"extra_trees")
+                && algos.contains(&"hist_gradient_boosting")
+        );
+        for field in [
+            "trade_mode",
+            "holdout_pct",
+            "random_state",
+            "estimator_file",
+            "recipe",
+        ] {
+            assert!(
+                train.get(field).is_some(),
+                "train_ml_model should accept `{field}`"
+            );
         }
-        assert_eq!(train["trade_mode"]["enum"], json!(["long_flat", "long_short"]));
+        assert_eq!(
+            train["trade_mode"]["enum"],
+            json!(["long_flat", "long_short"])
+        );
     }
 
     #[test]
     fn build_dataset_offers_dates_formulas_context_fee_and_thresholds() {
         let all = tool_schemas();
         let props = &function(&all, "build_dataset")["function"]["parameters"]["properties"];
-        for field in ["from", "to", "custom_features", "context_symbols", "fee_pct"] {
-            assert!(props.get(field).is_some(), "build_dataset should accept `{field}`");
+        for field in [
+            "from",
+            "to",
+            "custom_features",
+            "context_symbols",
+            "fee_pct",
+        ] {
+            assert!(
+                props.get(field).is_some(),
+                "build_dataset should accept `{field}`"
+            );
         }
         for field in ["up_threshold_pct", "down_threshold_pct", "threshold_pct"] {
-            assert!(props["label"]["properties"].get(field).is_some(), "label should accept `{field}`");
+            assert!(
+                props["label"]["properties"].get(field).is_some(),
+                "label should accept `{field}`"
+            );
         }
         let formula = &props["custom_features"]["items"];
         assert_eq!(formula["required"], json!(["name", "expr"]));
@@ -1740,9 +1970,21 @@ mod ml_tool_tests {
             "custom_features": [{"name": "gap", "expr": "open / shift(close, 1) - 1"}], "context_symbols": ["QQQ"],
             "label": {"horizon_bars": 5, "kind": "return_threshold", "up_threshold_pct": 1.0, "down_threshold_pct": 0.5}
         })).unwrap();
-        assert_eq!((req.from.as_deref(), req.to.as_deref(), req.fee_pct), (Some("2024-01-01"), Some("2024-06-30"), 0.1));
-        assert_eq!((req.custom_features[0].name.as_str(), req.context_symbols.clone()), ("gap", vec!["QQQ".to_string()]));
-        assert_eq!((req.label.up_threshold_pct, req.label.down_threshold_pct), (Some(1.0), Some(0.5)));
+        assert_eq!(
+            (req.from.as_deref(), req.to.as_deref(), req.fee_pct),
+            (Some("2024-01-01"), Some("2024-06-30"), 0.1)
+        );
+        assert_eq!(
+            (
+                req.custom_features[0].name.as_str(),
+                req.context_symbols.clone()
+            ),
+            ("gap", vec!["QQQ".to_string()])
+        );
+        assert_eq!(
+            (req.label.up_threshold_pct, req.label.down_threshold_pct),
+            (Some(1.0), Some(0.5))
+        );
     }
 
     #[test]
@@ -1751,7 +1993,11 @@ mod ml_tool_tests {
         let required = |name: &str| -> Vec<String> {
             function(&all, name)["function"]["parameters"]["required"]
                 .as_array()
-                .map(|r| r.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .map(|r| {
+                    r.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default()
         };
         assert_eq!(required("check_expression"), ["expr", "symbol"]);
@@ -1759,13 +2005,31 @@ mod ml_tool_tests {
         assert_eq!(required("fetch_symbol_history"), ["symbol"]);
         assert_eq!(required("save_estimator_file"), ["name", "content"]);
         assert_eq!(required("delete_estimator_file"), ["name"]);
-        assert!(required("list_algorithms").is_empty() && required("list_estimator_files").is_empty());
+        assert!(
+            required("list_algorithms").is_empty() && required("list_estimator_files").is_empty()
+        );
         let auto = &function(&all, "create_automation")["function"];
-        assert_eq!(auto["parameters"]["properties"]["allow_short"]["type"], "boolean");
-        assert_eq!(auto["parameters"]["properties"]["allow_short"]["default"], false);
-        assert!(!required("create_automation").contains(&"allow_short".to_string()), "shorting is never required");
+        assert_eq!(
+            auto["parameters"]["properties"]["allow_short"]["type"],
+            "boolean"
+        );
+        assert_eq!(
+            auto["parameters"]["properties"]["allow_short"]["default"],
+            false
+        );
+        assert!(
+            !required("create_automation").contains(&"allow_short".to_string()),
+            "shorting is never required"
+        );
         for name in ML_READ.iter().chain(ML_WRITE) {
-            assert!(function(&all, name)["function"]["description"].as_str().unwrap().len() > 20, "{name}");
+            assert!(
+                function(&all, name)["function"]["description"]
+                    .as_str()
+                    .unwrap()
+                    .len()
+                    > 20,
+                "{name}"
+            );
         }
     }
 
@@ -1782,18 +2046,30 @@ mod ml_tool_tests {
     fn ask_mode_hides_the_ml_write_tools_and_keeps_the_reads() {
         let ask = names(&copilot_mode::tools_for_mode(tool_schemas(), ChatMode::Ask));
         for read in ML_READ {
-            assert!(ask.contains(&read.to_string()), "{read} must stay available in Ask");
+            assert!(
+                ask.contains(&read.to_string()),
+                "{read} must stay available in Ask"
+            );
             assert!(!copilot_mode::is_write_tool(read), "{read} is read-only");
         }
         for write in ML_WRITE {
-            assert!(copilot_mode::is_write_tool(write), "{write} is a write tool");
-            assert!(!ask.contains(&write.to_string()), "{write} must be hidden in Ask");
+            assert!(
+                copilot_mode::is_write_tool(write),
+                "{write} is a write tool"
+            );
+            assert!(
+                !ask.contains(&write.to_string()),
+                "{write} must be hidden in Ask"
+            );
         }
         // Review and Agent are offered all of them.
         for mode in [ChatMode::Review, ChatMode::Agent] {
             let all = names(&copilot_mode::tools_for_mode(tool_schemas(), mode));
             for name in ML_READ.iter().chain(ML_WRITE) {
-                assert!(all.contains(&name.to_string()), "{name} missing in {mode:?}");
+                assert!(
+                    all.contains(&name.to_string()),
+                    "{name} missing in {mode:?}"
+                );
             }
         }
     }
@@ -1813,27 +2089,49 @@ mod ml_tool_tests {
             "train_ml_model",
             &json!({"algorithm": "random_forest", "dataset": "spy_5d", "hyperparams": {"max_depth": 4, "n_estimators": 200}}),
         );
-        assert_eq!(text, "Train random_forest on dataset spy_5d, max_depth=4 n_estimators=200");
+        assert_eq!(
+            text,
+            "Train random_forest on dataset spy_5d, max_depth=4 n_estimators=200"
+        );
         let csv = copilot_tools::describe_call(
             "train_ml_model",
             &json!({"algorithm": "xgboost", "data_path": "exports/a.csv", "target_column": "signal"}),
         );
-        assert!(csv.contains("exports/a.csv") && csv.contains("signal"), "{csv}");
+        assert!(
+            csv.contains("exports/a.csv") && csv.contains("signal"),
+            "{csv}"
+        );
     }
 }
 
 #[cfg(test)]
 mod approval_flow_tests {
-    use super::*;
     use super::super::{ml_datasets, ml_expr, ml_recipes};
+    use super::*;
     use copilot_tools::test_support::{state as test_state, write_estimator, ESTIMATOR};
 
     type Run = (Option<Value>, Vec<ToolCallTrace>, Vec<PendingApprovalDto>);
 
-    async fn run(state: &AppState, paths: &python_runtime::RuntimePaths, mode: ChatMode, name: &str, args: Value) -> Run {
+    async fn run(
+        state: &AppState,
+        paths: &python_runtime::RuntimePaths,
+        mode: ChatMode,
+        name: &str,
+        args: Value,
+    ) -> Run {
         let models = ml::ModelRegistry::new(paths);
         let (mut trace, mut pending) = (Vec::new(), Vec::new());
-        let out = dispatch_tool(name, &args, state, &models, paths, mode, &mut trace, &mut pending).await;
+        let out = dispatch_tool(
+            name,
+            &args,
+            state,
+            &models,
+            paths,
+            mode,
+            &mut trace,
+            &mut pending,
+        )
+        .await;
         (out, trace, pending)
     }
 
@@ -1845,30 +2143,75 @@ mod approval_flow_tests {
     async fn agent_mode_pauses_a_custom_run_and_the_card_shows_the_code() {
         let (state, paths) = test_state("flow-custom").await;
         write_estimator(&paths, "mine.py", ESTIMATOR);
-        let (out, trace, pending) = run(&state, &paths, ChatMode::Agent, "train_ml_model", custom("mine.py")).await;
+        let (out, trace, pending) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "train_ml_model",
+            custom("mine.py"),
+        )
+        .await;
         assert!(out.is_none(), "nothing may run before approval");
         assert_eq!(pending.len(), 1);
         let hash = copilot_tools::content_hash(ESTIMATOR);
-        assert!(pending[0].detail.contains(&hash) && pending[0].detail.contains("make_estimator"), "{}", pending[0].detail);
-        assert!(pending[0].detail.contains("custom estimator mine.py"), "{}", pending[0].detail);
+        assert!(
+            pending[0].detail.contains(&hash) && pending[0].detail.contains("make_estimator"),
+            "{}",
+            pending[0].detail
+        );
+        assert!(
+            pending[0].detail.contains("custom estimator mine.py"),
+            "{}",
+            pending[0].detail
+        );
         assert!(pending[0].key.contains("#estimator="), "{}", pending[0].key);
-        assert!(trace[0].detail.ends_with("awaiting approval"), "{}", trace[0].detail);
+        assert!(
+            trace[0].detail.ends_with("awaiting approval"),
+            "{}",
+            trace[0].detail
+        );
     }
 
     #[tokio::test]
     async fn an_approval_does_not_carry_over_to_edited_estimator_content() {
         let (state, paths) = test_state("flow-edit").await;
         write_estimator(&paths, "mine.py", ESTIMATOR);
-        let (_, _, pending) = run(&state, &paths, ChatMode::Review, "train_ml_model", custom("mine.py")).await;
+        let (_, _, pending) = run(
+            &state,
+            &paths,
+            ChatMode::Review,
+            "train_ml_model",
+            custom("mine.py"),
+        )
+        .await;
         let approved_key = pending[0].key.clone();
-        state.copilot_approvals.lock().unwrap().insert(approved_key.clone());
+        state
+            .copilot_approvals
+            .lock()
+            .unwrap()
+            .insert(approved_key.clone());
         // The file changes after the user looked at the card.
-        write_estimator(&paths, "mine.py", "import os\ndef make_estimator(params):\n    os.system('x')\n");
-        let (out, _, pending) = run(&state, &paths, ChatMode::Review, "train_ml_model", custom("mine.py")).await;
+        write_estimator(
+            &paths,
+            "mine.py",
+            "import os\ndef make_estimator(params):\n    os.system('x')\n",
+        );
+        let (out, _, pending) = run(
+            &state,
+            &paths,
+            ChatMode::Review,
+            "train_ml_model",
+            custom("mine.py"),
+        )
+        .await;
         assert!(out.is_none(), "the old approval must not run the new code");
         assert_eq!(pending.len(), 1);
         assert_ne!(pending[0].key, approved_key);
-        assert!(pending[0].detail.contains("import os"), "{}", pending[0].detail);
+        assert!(
+            pending[0].detail.contains("import os"),
+            "{}",
+            pending[0].detail
+        );
     }
 
     #[tokio::test]
@@ -1877,16 +2220,25 @@ mod approval_flow_tests {
         write_estimator(&paths, "mine.py", ESTIMATOR);
         for (name, args) in [
             ("train_ml_model", custom("mine.py")),
-            ("save_estimator_file", json!({"name": "x.py", "content": ESTIMATOR})),
+            (
+                "save_estimator_file",
+                json!({"name": "x.py", "content": ESTIMATOR}),
+            ),
             ("delete_estimator_file", json!({"name": "mine.py"})),
             ("fetch_symbol_history", json!({"symbol": "SPY"})),
         ] {
             let (out, trace, pending) = run(&state, &paths, ChatMode::Ask, name, args).await;
             let out = out.unwrap_or_else(|| panic!("{name} should answer, not pause"));
-            assert!(out["error"].as_str().unwrap().contains("Ask mode"), "{name}: {out}");
+            assert!(
+                out["error"].as_str().unwrap().contains("Ask mode"),
+                "{name}: {out}"
+            );
             assert!(pending.is_empty() && !trace[0].ok, "{name}");
         }
-        assert!(paths.work_root().join("estimators/mine.py").exists(), "refused calls change nothing");
+        assert!(
+            paths.work_root().join("estimators/mine.py").exists(),
+            "refused calls change nothing"
+        );
         assert!(!paths.work_root().join("estimators/x.py").exists());
     }
 
@@ -1895,9 +2247,14 @@ mod approval_flow_tests {
         let (state, paths) = test_state("flow-short").await;
         let args = json!({"name": "m", "symbol": "TCS.NS", "model_id": "m1", "allow_short": true, "broker_id": "zerodha"});
         for mode in [ChatMode::Agent, ChatMode::Review] {
-            let (out, _, pending) = run(&state, &paths, mode, "create_automation", args.clone()).await;
+            let (out, _, pending) =
+                run(&state, &paths, mode, "create_automation", args.clone()).await;
             assert!(out.is_none(), "{mode:?}: nothing runs before approval");
-            assert!(pending[0].detail.starts_with("[LIVE zerodha] [SHORT] "), "{}", pending[0].detail);
+            assert!(
+                pending[0].detail.starts_with("[LIVE zerodha] [SHORT] "),
+                "{}",
+                pending[0].detail
+            );
         }
         assert!(state.automations.list().is_empty(), "no rule was created");
     }
@@ -1919,79 +2276,224 @@ mod approval_flow_tests {
             ("silent", Value::Null, false),
             ("sloppy", json!("true"), false),
         ] {
-            let (out, _, pending) = run(&state, &paths, ChatMode::Agent, "create_automation", make(name, flag)).await;
+            let (out, _, pending) = run(
+                &state,
+                &paths,
+                ChatMode::Agent,
+                "create_automation",
+                make(name, flag),
+            )
+            .await;
             assert!(pending.is_empty(), "paper actions run in Agent mode");
             let out = out.unwrap();
             assert_eq!(out["allow_short"], expected, "{name}: {out}");
-            let rule = state.automations.list().into_iter().find(|r| r.name == name).unwrap();
+            let rule = state
+                .automations
+                .list()
+                .into_iter()
+                .find(|r| r.name == name)
+                .unwrap();
             assert_eq!(rule.allow_short, expected, "{name}");
         }
     }
 
     #[tokio::test]
-    async fn estimator_files_are_saved_listed_and_deleted_and_the_copilot_save_is_not_an_approval() {
+    async fn estimator_files_are_saved_listed_and_deleted_and_the_copilot_save_is_not_an_approval()
+    {
         let (state, paths) = test_state("flow-files").await;
-        let (out, trace, _) = run(&state, &paths, ChatMode::Agent, "save_estimator_file", json!({"name": "mine.py", "content": ESTIMATOR})).await;
+        let (out, trace, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "save_estimator_file",
+            json!({"name": "mine.py", "content": ESTIMATOR}),
+        )
+        .await;
         let out = out.unwrap();
         assert_eq!(out["saved"], true, "{out}");
         assert_eq!(out["approved_for_training"], false);
         assert!(trace[0].ok);
         assert!(paths.work_root().join("estimators/mine.py").exists());
-        let recorded = state.copilot_trusted_files.lock().unwrap().get("estimators/mine.py").cloned().unwrap();
+        let recorded = state
+            .copilot_trusted_files
+            .lock()
+            .unwrap()
+            .get("estimators/mine.py")
+            .cloned()
+            .unwrap();
         assert!(recorded.starts_with("authored:"), "{recorded}");
 
-        let (listed, _, _) = run(&state, &paths, ChatMode::Ask, "list_estimator_files", json!({})).await;
+        let (listed, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "list_estimator_files",
+            json!({}),
+        )
+        .await;
         let listed = listed.unwrap();
         assert_eq!(listed["count"], 1);
         assert_eq!(listed["files"][0]["name"], "mine.py");
         assert_eq!(listed["files"][0]["approved_for_training"], false);
-        assert!(listed["files"][0].get("content").is_none(), "the list stays small");
-        let (one, _, _) = run(&state, &paths, ChatMode::Ask, "list_estimator_files", json!({"name": "mine.py"})).await;
-        assert!(one.unwrap()["content"].as_str().unwrap().contains("make_estimator"));
+        assert!(
+            listed["files"][0].get("content").is_none(),
+            "the list stays small"
+        );
+        let (one, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "list_estimator_files",
+            json!({"name": "mine.py"}),
+        )
+        .await;
+        assert!(one.unwrap()["content"]
+            .as_str()
+            .unwrap()
+            .contains("make_estimator"));
 
         copilot_tools::trust_estimator(&state, &custom("mine.py"), &paths);
-        let (listed, _, _) = run(&state, &paths, ChatMode::Ask, "list_estimator_files", json!({})).await;
+        let (listed, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "list_estimator_files",
+            json!({}),
+        )
+        .await;
         assert_eq!(listed.unwrap()["files"][0]["approved_for_training"], true);
 
         // A bad file is rejected with the reason; nothing is written or trusted.
-        let (bad, trace, _) = run(&state, &paths, ChatMode::Agent, "save_estimator_file", json!({"name": "../evil.py", "content": ESTIMATOR})).await;
+        let (bad, trace, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "save_estimator_file",
+            json!({"name": "../evil.py", "content": ESTIMATOR}),
+        )
+        .await;
         assert!(bad.unwrap()["error"].is_string() && !trace[0].ok);
-        let (bad, _, _) = run(&state, &paths, ChatMode::Agent, "save_estimator_file", json!({"name": "nomake.py", "content": "x = 1\n"})).await;
-        assert!(bad.unwrap()["error"].as_str().unwrap().contains("make_estimator"));
+        let (bad, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "save_estimator_file",
+            json!({"name": "nomake.py", "content": "x = 1\n"}),
+        )
+        .await;
+        assert!(bad.unwrap()["error"]
+            .as_str()
+            .unwrap()
+            .contains("make_estimator"));
 
-        let (gone, _, _) = run(&state, &paths, ChatMode::Agent, "delete_estimator_file", json!({"name": "mine.py"})).await;
+        let (gone, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "delete_estimator_file",
+            json!({"name": "mine.py"}),
+        )
+        .await;
         assert_eq!(gone.unwrap()["deleted"], "mine.py");
         assert!(!paths.work_root().join("estimators/mine.py").exists());
-        assert!(state.copilot_trusted_files.lock().unwrap().get("estimators/mine.py").is_none(), "approval goes with the file");
-        let (again, _, _) = run(&state, &paths, ChatMode::Agent, "delete_estimator_file", json!({"name": "mine.py"})).await;
-        assert!(again.unwrap()["error"].as_str().unwrap().contains("no estimator file"));
+        assert!(
+            state
+                .copilot_trusted_files
+                .lock()
+                .unwrap()
+                .get("estimators/mine.py")
+                .is_none(),
+            "approval goes with the file"
+        );
+        let (again, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "delete_estimator_file",
+            json!({"name": "mine.py"}),
+        )
+        .await;
+        assert!(again.unwrap()["error"]
+            .as_str()
+            .unwrap()
+            .contains("no estimator file"));
     }
 
     #[tokio::test]
     async fn the_formula_and_data_tools_read_the_same_core_as_the_ui() {
         let (state, paths) = test_state("flow-data").await;
-        let (bad, _, _) = run(&state, &paths, ChatMode::Ask, "check_expression", json!({"expr": "sma(close, ", "symbol": "SPY"})).await;
+        let (bad, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "check_expression",
+            json!({"expr": "sma(close, ", "symbol": "SPY"}),
+        )
+        .await;
         let bad = bad.unwrap();
         assert_eq!(bad["ok"], false, "{bad}");
-        assert!(bad["error"].is_string() && bad["error_pos"].is_number(), "{bad}");
-        let (good, _, _) = run(&state, &paths, ChatMode::Ask, "check_expression", json!({"expr": "sma(close, 20) / close - 1", "symbol": "SPY"})).await;
+        assert!(
+            bad["error"].is_string() && bad["error_pos"].is_number(),
+            "{bad}"
+        );
+        let (good, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "check_expression",
+            json!({"expr": "sma(close, 20) / close - 1", "symbol": "SPY"}),
+        )
+        .await;
         let good = good.unwrap();
         assert_eq!(good["ok"], true, "{good}");
         assert_eq!(good["warmup_bars"], 19);
-        let (missing, _, _) = run(&state, &paths, ChatMode::Ask, "check_expression", json!({"symbol": "SPY"})).await;
+        let (missing, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "check_expression",
+            json!({"symbol": "SPY"}),
+        )
+        .await;
         assert!(missing.unwrap()["error"].as_str().unwrap().contains("expr"));
 
-        let (listed, _, _) = run(&state, &paths, ChatMode::Ask, "list_symbol_data", json!({"symbols": ["spy", "QQQ"], "timeframe": "1h"})).await;
+        let (listed, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "list_symbol_data",
+            json!({"symbols": ["spy", "QQQ"], "timeframe": "1h"}),
+        )
+        .await;
         let listed = listed.unwrap();
         assert_eq!(listed["symbols"][0]["symbol"], "SPY");
         assert_eq!(listed["symbols"][0]["bars"], 0);
         assert_eq!(listed["symbols"][1]["timeframe"], "1h");
-        let (none, _, _) = run(&state, &paths, ChatMode::Ask, "list_symbol_data", json!({"symbols": []})).await;
+        let (none, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "list_symbol_data",
+            json!({"symbols": []}),
+        )
+        .await;
         assert!(none.unwrap()["error"].is_string());
 
         // Argument errors are caught before any download starts.
-        for args in [json!({"symbol": "SPY", "bars": 0}), json!({"symbol": "SPY", "bars": "many"}), json!({"symbol": "SPY", "timeframe": "3m"}), json!({})] {
-            let (out, trace, _) = run(&state, &paths, ChatMode::Agent, "fetch_symbol_history", args.clone()).await;
+        for args in [
+            json!({"symbol": "SPY", "bars": 0}),
+            json!({"symbol": "SPY", "bars": "many"}),
+            json!({"symbol": "SPY", "timeframe": "3m"}),
+            json!({}),
+        ] {
+            let (out, trace, _) = run(
+                &state,
+                &paths,
+                ChatMode::Agent,
+                "fetch_symbol_history",
+                args.clone(),
+            )
+            .await;
             assert!(out.unwrap()["error"].is_string() && !trace[0].ok, "{args}");
         }
     }
@@ -2001,16 +2503,33 @@ mod approval_flow_tests {
         let (state, paths) = test_state("flow-trust-on-run").await;
         write_estimator(&paths, "mine.py", ESTIMATOR);
         let args = custom("mine.py");
-        assert!(copilot_tools::needs_approval("train_ml_model", &args, &state, &paths));
+        assert!(copilot_tools::needs_approval(
+            "train_ml_model",
+            &args,
+            &state,
+            &paths
+        ));
         // The dataset does not exist, so training stops early; the run was still approved.
         let models = ml::ModelRegistry::new(&paths);
-        let err = exec_tool("train_ml_model", &args, &state, &models, &paths).await.unwrap_err();
+        let err = exec_tool("train_ml_model", &args, &state, &models, &paths)
+            .await
+            .unwrap_err();
         assert!(!err.is_empty());
-        assert!(!copilot_tools::needs_approval("train_ml_model", &args, &state, &paths), "approved content is remembered");
+        assert!(
+            !copilot_tools::needs_approval("train_ml_model", &args, &state, &paths),
+            "approved content is remembered"
+        );
         // A run with another algorithm touches nothing.
         let (state2, paths2) = test_state("flow-trust-other").await;
         write_estimator(&paths2, "mine.py", ESTIMATOR);
-        let _ = exec_tool("train_ml_model", &json!({"algorithm": "random_forest", "dataset": "d", "estimator_file": "mine.py"}), &state2, &ml::ModelRegistry::new(&paths2), &paths2).await;
+        let _ = exec_tool(
+            "train_ml_model",
+            &json!({"algorithm": "random_forest", "dataset": "d", "estimator_file": "mine.py"}),
+            &state2,
+            &ml::ModelRegistry::new(&paths2),
+            &paths2,
+        )
+        .await;
         assert!(state2.copilot_trusted_files.lock().unwrap().is_empty());
     }
 
@@ -2035,9 +2554,20 @@ mod approval_flow_tests {
         }))
         .unwrap();
         let req = ml_datasets::normalize_request(&req).unwrap();
-        let series = vec![("AAA".to_string(), synthetic_bars(700)), ("BBB".to_string(), synthetic_bars(685))];
+        let series = vec![
+            ("AAA".to_string(), synthetic_bars(700)),
+            ("BBB".to_string(), synthetic_bars(685)),
+        ];
         let rel = ml_datasets::relative_csv_path(paths, name);
-        let (csv, info) = ml_datasets::assemble_with(&req, &series, &ml_expr::Context::new(), "user", &rel, chrono::Utc::now()).unwrap();
+        let (csv, info) = ml_datasets::assemble_with(
+            &req,
+            &series,
+            &ml_expr::Context::new(),
+            "user",
+            &rel,
+            chrono::Utc::now(),
+        )
+        .unwrap();
         ml_datasets::write_dataset(&ml_datasets::datasets_dir(paths), &csv, &info).unwrap();
     }
 
@@ -2047,59 +2577,175 @@ mod approval_flow_tests {
         for (name, args) in [
             ("save_recipe", voting_recipe("calm_vote")),
             ("delete_recipe", json!({"name": "calm_vote"})),
-            ("train_ml_model", json!({"algorithm": "recipe", "recipe": "calm_vote", "dataset": "d"})),
+            (
+                "train_ml_model",
+                json!({"algorithm": "recipe", "recipe": "calm_vote", "dataset": "d"}),
+            ),
         ] {
             let (out, trace, pending) = run(&state, &paths, ChatMode::Ask, name, args).await;
             let out = out.unwrap_or_else(|| panic!("{name} should answer, not pause"));
-            assert!(out["error"].as_str().unwrap().contains("Ask mode"), "{name}: {out}");
+            assert!(
+                out["error"].as_str().unwrap().contains("Ask mode"),
+                "{name}: {out}"
+            );
             assert!(pending.is_empty() && !trace[0].ok, "{name}");
         }
-        assert!(!paths.work_root().join("algorithms").exists(), "refused calls write nothing");
+        assert!(
+            !paths.work_root().join("algorithms").exists(),
+            "refused calls write nothing"
+        );
 
-        let (listed, trace, pending) = run(&state, &paths, ChatMode::Ask, "list_recipes", json!({})).await;
+        let (listed, trace, pending) =
+            run(&state, &paths, ChatMode::Ask, "list_recipes", json!({})).await;
         let listed = listed.unwrap();
-        assert_eq!((listed["count"].as_u64(), pending.len(), trace[0].ok), (Some(0), 0, true), "{listed}");
-        let (missing, trace, _) = run(&state, &paths, ChatMode::Ask, "get_recipe", json!({"name": "nope"})).await;
-        assert!(missing.unwrap()["error"].as_str().unwrap().contains("not found") && !trace[0].ok);
+        assert_eq!(
+            (listed["count"].as_u64(), pending.len(), trace[0].ok),
+            (Some(0), 0, true),
+            "{listed}"
+        );
+        let (missing, trace, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "get_recipe",
+            json!({"name": "nope"}),
+        )
+        .await;
+        assert!(
+            missing.unwrap()["error"]
+                .as_str()
+                .unwrap()
+                .contains("not found")
+                && !trace[0].ok
+        );
         // Checks that need no Python still answer in Ask: a bad name is reported with its path.
         let mut bad = voting_recipe("Bad Name");
         bad["label"] = json!("x");
-        let (checked, _, pending) = run(&state, &paths, ChatMode::Ask, "validate_recipe", bad).await;
+        let (checked, _, pending) =
+            run(&state, &paths, ChatMode::Ask, "validate_recipe", bad).await;
         let checked = checked.unwrap();
         assert_eq!(checked["ok"], false, "{checked}");
-        assert!(checked["errors"].as_array().unwrap().iter().any(|e| e["path"] == "name"), "{checked}");
+        assert!(
+            checked["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["path"] == "name"),
+            "{checked}"
+        );
         assert!(pending.is_empty());
-        let (junk, _, _) = run(&state, &paths, ChatMode::Ask, "validate_recipe", json!({"name": "x"})).await;
-        assert!(junk.unwrap()["error"].as_str().unwrap().contains("invalid recipe"));
+        let (junk, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "validate_recipe",
+            json!({"name": "x"}),
+        )
+        .await;
+        assert!(junk.unwrap()["error"]
+            .as_str()
+            .unwrap()
+            .contains("invalid recipe"));
     }
 
     #[tokio::test]
-    async fn review_mode_asks_before_saving_deleting_or_training_a_recipe_and_the_cards_say_what_happens() {
+    async fn review_mode_asks_before_saving_deleting_or_training_a_recipe_and_the_cards_say_what_happens(
+    ) {
         let (state, paths) = test_state("flow-recipe-review").await;
-        let (out, trace, pending) = run(&state, &paths, ChatMode::Review, "save_recipe", voting_recipe("calm_vote")).await;
-        assert!(out.is_none() && pending.len() == 1, "nothing is saved before approval");
-        assert!(pending[0].detail.starts_with("Save algorithm recipe calm_vote"), "{}", pending[0].detail);
-        assert!(pending[0].detail.contains("standard_scaler then soft voting of random_forest, logistic_regression"), "{}", pending[0].detail);
-        assert!(pending[0].detail.contains("no code runs"), "{}", pending[0].detail);
-        assert!(!pending[0].key.contains("#estimator"), "recipes use the plain approval key: {}", pending[0].key);
-        assert!(trace[0].detail.ends_with("awaiting approval"), "{}", trace[0].detail);
+        let (out, trace, pending) = run(
+            &state,
+            &paths,
+            ChatMode::Review,
+            "save_recipe",
+            voting_recipe("calm_vote"),
+        )
+        .await;
+        assert!(
+            out.is_none() && pending.len() == 1,
+            "nothing is saved before approval"
+        );
+        assert!(
+            pending[0]
+                .detail
+                .starts_with("Save algorithm recipe calm_vote"),
+            "{}",
+            pending[0].detail
+        );
+        assert!(
+            pending[0]
+                .detail
+                .contains("standard_scaler then soft voting of random_forest, logistic_regression"),
+            "{}",
+            pending[0].detail
+        );
+        assert!(
+            pending[0].detail.contains("no code runs"),
+            "{}",
+            pending[0].detail
+        );
+        assert!(
+            !pending[0].key.contains("#estimator"),
+            "recipes use the plain approval key: {}",
+            pending[0].key
+        );
+        assert!(
+            trace[0].detail.ends_with("awaiting approval"),
+            "{}",
+            trace[0].detail
+        );
         assert!(!paths.work_root().join("algorithms").exists());
 
-        let (out, _, pending) = run(&state, &paths, ChatMode::Review, "delete_recipe", json!({"name": "calm_vote"})).await;
-        assert!(out.is_none() && pending[0].detail.starts_with("Delete algorithm recipe calm_vote"), "{:?}", pending);
+        let (out, _, pending) = run(
+            &state,
+            &paths,
+            ChatMode::Review,
+            "delete_recipe",
+            json!({"name": "calm_vote"}),
+        )
+        .await;
+        assert!(
+            out.is_none()
+                && pending[0]
+                    .detail
+                    .starts_with("Delete algorithm recipe calm_vote"),
+            "{:?}",
+            pending
+        );
 
         let train = json!({"algorithm": "recipe", "recipe": "calm_vote", "dataset": "d", "hyperparams": {"max_depth": 9}, "holdout_pct": 20});
-        let (out, _, pending) = run(&state, &paths, ChatMode::Review, "train_ml_model", train.clone()).await;
+        let (out, _, pending) = run(
+            &state,
+            &paths,
+            ChatMode::Review,
+            "train_ml_model",
+            train.clone(),
+        )
+        .await;
         assert!(out.is_none() && pending.len() == 1);
-        assert_eq!(pending[0].detail, "Train algorithm recipe calm_vote on dataset d [20% hold-out]");
-        assert!(!pending[0].detail.contains("custom") && !pending[0].detail.contains("Python"), "no code-approval wording: {}", pending[0].detail);
+        assert_eq!(
+            pending[0].detail,
+            "Train algorithm recipe calm_vote on dataset d [20% hold-out]"
+        );
+        assert!(
+            !pending[0].detail.contains("custom") && !pending[0].detail.contains("Python"),
+            "no code-approval wording: {}",
+            pending[0].detail
+        );
 
         // Approved once, the call runs; the missing recipe is reported as an error, not a crash.
-        state.copilot_approvals.lock().unwrap().insert(pending[0].key.clone());
-        let (out, trace, pending) = run(&state, &paths, ChatMode::Review, "train_ml_model", train).await;
+        state
+            .copilot_approvals
+            .lock()
+            .unwrap()
+            .insert(pending[0].key.clone());
+        let (out, trace, pending) =
+            run(&state, &paths, ChatMode::Review, "train_ml_model", train).await;
         assert!(pending.is_empty());
         let err = out.unwrap()["error"].as_str().unwrap().to_string();
-        assert!(err.contains("calm_vote") && err.contains("not found"), "{err}");
+        assert!(
+            err.contains("calm_vote") && err.contains("not found"),
+            "{err}"
+        );
         assert!(!trace[0].ok);
     }
 
@@ -2108,19 +2754,46 @@ mod approval_flow_tests {
         let (state, paths) = test_state("flow-recipe-args").await;
         let models = ml::ModelRegistry::new(&paths);
         for (args, needle) in [
-            (json!({"algorithm": "recipe", "dataset": "d"}), "needs `recipe`"),
-            (json!({"algorithm": "recipe", "recipe": "  ", "dataset": "d"}), "needs `recipe`"),
-            (json!({"algorithm": "random_forest", "recipe": "calm_vote", "dataset": "d"}), "only used with algorithm `recipe`"),
-            (json!({"algorithm": "recipe", "recipe": 5, "dataset": "d"}), "must be a string"),
+            (
+                json!({"algorithm": "recipe", "dataset": "d"}),
+                "needs `recipe`",
+            ),
+            (
+                json!({"algorithm": "recipe", "recipe": "  ", "dataset": "d"}),
+                "needs `recipe`",
+            ),
+            (
+                json!({"algorithm": "random_forest", "recipe": "calm_vote", "dataset": "d"}),
+                "only used with algorithm `recipe`",
+            ),
+            (
+                json!({"algorithm": "recipe", "recipe": 5, "dataset": "d"}),
+                "must be a string",
+            ),
         ] {
-            let err = exec_tool("train_ml_model", &args, &state, &models, &paths).await.unwrap_err();
+            let err = exec_tool("train_ml_model", &args, &state, &models, &paths)
+                .await
+                .unwrap_err();
             assert!(err.contains(needle), "{args}: {err}");
         }
         // Agent mode runs a recipe training without asking; only the missing recipe stops it.
-        let (out, _, pending) = run(&state, &paths, ChatMode::Agent, "train_ml_model", json!({"algorithm": "recipe", "recipe": "gone", "dataset": "d"})).await;
+        let (out, _, pending) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "train_ml_model",
+            json!({"algorithm": "recipe", "recipe": "gone", "dataset": "d"}),
+        )
+        .await;
         assert!(pending.is_empty(), "no approval for a declarative recipe");
-        assert!(out.unwrap()["error"].as_str().unwrap().contains("not found"));
-        assert!(state.copilot_trusted_files.lock().unwrap().is_empty(), "recipes never touch the estimator trust list");
+        assert!(out.unwrap()["error"]
+            .as_str()
+            .unwrap()
+            .contains("not found"));
+        assert!(
+            state.copilot_trusted_files.lock().unwrap().is_empty(),
+            "recipes never touch the estimator trust list"
+        );
     }
 
     #[tokio::test]
@@ -2133,125 +2806,300 @@ mod approval_flow_tests {
         custom_member["model"]["members"][0]["algorithm"] = json!("custom");
         let mut bad_name = voting_recipe("../evil");
         bad_name["label"] = json!("evil");
-        for (args, needle) in [(too_few, "model.members"), (custom_member, "algorithm"), (bad_name, "name")] {
-            let (out, trace, _) = run(&state, &paths, ChatMode::Agent, "save_recipe", args.clone()).await;
+        for (args, needle) in [
+            (too_few, "model.members"),
+            (custom_member, "algorithm"),
+            (bad_name, "name"),
+        ] {
+            let (out, trace, _) =
+                run(&state, &paths, ChatMode::Agent, "save_recipe", args.clone()).await;
             let err = out.unwrap()["error"].as_str().unwrap().to_string();
             assert!(err.contains(needle), "{args}: {err}");
             assert!(!trace[0].ok);
         }
         assert!(ml_recipes::list_recipe_files(paths.work_root()).is_empty());
-        assert!(!paths.work_root().join("algorithms").join("evil.json").exists());
-        let (gone, _, _) = run(&state, &paths, ChatMode::Agent, "delete_recipe", json!({"name": "calm_vote"})).await;
-        assert!(gone.unwrap()["error"].as_str().unwrap().contains("no algorithm recipe"));
+        assert!(!paths
+            .work_root()
+            .join("algorithms")
+            .join("evil.json")
+            .exists());
+        let (gone, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "delete_recipe",
+            json!({"name": "calm_vote"}),
+        )
+        .await;
+        assert!(gone.unwrap()["error"]
+            .as_str()
+            .unwrap()
+            .contains("no algorithm recipe"));
     }
 
     #[tokio::test]
     async fn agent_mode_never_silently_replaces_a_saved_recipe() {
         let (state, paths) = test_state("flow-recipe-collision").await;
-        let mine: crate::dto::RecipeDto = serde_json::from_value(voting_recipe("calm_vote")).unwrap();
+        let mine: crate::dto::RecipeDto =
+            serde_json::from_value(voting_recipe("calm_vote")).unwrap();
         ml_recipes::write_recipe(paths.work_root(), &mine).unwrap();
-        let before = std::fs::read_to_string(paths.work_root().join("algorithms/calm_vote.json")).unwrap();
+        let before =
+            std::fs::read_to_string(paths.work_root().join("algorithms/calm_vote.json")).unwrap();
 
         let mut other = voting_recipe("calm_vote");
         other["label"] = json!("Agent version");
-        let (out, trace, pending) = run(&state, &paths, ChatMode::Agent, "save_recipe", other).await;
+        let (out, trace, pending) =
+            run(&state, &paths, ChatMode::Agent, "save_recipe", other).await;
         let err = out.unwrap()["error"].as_str().unwrap().to_string();
         assert!(pending.is_empty() && !trace[0].ok);
-        assert!(err.contains("already saved") && err.contains("overwrite"), "{err}");
-        let after = std::fs::read_to_string(paths.work_root().join("algorithms/calm_vote.json")).unwrap();
+        assert!(
+            err.contains("already saved") && err.contains("overwrite"),
+            "{err}"
+        );
+        let after =
+            std::fs::read_to_string(paths.work_root().join("algorithms/calm_vote.json")).unwrap();
         assert_eq!(before, after, "the user's recipe is untouched");
         assert!(ml_recipes::recipe_exists(paths.work_root(), "calm_vote"));
     }
 
     #[tokio::test]
     async fn a_recipe_is_built_checked_saved_trained_and_deleted_through_the_tools() {
-        let Some((state, paths)) = copilot_tools::test_support::state_with_python("flow-recipe-e2e").await else { return };
-        let (blocks, _, _) = run(&state, &paths, ChatMode::Ask, "recipe_building_blocks", json!({})).await;
+        let Some((state, paths)) =
+            copilot_tools::test_support::state_with_python("flow-recipe-e2e").await
+        else {
+            return;
+        };
+        let (blocks, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "recipe_building_blocks",
+            json!({}),
+        )
+        .await;
         let blocks = blocks.unwrap();
-        assert!(blocks["steps"].as_array().unwrap().iter().any(|s| s["kind"] == "clip_outliers" && s["params"]["upper_pct"] == 99), "{blocks}");
-        assert!(blocks["members"].as_array().unwrap().iter().any(|m| m == "random_forest"));
+        assert!(
+            blocks["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["kind"] == "clip_outliers" && s["params"]["upper_pct"] == 99),
+            "{blocks}"
+        );
+        assert!(blocks["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m == "random_forest"));
         assert!(blocks["limits"]["max_members"].is_number());
         assert!(blocks.to_string().len() < 6000, "trimmed for the model");
 
         // A typo in a member's parameter is caught by the same validator as normal training.
         let mut typo = voting_recipe("calm_vote");
         typo["model"]["members"][0]["params"] = json!({"n_estimatorz": 5});
-        let (checked, _, _) = run(&state, &paths, ChatMode::Ask, "validate_recipe", typo.clone()).await;
+        let (checked, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "validate_recipe",
+            typo.clone(),
+        )
+        .await;
         let checked = checked.unwrap();
         assert_eq!(checked["ok"], false, "{checked}");
         assert!(checked.to_string().contains("n_estimatorz"), "{checked}");
         let (refused, trace, _) = run(&state, &paths, ChatMode::Agent, "save_recipe", typo).await;
-        assert!(refused.unwrap()["error"].as_str().unwrap().contains("n_estimatorz") && !trace[0].ok);
-        assert!(ml_recipes::list_recipe_files(paths.work_root()).is_empty(), "an invalid recipe is not saved");
+        assert!(
+            refused.unwrap()["error"]
+                .as_str()
+                .unwrap()
+                .contains("n_estimatorz")
+                && !trace[0].ok
+        );
+        assert!(
+            ml_recipes::list_recipe_files(paths.work_root()).is_empty(),
+            "an invalid recipe is not saved"
+        );
 
-        let (checked, _, _) = run(&state, &paths, ChatMode::Ask, "validate_recipe", voting_recipe("calm_vote")).await;
+        let (checked, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "validate_recipe",
+            voting_recipe("calm_vote"),
+        )
+        .await;
         let checked = checked.unwrap();
-        assert_eq!((checked["ok"].as_bool(), checked["models"].as_u64()), (Some(true), Some(2)), "{checked}");
+        assert_eq!(
+            (checked["ok"].as_bool(), checked["models"].as_u64()),
+            (Some(true), Some(2)),
+            "{checked}"
+        );
         assert!(checked["next"].as_str().unwrap().contains("save_recipe"));
-        assert!(ml_recipes::list_recipe_files(paths.work_root()).is_empty(), "validate never writes");
+        assert!(
+            ml_recipes::list_recipe_files(paths.work_root()).is_empty(),
+            "validate never writes"
+        );
 
-        let (saved, trace, pending) = run(&state, &paths, ChatMode::Agent, "save_recipe", voting_recipe("calm_vote")).await;
+        let (saved, trace, pending) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "save_recipe",
+            voting_recipe("calm_vote"),
+        )
+        .await;
         let saved = saved.unwrap();
         assert!(pending.is_empty() && trace[0].ok, "{saved}");
-        assert_eq!((saved["saved"].as_bool(), saved["model"].as_str(), saved["steps"].as_u64()), (Some(true), Some("voting"), Some(1)), "{saved}");
+        assert_eq!(
+            (
+                saved["saved"].as_bool(),
+                saved["model"].as_str(),
+                saved["steps"].as_u64()
+            ),
+            (Some(true), Some("voting"), Some(1)),
+            "{saved}"
+        );
         assert!(paths.work_root().join("algorithms/calm_vote.json").exists());
         assert_eq!(saved["replaced"], false, "{saved}");
         let mut again = voting_recipe("calm_vote");
         again["label"] = json!("Calm vote v2");
-        let (refused, _, _) = run(&state, &paths, ChatMode::Agent, "save_recipe", again.clone()).await;
-        assert!(refused.unwrap()["error"].as_str().unwrap().contains("already saved"));
+        let (refused, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "save_recipe",
+            again.clone(),
+        )
+        .await;
+        assert!(refused.unwrap()["error"]
+            .as_str()
+            .unwrap()
+            .contains("already saved"));
         again["overwrite"] = json!(true);
         let (replaced, _, _) = run(&state, &paths, ChatMode::Agent, "save_recipe", again).await;
         let replaced = replaced.unwrap();
-        assert_eq!((replaced["saved"].as_bool(), replaced["replaced"].as_bool()), (Some(true), Some(true)), "{replaced}");
+        assert_eq!(
+            (replaced["saved"].as_bool(), replaced["replaced"].as_bool()),
+            (Some(true), Some(true)),
+            "{replaced}"
+        );
 
         let (listed, _, _) = run(&state, &paths, ChatMode::Ask, "list_recipes", json!({})).await;
         let listed = listed.unwrap();
         assert_eq!(listed["count"], 1);
-        assert_eq!(listed["recipes"][0]["algorithms"], json!(["random_forest", "logistic_regression"]));
-        assert!(listed["recipes"][0].get("model_params").is_none() && listed["recipes"][0]["steps"][0] == "standard_scaler");
-        let (full, _, _) = run(&state, &paths, ChatMode::Ask, "get_recipe", json!({"name": "calm_vote"})).await;
+        assert_eq!(
+            listed["recipes"][0]["algorithms"],
+            json!(["random_forest", "logistic_regression"])
+        );
+        assert!(
+            listed["recipes"][0].get("model_params").is_none()
+                && listed["recipes"][0]["steps"][0] == "standard_scaler"
+        );
+        let (full, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "get_recipe",
+            json!({"name": "calm_vote"}),
+        )
+        .await;
         let full = full.unwrap();
-        assert_eq!(full["model"]["members"][0]["params"]["n_estimators"], 10, "{full}");
+        assert_eq!(
+            full["model"]["members"][0]["params"]["n_estimators"], 10,
+            "{full}"
+        );
         assert!(full["created_at"].is_string());
 
         // Train it: hyperparams are ignored for a recipe, and no approval is asked in Agent mode.
         write_dataset(&paths, "rcp");
         let train = json!({"algorithm": "recipe", "recipe": "calm_vote", "dataset": "rcp", "n_splits": 3, "holdout_pct": 15,
                            "hyperparams": {"not_a_param": 1}});
-        let (trained, trace, pending) = run(&state, &paths, ChatMode::Agent, "train_ml_model", train).await;
+        let (trained, trace, pending) =
+            run(&state, &paths, ChatMode::Agent, "train_ml_model", train).await;
         let trained = trained.unwrap();
         assert!(pending.is_empty() && trace[0].ok, "{trained}");
-        let model_id = trained["model_id"].as_str().unwrap_or_else(|| panic!("no model_id: {trained}")).to_string();
+        let model_id = trained["model_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("no model_id: {trained}"))
+            .to_string();
         assert!(model_id.starts_with("recipe_"), "{model_id}");
-        assert!(trained["holdout"].is_object() && trained["metrics"]["accuracy"].is_number(), "{trained}");
+        assert!(
+            trained["holdout"].is_object() && trained["metrics"]["accuracy"].is_number(),
+            "{trained}"
+        );
 
-        let (model, _, _) = run(&state, &paths, ChatMode::Ask, "get_model", json!({"model_id": model_id})).await;
+        let (model, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "get_model",
+            json!({"model_id": model_id}),
+        )
+        .await;
         let model = model.unwrap();
         assert_eq!(model["algorithm"], "recipe", "{model}");
         assert_eq!(model["recipe"]["name"], "calm_vote");
-        assert_eq!(model["recipe"]["model"]["members"][1]["algorithm"], "logistic_regression");
+        assert_eq!(
+            model["recipe"]["model"]["members"][1]["algorithm"],
+            "logistic_regression"
+        );
         assert_eq!(model["hyperparams"], json!({}), "{model}");
 
         // Deleting the recipe leaves the model and its copy of the spec alone.
-        let (gone, _, _) = run(&state, &paths, ChatMode::Agent, "delete_recipe", json!({"name": "calm_vote"})).await;
+        let (gone, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "delete_recipe",
+            json!({"name": "calm_vote"}),
+        )
+        .await;
         assert_eq!(gone.unwrap()["deleted"], "calm_vote");
         assert!(!paths.work_root().join("algorithms/calm_vote.json").exists());
-        let (model, _, _) = run(&state, &paths, ChatMode::Ask, "get_model", json!({"model_id": model_id})).await;
+        let (model, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "get_model",
+            json!({"model_id": model_id}),
+        )
+        .await;
         assert_eq!(model.unwrap()["recipe"]["name"], "calm_vote");
-        let (again, _, _) = run(&state, &paths, ChatMode::Agent, "delete_recipe", json!({"name": "calm_vote"})).await;
-        assert!(again.unwrap()["error"].as_str().unwrap().contains("no algorithm recipe"));
+        let (again, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "delete_recipe",
+            json!({"name": "calm_vote"}),
+        )
+        .await;
+        assert!(again.unwrap()["error"]
+            .as_str()
+            .unwrap()
+            .contains("no algorithm recipe"));
     }
 
     #[test]
     fn extended_training_arguments_must_have_the_right_types() {
         assert!(optional_str(&json!({"trade_mode": 3}), "trade_mode").is_err());
-        assert_eq!(optional_str(&json!({"trade_mode": "long_short"}), "trade_mode").unwrap().as_deref(), Some("long_short"));
+        assert_eq!(
+            optional_str(&json!({"trade_mode": "long_short"}), "trade_mode")
+                .unwrap()
+                .as_deref(),
+            Some("long_short")
+        );
         assert_eq!(optional_str(&json!({}), "trade_mode").unwrap(), None);
         assert!(optional_number(&json!({"holdout_pct": "20"}), "holdout_pct").is_err());
-        assert_eq!(optional_number(&json!({"holdout_pct": 20}), "holdout_pct").unwrap(), Some(20.0));
+        assert_eq!(
+            optional_number(&json!({"holdout_pct": 20}), "holdout_pct").unwrap(),
+            Some(20.0)
+        );
         assert!(optional_integer(&json!({"random_state": 1.5}), "random_state").is_err());
-        assert_eq!(optional_integer(&json!({"random_state": null}), "random_state").unwrap(), None);
+        assert_eq!(
+            optional_integer(&json!({"random_state": null}), "random_state").unwrap(),
+            None
+        );
     }
 }
 
@@ -2266,63 +3114,171 @@ mod ledger_flow_tests {
 
     type Run = (Option<Value>, Vec<ToolCallTrace>, Vec<PendingApprovalDto>);
 
-    async fn run(state: &AppState, paths: &python_runtime::RuntimePaths, mode: ChatMode, name: &str, args: Value) -> Run {
+    async fn run(
+        state: &AppState,
+        paths: &python_runtime::RuntimePaths,
+        mode: ChatMode,
+        name: &str,
+        args: Value,
+    ) -> Run {
         let models = ml::ModelRegistry::new(paths);
         let (mut trace, mut pending) = (Vec::new(), Vec::new());
-        let out = dispatch_tool(name, &args, state, &models, paths, mode, &mut trace, &mut pending).await;
+        let out = dispatch_tool(
+            name,
+            &args,
+            state,
+            &models,
+            paths,
+            mode,
+            &mut trace,
+            &mut pending,
+        )
+        .await;
         (out, trace, pending)
     }
 
     /// (version, action, actor) of every version.
     fn versions(ledger: &Ledger, kind: Kind, id: &str) -> Vec<(u32, String, String)> {
-        ledger.history(kind, id).into_iter().map(|r| (r.version, r.action, r.actor)).collect()
+        ledger
+            .history(kind, id)
+            .into_iter()
+            .map(|r| (r.version, r.action, r.actor))
+            .collect()
     }
 
     fn tool_names() -> Vec<String> {
-        tool_schemas().as_array().unwrap().iter().filter_map(|t| t["function"]["name"].as_str().map(String::from)).collect()
+        tool_schemas()
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["function"]["name"].as_str().map(String::from))
+            .collect()
     }
 
     #[tokio::test]
-    async fn two_tool_driven_saves_of_a_strategy_leave_two_versions_by_the_copilot_and_no_backup_file() {
+    async fn two_tool_driven_saves_of_a_strategy_leave_two_versions_by_the_copilot_and_no_backup_file(
+    ) {
         let (state, paths) = test_state("ledger-flow-save").await;
         let ledger = crate::commands::versioned_files::ledger().unwrap();
         let id = "strategies/ledger_flow_a.py";
         let file = paths.work_root().join(id);
 
         let first = "def on_bar(ctx, bar):\n    return None\n";
-        let (out, _, _) = run(&state, &paths, ChatMode::Agent, "save_strategy", json!({"path": "ledger_flow_a.py", "content": first})).await;
+        let (out, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "save_strategy",
+            json!({"path": "ledger_flow_a.py", "content": first}),
+        )
+        .await;
         assert_eq!(out.unwrap()["saved"], true);
         // Replacing needs the explicit flag, and then it is a second version, not an overwrite.
-        let (refused, _, _) = run(&state, &paths, ChatMode::Agent, "save_strategy", json!({"path": "ledger_flow_a.py", "content": "x = 1\n"})).await;
-        assert!(refused.unwrap()["error"].as_str().unwrap().contains("already exists"));
+        let (refused, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "save_strategy",
+            json!({"path": "ledger_flow_a.py", "content": "x = 1\n"}),
+        )
+        .await;
+        assert!(refused.unwrap()["error"]
+            .as_str()
+            .unwrap()
+            .contains("already exists"));
         let second = "def on_bar(ctx, bar):\n    return 'buy'\n";
-        let (out, _, _) = run(&state, &paths, ChatMode::Agent, "save_strategy", json!({"path": "ledger_flow_a.py", "content": second, "overwrite": true})).await;
+        let (out, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "save_strategy",
+            json!({"path": "ledger_flow_a.py", "content": second, "overwrite": true}),
+        )
+        .await;
         assert_eq!(out.unwrap()["saved"], true);
 
         assert_eq!(
             versions(&ledger, Kind::Strategy, id),
-            vec![(1, "create".to_string(), "copilot".to_string()), (2, "update".to_string(), "copilot".to_string())]
+            vec![
+                (1, "create".to_string(), "copilot".to_string()),
+                (2, "update".to_string(), "copilot".to_string())
+            ]
         );
-        assert_eq!(ledger.content(Kind::Strategy, id, 1).unwrap(), first.as_bytes(), "version 1 is still the first text");
+        assert_eq!(
+            ledger.content(Kind::Strategy, id, 1).unwrap(),
+            first.as_bytes(),
+            "version 1 is still the first text"
+        );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), second);
-        assert!(!file.with_extension("py.bak").exists(), "history replaces the backup copy");
+        assert!(
+            !file.with_extension("py.bak").exists(),
+            "history replaces the backup copy"
+        );
         // Saving identical content again adds nothing.
-        run(&state, &paths, ChatMode::Agent, "save_strategy", json!({"path": "ledger_flow_a.py", "content": second, "overwrite": true})).await;
-        assert_eq!(ledger.history(Kind::Strategy, id).len(), 2, "{:#?}", ledger.history(Kind::Strategy, id).iter().map(|r| (r.version, &r.action, &r.actor, &r.summary)).collect::<Vec<_>>());
+        run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "save_strategy",
+            json!({"path": "ledger_flow_a.py", "content": second, "overwrite": true}),
+        )
+        .await;
+        assert_eq!(
+            ledger.history(Kind::Strategy, id).len(),
+            2,
+            "{:#?}",
+            ledger
+                .history(Kind::Strategy, id)
+                .iter()
+                .map(|r| (r.version, &r.action, &r.actor, &r.summary))
+                .collect::<Vec<_>>()
+        );
 
         // The Copilot reads its own history, and restores version 1 as a third version.
-        let (hist, _, _) = run(&state, &paths, ChatMode::Ask, "ledger_history", json!({"kind": "strategy", "id": id})).await;
+        let (hist, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "ledger_history",
+            json!({"kind": "strategy", "id": id}),
+        )
+        .await;
         let hist = hist.unwrap();
         assert_eq!(hist["total_versions"], 2);
         assert_eq!(hist["versions"][1]["actor"], "copilot");
-        let (v1, _, _) = run(&state, &paths, ChatMode::Ask, "ledger_version", json!({"kind": "strategy", "id": id, "version": 1})).await;
+        let (v1, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "ledger_version",
+            json!({"kind": "strategy", "id": id, "version": 1}),
+        )
+        .await;
         assert_eq!(v1.unwrap()["text"], first);
-        let (restored, _, _) = run(&state, &paths, ChatMode::Agent, "ledger_restore", json!({"kind": "strategy", "id": id, "version": 1})).await;
+        let (restored, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "ledger_restore",
+            json!({"kind": "strategy", "id": id, "version": 1}),
+        )
+        .await;
         assert_eq!(restored.unwrap()["new_version"], 3);
         let history = ledger.history(Kind::Strategy, id);
-        assert_eq!((history[2].action.as_str(), history[2].actor.as_str(), history[2].restored_from), ("restore", "copilot", Some(1)));
+        assert_eq!(
+            (
+                history[2].action.as_str(),
+                history[2].actor.as_str(),
+                history[2].restored_from
+            ),
+            ("restore", "copilot", Some(1))
+        );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), first);
-        assert_eq!(ledger.content(Kind::Strategy, id, 2).unwrap(), second.as_bytes(), "the replaced text is still in version 2");
+        assert_eq!(
+            ledger.content(Kind::Strategy, id, 2).unwrap(),
+            second.as_bytes(),
+            "the replaced text is still in version 2"
+        );
     }
 
     #[tokio::test]
@@ -2331,19 +3287,48 @@ mod ledger_flow_tests {
         let (state, paths) = test_state("ledger-flow-alert").await;
         let ledger = crate::commands::versioned_files::ledger().unwrap();
         let id = "copilot-flow-alert-1";
-        let rule = StoredAlert { id: id.into(), rule: AlertRule::DailyPnl { threshold: -50.0 }, delivery: vec![AlertDelivery::InApp], enabled: true };
+        let rule = StoredAlert {
+            id: id.into(),
+            rule: AlertRule::DailyPnl { threshold: -50.0 },
+            delivery: vec![AlertDelivery::InApp],
+            enabled: true,
+        };
         state.alert_store.add(rule, "user").await.unwrap();
-        let (out, trace, _) = run(&state, &paths, ChatMode::Agent, "remove_alert", json!({"id": id})).await;
+        let (out, trace, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "remove_alert",
+            json!({"id": id}),
+        )
+        .await;
         assert_eq!(out.unwrap()["removed"], id);
         assert_eq!(
             versions(&ledger, Kind::Alert, id),
-            vec![(1, "create".to_string(), "user".to_string()), (2, "delete".to_string(), "copilot".to_string())]
+            vec![
+                (1, "create".to_string(), "user".to_string()),
+                (2, "delete".to_string(), "copilot".to_string())
+            ]
         );
         // The tool-call log entry names the deletion like the UI path does.
         assert!(trace.iter().any(|t| t.name == "remove_alert"));
-        let (gone, _, _) = run(&state, &paths, ChatMode::Agent, "remove_alert", json!({"id": id})).await;
-        assert!(gone.unwrap()["error"].as_str().unwrap().contains("no alert"));
-        assert_eq!(ledger.history(Kind::Alert, id).len(), 2, "a refused delete adds no version");
+        let (gone, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "remove_alert",
+            json!({"id": id}),
+        )
+        .await;
+        assert!(gone.unwrap()["error"]
+            .as_str()
+            .unwrap()
+            .contains("no alert"));
+        assert_eq!(
+            ledger.history(Kind::Alert, id).len(),
+            2,
+            "a refused delete adds no version"
+        );
     }
 
     #[tokio::test]
@@ -2352,45 +3337,144 @@ mod ledger_flow_tests {
         let ledger = crate::commands::versioned_files::ledger().unwrap();
 
         // Estimator file
-        let (saved, _, _) = run(&state, &paths, ChatMode::Agent, "save_estimator_file", json!({"name": "ledger_flow_e.py", "content": ESTIMATOR})).await;
+        let (saved, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "save_estimator_file",
+            json!({"name": "ledger_flow_e.py", "content": ESTIMATOR}),
+        )
+        .await;
         assert!(saved.unwrap().get("error").is_none());
-        let (gone, _, _) = run(&state, &paths, ChatMode::Agent, "delete_estimator_file", json!({"name": "ledger_flow_e.py"})).await;
+        let (gone, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "delete_estimator_file",
+            json!({"name": "ledger_flow_e.py"}),
+        )
+        .await;
         assert_eq!(gone.unwrap()["deleted"], "ledger_flow_e.py");
         let e = versions(&ledger, Kind::Estimator, "ledger_flow_e.py");
-        assert_eq!(e.iter().map(|v| v.1.as_str()).collect::<Vec<_>>(), ["create", "delete"]);
+        assert_eq!(
+            e.iter().map(|v| v.1.as_str()).collect::<Vec<_>>(),
+            ["create", "delete"]
+        );
         assert!(e.iter().all(|v| v.2 == "copilot"));
-        assert!(ledger.head(Kind::Estimator, "ledger_flow_e.py").unwrap().is_tombstone());
-        assert_eq!(ledger.content(Kind::Estimator, "ledger_flow_e.py", 1).unwrap(), ESTIMATOR.as_bytes(), "the deleted text is still readable");
-        assert!(!paths.work_root().join("estimators/ledger_flow_e.py").exists());
+        assert!(ledger
+            .head(Kind::Estimator, "ledger_flow_e.py")
+            .unwrap()
+            .is_tombstone());
+        assert_eq!(
+            ledger
+                .content(Kind::Estimator, "ledger_flow_e.py", 1)
+                .unwrap(),
+            ESTIMATOR.as_bytes(),
+            "the deleted text is still readable"
+        );
+        assert!(!paths
+            .work_root()
+            .join("estimators/ledger_flow_e.py")
+            .exists());
         // Writing the same name again continues the same object.
-        run(&state, &paths, ChatMode::Agent, "save_estimator_file", json!({"name": "ledger_flow_e.py", "content": ESTIMATOR})).await;
+        run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "save_estimator_file",
+            json!({"name": "ledger_flow_e.py", "content": ESTIMATOR}),
+        )
+        .await;
         assert_eq!(ledger.history(Kind::Estimator, "ledger_flow_e.py").len(), 3);
 
         // Recipe
-        let recipe_file = paths.work_root().join("algorithms").join("ledger_flow_r.json");
+        let recipe_file = paths
+            .work_root()
+            .join("algorithms")
+            .join("ledger_flow_r.json");
         std::fs::create_dir_all(recipe_file.parent().unwrap()).unwrap();
-        crate::commands::versioned_files::save(&ledger, Kind::Recipe, "ledger_flow_r", &recipe_file, b"{\"name\":\"ledger_flow_r\"}", "user").unwrap();
-        let (gone, _, _) = run(&state, &paths, ChatMode::Agent, "delete_recipe", json!({"name": "ledger_flow_r"})).await;
+        crate::commands::versioned_files::save(
+            &ledger,
+            Kind::Recipe,
+            "ledger_flow_r",
+            &recipe_file,
+            b"{\"name\":\"ledger_flow_r\"}",
+            "user",
+        )
+        .unwrap();
+        let (gone, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "delete_recipe",
+            json!({"name": "ledger_flow_r"}),
+        )
+        .await;
         assert_eq!(gone.unwrap()["deleted"], "ledger_flow_r");
-        assert!(ledger.head(Kind::Recipe, "ledger_flow_r").unwrap().is_tombstone());
+        assert!(ledger
+            .head(Kind::Recipe, "ledger_flow_r")
+            .unwrap()
+            .is_tombstone());
         assert_eq!(ledger.history(Kind::Recipe, "ledger_flow_r").len(), 2);
 
         // Dataset (its files stay, the object is marked deleted)
         let dir = ml_datasets_dir(&paths);
-        let info = crate::dto::DatasetInfoDto { name: "ledger_flow_d".into(), path: "data/datasets/ledger_flow_d.csv".into(), rows: 1, timeframe: "1d".into(), created_at: "2026-01-01T00:00:00Z".into(), source: "copilot".into(), ..Default::default() };
+        let info = crate::dto::DatasetInfoDto {
+            name: "ledger_flow_d".into(),
+            path: "data/datasets/ledger_flow_d.csv".into(),
+            rows: 1,
+            timeframe: "1d".into(),
+            created_at: "2026-01-01T00:00:00Z".into(),
+            source: "copilot".into(),
+            ..Default::default()
+        };
         crate::commands::ml_datasets::write_dataset(&dir, "a\n1\n", &info).unwrap();
-        let (gone, _, _) = run(&state, &paths, ChatMode::Agent, "delete_dataset", json!({"name": "ledger_flow_d"})).await;
+        let (gone, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "delete_dataset",
+            json!({"name": "ledger_flow_d"}),
+        )
+        .await;
         assert_eq!(gone.unwrap()["deleted"], "ledger_flow_d");
         let dataset_ledger = crate::activity::ledger_for(paths.data_dir()).unwrap();
-        assert!(dataset_ledger.head(Kind::Dataset, "ledger_flow_d").unwrap().is_tombstone());
-        assert!(dir.join("ledger_flow_d").join("v1.csv").is_file(), "the data file is kept");
+        assert!(dataset_ledger
+            .head(Kind::Dataset, "ledger_flow_d")
+            .unwrap()
+            .is_tombstone());
+        assert!(
+            dir.join("ledger_flow_d").join("v1.csv").is_file(),
+            "the data file is kept"
+        );
 
         // Automation
-        let (made, _, _) = run(&state, &paths, ChatMode::Agent, "create_automation", json!({"name": "flow rule", "symbol": "TCS.NS", "model_id": "m1"})).await;
+        let (made, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "create_automation",
+            json!({"name": "flow rule", "symbol": "TCS.NS", "model_id": "m1"}),
+        )
+        .await;
         let id = made.unwrap()["created"].as_str().unwrap().to_string();
-        let (off, _, _) = run(&state, &paths, ChatMode::Agent, "set_automation_enabled", json!({"id": id, "enabled": false})).await;
+        let (off, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "set_automation_enabled",
+            json!({"id": id, "enabled": false}),
+        )
+        .await;
         assert!(off.unwrap().get("error").is_none());
-        let (gone, _, _) = run(&state, &paths, ChatMode::Agent, "delete_automation", json!({"id": id})).await;
+        let (gone, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "delete_automation",
+            json!({"id": id}),
+        )
+        .await;
         assert_eq!(gone.unwrap()["deleted"], id.as_str());
         let a = versions(&ledger::global().unwrap().clone(), Kind::Automation, &id);
         assert!(a.len() >= 3, "{a:?}");
@@ -2409,23 +3493,72 @@ mod ledger_flow_tests {
         // Ask hides it and refuses it if it arrives anyway.
         assert!(copilot_mode::is_write_tool("ledger_restore"));
         let ask_names: Vec<String> = copilot_mode::tools_for_mode(tool_schemas(), ChatMode::Ask)
-            .as_array().unwrap().iter().filter_map(|t| t["function"]["name"].as_str().map(String::from)).collect();
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["function"]["name"].as_str().map(String::from))
+            .collect();
         assert!(!ask_names.contains(&"ledger_restore".to_string()));
-        for read in ["ledger_history", "ledger_version", "ledger_verify", "list_order_events"] {
-            assert!(ask_names.contains(&read.to_string()), "{read} must stay available in Ask");
+        for read in [
+            "ledger_history",
+            "ledger_version",
+            "ledger_verify",
+            "list_order_events",
+        ] {
+            assert!(
+                ask_names.contains(&read.to_string()),
+                "{read} must stay available in Ask"
+            );
             assert!(!copilot_mode::is_write_tool(read));
-            assert!(!copilot_mode::requires_approval(ChatMode::Review, read, &json!({}), &state, &paths), "{read} only reads");
+            assert!(
+                !copilot_mode::requires_approval(
+                    ChatMode::Review,
+                    read,
+                    &json!({}),
+                    &state,
+                    &paths
+                ),
+                "{read} only reads"
+            );
         }
-        let (refused, trace, _) = run(&state, &paths, ChatMode::Ask, "ledger_restore", args.clone()).await;
-        assert!(refused.unwrap()["error"].as_str().unwrap().contains("read-only"));
+        let (refused, trace, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "ledger_restore",
+            args.clone(),
+        )
+        .await;
+        assert!(refused.unwrap()["error"]
+            .as_str()
+            .unwrap()
+            .contains("read-only"));
         assert!(!trace[0].ok);
         // Review asks, and the card says a new version is created.
-        let (out, _, pending) = run(&state, &paths, ChatMode::Review, "ledger_restore", args.clone()).await;
+        let (out, _, pending) = run(
+            &state,
+            &paths,
+            ChatMode::Review,
+            "ledger_restore",
+            args.clone(),
+        )
+        .await;
         assert!(out.is_none(), "nothing runs before approval");
         assert_eq!(pending.len(), 1);
-        assert!(pending[0].detail.contains("NEW version") && pending[0].detail.contains("history are kept"), "{}", pending[0].detail);
+        assert!(
+            pending[0].detail.contains("NEW version")
+                && pending[0].detail.contains("history are kept"),
+            "{}",
+            pending[0].detail
+        );
         // Agent runs a strategy restore on its own (the error here is only that the strategy does not exist).
-        assert!(!copilot_mode::requires_approval(ChatMode::Agent, "ledger_restore", &args, &state, &paths));
+        assert!(!copilot_mode::requires_approval(
+            ChatMode::Agent,
+            "ledger_restore",
+            &args,
+            &state,
+            &paths
+        ));
         let (out, _, pending) = run(&state, &paths, ChatMode::Agent, "ledger_restore", args).await;
         assert!(pending.is_empty());
         assert!(out.unwrap()["error"].is_string());
@@ -2444,14 +3577,40 @@ mod ledger_flow_tests {
         state.automations.apply_restored(rule);
         let live = json!({"kind": "automation", "id": "live-restore-rule", "version": 1});
         let paper = json!({"kind": "automation", "id": "no-such-rule", "version": 1});
-        assert!(copilot_mode::requires_approval(ChatMode::Agent, "ledger_restore", &live, &state, &paths));
-        assert!(copilot_mode::requires_approval(ChatMode::Review, "ledger_restore", &live, &state, &paths));
-        assert!(!copilot_mode::requires_approval(ChatMode::Agent, "ledger_restore", &paper, &state, &paths));
+        assert!(copilot_mode::requires_approval(
+            ChatMode::Agent,
+            "ledger_restore",
+            &live,
+            &state,
+            &paths
+        ));
+        assert!(copilot_mode::requires_approval(
+            ChatMode::Review,
+            "ledger_restore",
+            &live,
+            &state,
+            &paths
+        ));
+        assert!(!copilot_mode::requires_approval(
+            ChatMode::Agent,
+            "ledger_restore",
+            &paper,
+            &state,
+            &paths
+        ));
         // A pending call executes nothing.
         let (out, _, pending) = run(&state, &paths, ChatMode::Agent, "ledger_restore", live).await;
         assert!(out.is_none() && pending.len() == 1);
-        assert!(copilot_mode::live_involved("ledger_restore", &json!({"kind": "automation", "id": "x"}), &|_| Some("zerodha".into())));
-        assert!(!copilot_mode::live_involved("ledger_restore", &json!({"kind": "strategy", "id": "x"}), &|_| Some("zerodha".into())));
+        assert!(copilot_mode::live_involved(
+            "ledger_restore",
+            &json!({"kind": "automation", "id": "x"}),
+            &|_| Some("zerodha".into())
+        ));
+        assert!(!copilot_mode::live_involved(
+            "ledger_restore",
+            &json!({"kind": "strategy", "id": "x"}),
+            &|_| Some("zerodha".into())
+        ));
     }
 
     #[test]
@@ -2459,26 +3618,61 @@ mod ledger_flow_tests {
         let names = tool_names();
         // Every tool that mentions the ledger is one of the known reads or the restore.
         for name in &names {
-            if name.contains("ledger") || name.contains("audit") || name.contains("history") && name.starts_with("ledger") {
+            if name.contains("ledger")
+                || name.contains("audit")
+                || name.contains("history") && name.starts_with("ledger")
+            {
                 assert!(
-                    super::super::ledger_cmds::READ_TOOLS.contains(&name.as_str()) || super::super::ledger_cmds::WRITE_TOOLS.contains(&name.as_str()),
+                    super::super::ledger_cmds::READ_TOOLS.contains(&name.as_str())
+                        || super::super::ledger_cmds::WRITE_TOOLS.contains(&name.as_str()),
                     "unexpected ledger tool {name}"
                 );
             }
-            for word in ["purge", "erase", "wipe", "truncate", "compact", "rewrite", "prune", "vacuum", "forget", "overwrite_history"] {
-                assert!(!name.contains(word), "tool {name} sounds like it destroys history");
+            for word in [
+                "purge",
+                "erase",
+                "wipe",
+                "truncate",
+                "compact",
+                "rewrite",
+                "prune",
+                "vacuum",
+                "forget",
+                "overwrite_history",
+            ] {
+                assert!(
+                    !name.contains(word),
+                    "tool {name} sounds like it destroys history"
+                );
             }
         }
         // The only delete-like tools are the ones that leave a tombstone version (tested above).
         let known: &[&str] = &[
-            "delete_automation", "delete_dataset", "delete_estimator_file", "delete_recipe", "remove_alert", "remove_from_watchlist",
+            "delete_automation",
+            "delete_dataset",
+            "delete_estimator_file",
+            "delete_recipe",
+            "remove_alert",
+            "remove_from_watchlist",
         ];
         for name in &names {
             if name.contains("delete") || name.starts_with("remove") {
-                assert!(known.contains(&name.as_str()), "new delete-like tool {name}: make it a tombstone and list it here");
+                assert!(
+                    known.contains(&name.as_str()),
+                    "new delete-like tool {name}: make it a tombstone and list it here"
+                );
             }
         }
-        for forbidden in ["ledger_delete", "ledger_purge", "ledger_edit", "ledger_clear", "ledger_truncate", "ledger_write", "ledger_put", "ledger_reset"] {
+        for forbidden in [
+            "ledger_delete",
+            "ledger_purge",
+            "ledger_edit",
+            "ledger_clear",
+            "ledger_truncate",
+            "ledger_write",
+            "ledger_put",
+            "ledger_reset",
+        ] {
             assert!(!names.contains(&forbidden.to_string()));
             assert!(!copilot_mode::is_write_tool(forbidden));
         }
@@ -2487,15 +3681,31 @@ mod ledger_flow_tests {
         assert!(copilot_mode::is_write_tool("ledger_restore"));
         // The executor does not know any other ledger tool either.
         let src = include_str!("ledger_cmds.rs");
-        let exec = src.split("async fn exec_inner").nth(1).unwrap().split("/// [`verify_and_record`] for a named actor").next().unwrap();
-        assert!(!exec.contains("tombstone(") && !exec.contains("append_event") && !exec.contains(".put("), "the tool executor must not write to the ledger directly");
+        let exec = src
+            .split("async fn exec_inner")
+            .nth(1)
+            .unwrap()
+            .split("/// [`verify_and_record`] for a named actor")
+            .next()
+            .unwrap();
+        assert!(
+            !exec.contains("tombstone(")
+                && !exec.contains("append_event")
+                && !exec.contains(".put("),
+            "the tool executor must not write to the ledger directly"
+        );
     }
 
     #[tokio::test]
     async fn an_unknown_ledger_tool_is_not_executed() {
         let (state, paths) = test_state("ledger-flow-unknown").await;
         for name in ["ledger_delete", "ledger_purge", "ledger_edit"] {
-            assert!(super::super::ledger_cmds::exec_tool(name, &json!({}), &state, &paths).await.is_none(), "{name}");
+            assert!(
+                super::super::ledger_cmds::exec_tool(name, &json!({}), &state, &paths)
+                    .await
+                    .is_none(),
+                "{name}"
+            );
         }
     }
 
@@ -2504,7 +3714,11 @@ mod ledger_flow_tests {
         let (state, paths) = test_state("ledger-flow-prompt").await;
         for mode in [ChatMode::Ask, ChatMode::Review, ChatMode::Agent] {
             let prompt = copilot_tools::system_prompt(&state, &paths, mode);
-            assert!(prompt.contains("AUDIT HISTORY") && prompt.contains("Nothing can be erased") && prompt.contains("ledger_history"));
+            assert!(
+                prompt.contains("AUDIT HISTORY")
+                    && prompt.contains("Nothing can be erased")
+                    && prompt.contains("ledger_history")
+            );
             assert!(prompt.contains("Prefer a new version over deleting"));
         }
     }
@@ -2514,12 +3728,32 @@ mod ledger_flow_tests {
         let (state, paths) = test_state("ledger-flow-verify").await;
         let (out, _, _) = run(&state, &paths, ChatMode::Ask, "ledger_verify", json!({})).await;
         let out = out.unwrap();
-        assert!(out["ok"].is_boolean() && out["checked_records"].is_number(), "{out}");
+        assert!(
+            out["ok"].is_boolean() && out["checked_records"].is_number(),
+            "{out}"
+        );
         assert!(out["limit"].as_str().unwrap().contains("middle of a log"));
-        let (events, _, _) = run(&state, &paths, ChatMode::Ask, "list_order_events", json!({"limit": 500})).await;
+        let (events, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "list_order_events",
+            json!({"limit": 500}),
+        )
+        .await;
         assert!(events.unwrap()["count"].as_u64().unwrap() <= 50);
-        let (bad, _, _) = run(&state, &paths, ChatMode::Ask, "ledger_history", json!({"kind": "nonsense", "id": "x"})).await;
-        assert!(bad.unwrap()["error"].as_str().unwrap().contains("unknown ledger kind"));
+        let (bad, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Ask,
+            "ledger_history",
+            json!({"kind": "nonsense", "id": "x"}),
+        )
+        .await;
+        assert!(bad.unwrap()["error"]
+            .as_str()
+            .unwrap()
+            .contains("unknown ledger kind"));
     }
 
     /// Orders and kill switches the Copilot triggers name the turn that produced them.
@@ -2527,17 +3761,38 @@ mod ledger_flow_tests {
     async fn orders_the_copilot_places_changes_and_cancels_carry_its_turn_id() {
         use apex_core::domain::models::{Quote, Symbol};
         let (state, paths) = test_state("ledger-flow-orders").await;
-        let dir = std::env::temp_dir().join(format!("apex-ledger-flow-orders-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("apex-ledger-flow-orders-{}", uuid::Uuid::new_v4()));
         let ledger = Ledger::open(&dir).unwrap();
-        state.otm.set_audit_sink(Arc::new(crate::order_audit::LedgerOrderSink::with_ledger(ledger.clone())));
+        state
+            .otm
+            .set_audit_sink(Arc::new(crate::order_audit::LedgerOrderSink::with_ledger(
+                ledger.clone(),
+            )));
         state.paper.update_quote(&Quote {
-            symbol: Symbol("AAPL".into()), bid: 99.9, ask: 100.1, last: 100.0, open: 100.0, high: 100.0, low: 100.0,
-            volume: 1, change_pct: 0.0, vwap: 100.0, updated_at: chrono::Utc::now(),
+            symbol: Symbol("AAPL".into()),
+            bid: 99.9,
+            ask: 100.1,
+            last: 100.0,
+            open: 100.0,
+            high: 100.0,
+            low: 100.0,
+            volume: 1,
+            change_pct: 0.0,
+            vwap: 100.0,
+            updated_at: chrono::Utc::now(),
         });
         *state.copilot_turn.lock().unwrap() = Some("turn-ledger-7".to_string());
 
         // place_order (market, fills at once on paper)
-        let (placed, _, _) = run(&state, &paths, ChatMode::Agent, "place_order", json!({"symbol": "AAPL", "side": "buy", "quantity": 2})).await;
+        let (placed, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "place_order",
+            json!({"symbol": "AAPL", "side": "buy", "quantity": 2}),
+        )
+        .await;
         let placed = placed.unwrap();
         assert!(placed.get("error").is_none(), "{placed}");
         // A resting order the Copilot then modifies and cancels.
@@ -2559,19 +3814,48 @@ mod ledger_flow_tests {
             )
             .await
             .unwrap();
-        let (modified, _, _) = run(&state, &paths, ChatMode::Agent, "modify_order", json!({"order_id": working.0, "price": 49.0})).await;
+        let (modified, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "modify_order",
+            json!({"order_id": working.0, "price": 49.0}),
+        )
+        .await;
         assert!(modified.unwrap().get("error").is_none());
-        let (cancelled, _, _) = run(&state, &paths, ChatMode::Agent, "cancel_order", json!({"order_id": working.0})).await;
+        let (cancelled, _, _) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "cancel_order",
+            json!({"order_id": working.0}),
+        )
+        .await;
         assert!(cancelled.unwrap().get("error").is_none());
         let (killed, _, _) = run(&state, &paths, ChatMode::Ask, "kill_switch", json!({})).await;
         assert_eq!(killed.unwrap()["halted"], true);
 
         let events = ledger.read_events("orders", &|_| true, 1000);
         let find = |event: &str, actor: &str| {
-            events.iter().find(|e| e.value["event"] == event && e.value["actor"] == actor).map(|e| e.value.clone())
+            events
+                .iter()
+                .find(|e| e.value["event"] == event && e.value["actor"] == actor)
+                .map(|e| e.value.clone())
         };
-        let submitted = events.iter().rev().find(|e| e.value["event"] == "submitted" && e.value["actor"] == "copilot").expect("the copilot's order").value.clone();
-        assert_eq!((submitted["source"]["kind"].as_str(), submitted["source"]["id"].as_str()), (Some("copilot"), Some("turn-ledger-7")));
+        let submitted = events
+            .iter()
+            .rev()
+            .find(|e| e.value["event"] == "submitted" && e.value["actor"] == "copilot")
+            .expect("the copilot's order")
+            .value
+            .clone();
+        assert_eq!(
+            (
+                submitted["source"]["kind"].as_str(),
+                submitted["source"]["id"].as_str()
+            ),
+            (Some("copilot"), Some("turn-ledger-7"))
+        );
         for event in ["modified", "cancel_requested"] {
             let e = find(event, "copilot").unwrap_or_else(|| panic!("no {event} by the copilot"));
             assert_eq!(e["source"]["id"], "turn-ledger-7", "{event}");
@@ -2602,7 +3886,11 @@ mod export_tests {
     }
 
     fn names(dir: &std::path::Path) -> Vec<String> {
-        let mut v: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
         v.sort();
         v
     }
@@ -2616,11 +3904,23 @@ mod export_tests {
         let second = write_export(&d, "AAPL", "d1", &b).unwrap();
         assert_ne!(first.path, second.path);
         assert_eq!((first.reused, second.reused), (false, false));
-        assert_eq!(std::fs::read(&first.path).unwrap(), first_bytes, "the earlier export is byte for byte what it was");
+        assert_eq!(
+            std::fs::read(&first.path).unwrap(),
+            first_bytes,
+            "the earlier export is byte for byte what it was"
+        );
         assert_eq!(std::fs::read(&first.path).unwrap(), a.as_bytes());
         assert_eq!(std::fs::read(&second.path).unwrap(), b.as_bytes());
-        assert_eq!(first.sha256, crate::ledger::Ledger::sha256_hex(a.as_bytes()));
-        let name = first.path.file_name().unwrap().to_string_lossy().to_string();
+        assert_eq!(
+            first.sha256,
+            crate::ledger::Ledger::sha256_hex(a.as_bytes())
+        );
+        let name = first
+            .path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
         assert_eq!(name, format!("AAPL_d1_{}.csv", &first.sha256[..12]));
         assert_eq!(names(&d).len(), 2, "no temporary files are left behind");
         let _ = std::fs::remove_dir_all(d);
@@ -2632,15 +3932,33 @@ mod export_tests {
         let a = csv(2.5);
         let first = write_export(&d, "MSFT", "h1", &a).unwrap();
         let again = write_export(&d, "MSFT", "h1", &a).unwrap();
-        assert_eq!((first.path.clone(), first.reused, again.reused), (again.path.clone(), false, true));
+        assert_eq!(
+            (first.path.clone(), first.reused, again.reused),
+            (again.path.clone(), false, true)
+        );
         assert_eq!(first.sha256, again.sha256);
         assert_eq!(names(&d).len(), 1);
-        assert_eq!(std::fs::metadata(&first.path).unwrap().permissions().mode() & 0o777, 0o444);
+        assert_eq!(
+            std::fs::metadata(&first.path).unwrap().permissions().mode() & 0o777,
+            0o444
+        );
         // Someone made it writable: reusing it puts the protection back, content untouched.
         std::fs::set_permissions(&first.path, std::fs::Permissions::from_mode(0o644)).unwrap();
         write_export(&d, "MSFT", "h1", &a).unwrap();
-        assert_eq!(std::fs::metadata(&first.path).unwrap().permissions().mode() & 0o777, 0o444);
-        assert!(std::fs::OpenOptions::new().write(true).open(&first.path).is_err() || std::fs::metadata(&first.path).unwrap().permissions().readonly());
+        assert_eq!(
+            std::fs::metadata(&first.path).unwrap().permissions().mode() & 0o777,
+            0o444
+        );
+        assert!(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&first.path)
+                .is_err()
+                || std::fs::metadata(&first.path)
+                    .unwrap()
+                    .permissions()
+                    .readonly()
+        );
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -2652,7 +3970,10 @@ mod export_tests {
         let clashing = d.join(format!("AAPL_d1_{}.csv", &sha[..12]));
         std::fs::write(&clashing, b"someone else's data").unwrap();
         let error = write_export(&d, "AAPL", "d1", &a).unwrap_err();
-        assert!(error.contains("different content") && error.contains("not overwritten"), "{error}");
+        assert!(
+            error.contains("different content") && error.contains("not overwritten"),
+            "{error}"
+        );
         assert_eq!(std::fs::read(&clashing).unwrap(), b"someone else's data");
         assert_eq!(names(&d).len(), 1, "no temporary file is left");
         let _ = std::fs::remove_dir_all(d);
@@ -2672,7 +3993,12 @@ mod export_tests {
     #[test]
     fn symbol_and_timeframe_cannot_leave_the_exports_folder() {
         let d = dir("names");
-        for (symbol, tf) in [("../../etc/passwd", "d1"), ("..", ".."), ("AAPL", "../x"), ("a/b\\c", "d 1")] {
+        for (symbol, tf) in [
+            ("../../etc/passwd", "d1"),
+            ("..", ".."),
+            ("AAPL", "../x"),
+            ("a/b\\c", "d 1"),
+        ] {
             let file = write_export(&d, symbol, tf, &csv(5.5)).unwrap();
             assert_eq!(file.path.parent().unwrap(), d.as_path(), "{symbol} {tf}");
         }

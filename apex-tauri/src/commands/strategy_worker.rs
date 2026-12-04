@@ -162,13 +162,20 @@ fn note(app: &tauri::AppHandle, path: &str, line: impl Into<String>) {
 pub fn session_provenance(path: &str, since: &str) -> Option<Provenance> {
     let map = info_map().lock().ok()?;
     let info = map.get(path).filter(|i| i.started_at.as_str() >= since)?;
-    Some(Provenance { version: info.strategy_version?, hash: info.strategy_hash.clone()? })
+    Some(Provenance {
+        version: info.strategy_version?,
+        hash: info.strategy_hash.clone()?,
+    })
 }
 
 /// Pin the strategy file a session is about to run: any unsaved external edit becomes a version
 /// first, then the head's version and hash are returned. A live session must trace to an exact
 /// version, so it is refused when that cannot be established; a paper session proceeds without.
-fn resolve_provenance(path: &str, paths: &python_runtime::RuntimePaths, live: bool) -> Result<Option<Provenance>, String> {
+fn resolve_provenance(
+    path: &str,
+    paths: &python_runtime::RuntimePaths,
+    live: bool,
+) -> Result<Option<Provenance>, String> {
     let resolved = versioned_files::ledger()
         .and_then(|ledger| super::strategy::strategy_provenance(ledger, paths, path));
     match resolved {
@@ -281,7 +288,10 @@ pub fn parse_session_params(params: &Value) -> Result<SessionParams, String> {
         .unwrap_or("paper")
         .to_string();
     crate::validation::validate_broker_id(&broker_id)?;
-    let quantity = params.get("quantity").and_then(Value::as_f64).unwrap_or(1.0);
+    let quantity = params
+        .get("quantity")
+        .and_then(Value::as_f64)
+        .unwrap_or(1.0);
     crate::validation::validate_quantity(quantity)?;
     let minutes = params
         .get("duration_minutes")
@@ -290,7 +300,11 @@ pub fn parse_session_params(params: &Value) -> Result<SessionParams, String> {
     if !(1..=1440).contains(&minutes) {
         return Err("duration_minutes must be between 1 and 1440".into());
     }
-    Ok(SessionParams { broker_id, quantity, duration_secs: minutes * 60 })
+    Ok(SessionParams {
+        broker_id,
+        quantity,
+        duration_secs: minutes * 60,
+    })
 }
 
 /// Run a session in the background and return immediately (used by the copilot).
@@ -301,14 +315,27 @@ pub fn start_background(
     actor: &'static str,
 ) -> Result<(), String> {
     parse_session_params(&params)?;
-    if sessions().lock().map_err(|e| e.to_string())?.contains_key(&path) {
+    if sessions()
+        .lock()
+        .map_err(|e| e.to_string())?
+        .contains_key(&path)
+    {
         return Err(format!("{path} already has a running session"));
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
         let paths = app.state::<python_runtime::RuntimePaths>();
-        if let Err(error) = run(&app, path.clone(), params, state.inner(), paths.inner(), actor).await {
+        if let Err(error) = run(
+            &app,
+            path.clone(),
+            params,
+            state.inner(),
+            paths.inner(),
+            actor,
+        )
+        .await
+        {
             note(&app, &path, format!("Session ended with an error: {error}"));
         }
     });
@@ -331,7 +358,16 @@ pub async fn run(
 ) -> Result<Vec<String>, String> {
     let mut reached_running = false;
     let run_started = Utc::now().to_rfc3339();
-    let result = run_session(app, path.clone(), params.clone(), state, paths, actor, &mut reached_running).await;
+    let result = run_session(
+        app,
+        path.clone(),
+        params.clone(),
+        state,
+        paths,
+        actor,
+        &mut reached_running,
+    )
+    .await;
     if reached_running {
         let info = info_map().lock().ok().and_then(|m| m.get(&path).cloned());
         let (symbol, broker, orders) = info
@@ -339,7 +375,10 @@ pub async fn run(
             .unwrap_or_else(|| ("?".into(), "paper".into(), 0));
         let provenance = session_provenance(&path, &run_started).map(|p| p.details("strategy"));
         let (summary, details) = match &result {
-            Ok(_) => (format!("Stopped {path} ({symbol} on {broker}, {orders} orders)"), provenance),
+            Ok(_) => (
+                format!("Stopped {path} ({symbol} on {broker}, {orders} orders)"),
+                provenance,
+            ),
             Err(error) => (
                 format!("Session of {path} ended with an error ({symbol} on {broker})"),
                 Some(match provenance {
@@ -348,11 +387,32 @@ pub async fn run(
                 }),
             ),
         };
-        crate::activity::record_info(state, actor, "strategy.stop", "strategy", &path, &summary, result.is_ok(), details);
+        crate::activity::record_info(
+            state,
+            actor,
+            "strategy.stop",
+            "strategy",
+            &path,
+            &summary,
+            result.is_ok(),
+            details,
+        );
     } else if let Err(error) = &result {
-        let broker = params.get("broker_id").and_then(Value::as_str).unwrap_or("paper");
+        let broker = params
+            .get("broker_id")
+            .and_then(Value::as_str)
+            .unwrap_or("paper");
         let summary = format!("Could not start {path} on {broker}");
-        crate::activity::record_info(state, actor, "strategy.start", "strategy", &path, &summary, false, Some(error.clone()));
+        crate::activity::record_info(
+            state,
+            actor,
+            "strategy.start",
+            "strategy",
+            &path,
+            &summary,
+            false,
+            Some(error.clone()),
+        );
     }
     result
 }
@@ -393,7 +453,20 @@ async fn run_session(
         }
         map.insert(path.clone(), tx);
     }
-    let result = run_inner(app, &path, full_path, params, &session, state, paths, &mut stop, actor, reached_running, provenance).await;
+    let result = run_inner(
+        app,
+        &path,
+        full_path,
+        params,
+        &session,
+        state,
+        paths,
+        &mut stop,
+        actor,
+        reached_running,
+        provenance,
+    )
+    .await;
     sessions().lock().map_err(|e| e.to_string())?.remove(&path);
     update_info(&path, |info| {
         info.state = if result.is_ok() { "stopped" } else { "error" }.into();
@@ -448,7 +521,11 @@ pub(crate) async fn cancel_working_order(
     source: &crate::order_audit::OrderSource,
 ) -> Result<(), String> {
     let ctx = crate::order_audit::AuditContext::new("strategy", Some(source.clone()));
-    state.otm.cancel_order_with(id, broker_id, ctx).await.map_err(|e| e.to_string())
+    state
+        .otm
+        .cancel_order_with(id, broker_id, ctx)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Submit through the live-trading guard and wait briefly for a final status. `source` is the
@@ -460,7 +537,12 @@ pub(crate) async fn submit_and_wait(
     source: &crate::order_audit::OrderSource,
 ) -> Result<(OrderId, OrderStatus), String> {
     let id = state
-        .guarded_submit_with(order, broker_id, crate::state::LiveAuth::Unattended, Some(source.clone()))
+        .guarded_submit_with(
+            order,
+            broker_id,
+            crate::state::LiveAuth::Unattended,
+            Some(source.clone()),
+        )
         .await?;
     let mut status = OrderStatus::Pending;
     for _ in 0..20 {
@@ -487,7 +569,10 @@ async fn warm_up(
     let bars = super::data::load_bars(state, symbol, Some(tf), 250).await?;
     let current_bucket = Utc::now().timestamp() / seconds * seconds;
     let mut fed = 0;
-    for bar in bars.iter().filter(|b| b.time.timestamp() / seconds * seconds < current_bucket) {
+    for bar in bars
+        .iter()
+        .filter(|b| b.time.timestamp() / seconds * seconds < current_bucket)
+    {
         worker.request(bar_request(bar, tf)).await?;
         fed += 1;
     }
@@ -569,7 +654,11 @@ async fn run_inner(
     }
 
     // Do not share a position with another worker or an existing holding.
-    let existing = state.otm.position(broker_id, &symbol).map(|p| p.quantity).unwrap_or(0.0);
+    let existing = state
+        .otm
+        .position(broker_id, &symbol)
+        .map(|p| p.quantity)
+        .unwrap_or(0.0);
     let paper_existing = is_paper
         && state
             .paper
@@ -587,7 +676,9 @@ async fn run_inner(
     {
         let mut map = sessions().lock().map_err(|e| e.to_string())?;
         if map.contains_key(&ownership_key) {
-            return Err(format!("Another strategy already trades {symbol} on {broker_id}"));
+            return Err(format!(
+                "Another strategy already trades {symbol} on {broker_id}"
+            ));
         }
         let (owner, _) = watch::channel(false);
         map.insert(ownership_key.clone(), owner);
@@ -635,7 +726,8 @@ async fn run_inner(
     let mut current: Option<OHLCV> = None;
     let mut last_timestamp = None;
     let mut last_fresh = tokio::time::Instant::now();
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(session.duration_secs);
+    let deadline =
+        tokio::time::Instant::now() + std::time::Duration::from_secs(session.duration_secs);
     let execution: Result<(), String> = async {
         loop {
             tokio::select! {
@@ -775,7 +867,10 @@ async fn run_inner(
             Some(status) if is_working(&status) => {
                 match cancel_working_order(state, &id, broker_id, &order_source).await {
                     Ok(()) => log!("Cancelled order {} that was still working", id.0),
-                    Err(error) => log!("Could not cancel working order {} ({error}); check {broker_id}", id.0),
+                    Err(error) => log!(
+                        "Could not cancel working order {} ({error}); check {broker_id}",
+                        id.0
+                    ),
                 }
             }
             _ => {}
@@ -803,7 +898,12 @@ async fn run_inner(
             broker_params: None,
         };
         match state
-            .guarded_submit_with(close, broker_id, crate::state::LiveAuth::Unattended, Some(order_source.clone()))
+            .guarded_submit_with(
+                close,
+                broker_id,
+                crate::state::LiveAuth::Unattended,
+                Some(order_source.clone()),
+            )
             .await
         {
             Ok(id) => {
@@ -873,7 +973,11 @@ mod tests {
         let params = parse_session_params(&json!({})).unwrap();
         assert_eq!(
             params,
-            SessionParams { broker_id: "paper".into(), quantity: 1.0, duration_secs: 1800 }
+            SessionParams {
+                broker_id: "paper".into(),
+                quantity: 1.0,
+                duration_secs: 1800
+            }
         );
     }
 
@@ -901,23 +1005,54 @@ mod tests {
 
     fn info(path: &str, started_at: &str, version: Option<u32>) -> SessionInfo {
         SessionInfo {
-            path: path.into(), symbol: "X".into(), timeframe: "5m".into(), broker_id: "paper".into(), quantity: 1.0,
-            started_at: started_at.into(), state: "running".into(), held: false, bars_processed: 0, orders_placed: 0,
-            last_error: None, recent_logs: vec![], strategy_version: version, strategy_hash: version.map(|v| format!("hash{v}")),
+            path: path.into(),
+            symbol: "X".into(),
+            timeframe: "5m".into(),
+            broker_id: "paper".into(),
+            quantity: 1.0,
+            started_at: started_at.into(),
+            state: "running".into(),
+            held: false,
+            bars_processed: 0,
+            orders_placed: 0,
+            last_error: None,
+            recent_logs: vec![],
+            strategy_version: version,
+            strategy_hash: version.map(|v| format!("hash{v}")),
         }
     }
 
     #[test]
     fn a_session_reports_the_strategy_version_it_started_with_and_never_an_older_runs() {
-        register_info(info("strategies/prov_a.py", "2030-01-01T00:00:10+00:00", Some(3)));
+        register_info(info(
+            "strategies/prov_a.py",
+            "2030-01-01T00:00:10+00:00",
+            Some(3),
+        ));
         let p = session_provenance("strategies/prov_a.py", "2030-01-01T00:00:00+00:00").unwrap();
         assert_eq!((p.version, p.hash.as_str()), (3, "hash3"));
-        assert!(session_provenance("strategies/prov_a.py", "2030-01-01T00:00:11+00:00").is_none(), "an older session is not this run's");
-        register_info(info("strategies/prov_b.py", "2030-01-01T00:00:10+00:00", None));
+        assert!(
+            session_provenance("strategies/prov_a.py", "2030-01-01T00:00:11+00:00").is_none(),
+            "an older session is not this run's"
+        );
+        register_info(info(
+            "strategies/prov_b.py",
+            "2030-01-01T00:00:10+00:00",
+            None,
+        ));
         assert!(session_provenance("strategies/prov_b.py", "2030-01-01T00:00:00+00:00").is_none());
         let json = serde_json::to_value(info("p", "t", Some(2))).unwrap();
-        assert_eq!((json["strategy_version"].as_u64(), json["strategy_hash"].as_str()), (Some(2), Some("hash2")));
-        assert!(serde_json::to_value(info("p", "t", None)).unwrap().get("strategy_version").is_none());
+        assert_eq!(
+            (
+                json["strategy_version"].as_u64(),
+                json["strategy_hash"].as_str()
+            ),
+            (Some(2), Some("hash2"))
+        );
+        assert!(serde_json::to_value(info("p", "t", None))
+            .unwrap()
+            .get("strategy_version")
+            .is_none());
     }
 
     #[test]
@@ -927,14 +1062,19 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let paths = python_runtime::RuntimePaths::for_test(&root);
         // The file was never saved or seen by the ledger.
-        assert_eq!(resolve_provenance("strategies/never_saved_worker.py", &paths, false).unwrap(), None);
+        assert_eq!(
+            resolve_provenance("strategies/never_saved_worker.py", &paths, false).unwrap(),
+            None
+        );
         let err = resolve_provenance("strategies/never_saved_worker.py", &paths, true).unwrap_err();
         assert!(err.contains("not in the audit ledger"), "{err}");
         // Once the file exists on disk the ledger adopts it, so a live session gets a version.
         let file = root.join("strategies").join("seen_worker.py");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, "x = 1\n").unwrap();
-        let p = resolve_provenance("strategies/seen_worker.py", &paths, true).unwrap().unwrap();
+        let p = resolve_provenance("strategies/seen_worker.py", &paths, true)
+            .unwrap()
+            .unwrap();
         assert_eq!(p.hash, crate::ledger::Ledger::sha256_hex(b"x = 1\n"));
         let _ = std::fs::remove_dir_all(&root);
     }

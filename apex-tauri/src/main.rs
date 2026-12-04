@@ -15,8 +15,8 @@ mod vault;
 use commands::strategy;
 use commands::vault as vault_cmd;
 use commands::{
-    adapters, alerts, automation, brokers, copilot, data, graph, health, live, market, ml, news, notebook,
-    orderbook, orders, quant, risk, scanner, settings,
+    adapters, alerts, automation, brokers, copilot, data, graph, health, live, market, ml, news,
+    notebook, orderbook, orders, quant, risk, scanner, settings,
 };
 use tauri::Manager;
 

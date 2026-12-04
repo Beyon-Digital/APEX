@@ -31,13 +31,14 @@ fn feed_toggle(exchange: &str) -> AdapterFieldDto {
 }
 
 fn broker_schemas() -> Vec<AdapterSchemaDto> {
-    let schema = |id: &str, name: &str, category: &str, description: &str, fields| AdapterSchemaDto {
-        adapter_id: id.into(),
-        display_name: name.into(),
-        category: category.into(),
-        description: description.into(),
-        fields,
-    };
+    let schema =
+        |id: &str, name: &str, category: &str, description: &str, fields| AdapterSchemaDto {
+            adapter_id: id.into(),
+            display_name: name.into(),
+            category: category.into(),
+            description: description.into(),
+            fields,
+        };
     vec![
         schema(
             "zerodha",
@@ -141,7 +142,11 @@ fn adapter_schemas(state: &AppState) -> Vec<AdapterSchemaDto> {
     let mut schemas = broker_schemas();
     for provider in &state.llm.providers {
         if provider.api_kind != "acp" {
-            let name = if provider.name.is_empty() { &provider.id } else { &provider.name };
+            let name = if provider.name.is_empty() {
+                &provider.id
+            } else {
+                &provider.name
+            };
             schemas.push(llm_schema(&provider.id, name));
         }
     }
@@ -213,7 +218,11 @@ pub async fn save_adapter_config(
 fn names(mut fields: Vec<String>) -> String {
     fields.sort();
     fields.dedup();
-    if fields.is_empty() { "-".into() } else { fields.join(",") }
+    if fields.is_empty() {
+        "-".into()
+    } else {
+        fields.join(",")
+    }
 }
 
 /// [`save_adapter_config`] plus the `adapter.save` activity entry: the adapter id and the NAMES of the
@@ -226,10 +235,28 @@ pub(crate) async fn save_adapter_config_as(
 ) -> Result<AdapterConfigDto, String> {
     let adapter_id = request.adapter_id.clone();
     let enabled = request.enabled;
-    let set_settings = names(request.settings.keys().filter(|k| !k.ends_with("_expires_at")).cloned().collect());
-    let set_secrets = names(request.secrets.iter().filter(|(_, v)| !v.trim().is_empty()).map(|(k, _)| k.clone()).collect());
+    let set_settings = names(
+        request
+            .settings
+            .keys()
+            .filter(|k| !k.ends_with("_expires_at"))
+            .cloned()
+            .collect(),
+    );
+    let set_secrets = names(
+        request
+            .secrets
+            .iter()
+            .filter(|(_, v)| !v.trim().is_empty())
+            .map(|(k, _)| k.clone())
+            .collect(),
+    );
     let cleared = names(request.clear_secrets.clone());
-    let secret_values: Vec<String> = request.secrets.values().map(|v| v.trim().to_string()).collect();
+    let secret_values: Vec<String> = request
+        .secrets
+        .values()
+        .map(|v| v.trim().to_string())
+        .collect();
     let result = save_adapter_config_inner(state, request).await;
     match &result {
         Ok(_) => crate::activity::record(
@@ -266,7 +293,9 @@ async fn save_adapter_config_inner(
     let mut request = request;
     // Keys the app manages itself (such as a login token's expiry) can come back from
     // the form; they are not editable fields, so drop them instead of rejecting the save.
-    request.settings.retain(|key, _| !key.ends_with("_expires_at"));
+    request
+        .settings
+        .retain(|key, _| !key.ends_with("_expires_at"));
     let adapter_id = request.adapter_id.as_str();
     validation::validate_adapter_id(adapter_id)?;
     if !state.vault.is_unlocked() {
@@ -274,7 +303,12 @@ async fn save_adapter_config_inner(
     }
 
     let fields = allowed_fields(state, adapter_id);
-    let kind_of = |key: &str| fields.iter().find(|f| f.key == key).map(|f| f.kind.as_str());
+    let kind_of = |key: &str| {
+        fields
+            .iter()
+            .find(|f| f.key == key)
+            .map(|f| f.kind.as_str())
+    };
 
     for (key, value) in request.settings.iter().chain(request.secrets.iter()) {
         if kind_of(key).is_none() {
@@ -286,7 +320,9 @@ async fn save_adapter_config_inner(
     }
     for key in request.settings.keys() {
         if kind_of(key) == Some("secret") {
-            return Err(format!("`{key}` is a secret and cannot be saved as a setting"));
+            return Err(format!(
+                "`{key}` is a secret and cannot be saved as a setting"
+            ));
         }
     }
     for key in request.secrets.keys().chain(request.clear_secrets.iter()) {
@@ -303,11 +339,16 @@ async fn save_adapter_config_inner(
         .and_then(|c| serde_json::from_str(&c.settings_json).ok())
         .unwrap_or_default();
     for (key, value) in &request.settings {
-        merged.insert(key.clone(), serde_json::Value::String(value.trim().to_string()));
+        merged.insert(
+            key.clone(),
+            serde_json::Value::String(value.trim().to_string()),
+        );
     }
-    state
-        .vault
-        .set_config(adapter_id, request.enabled, &serde_json::Value::Object(merged).to_string())?;
+    state.vault.set_config(
+        adapter_id,
+        request.enabled,
+        &serde_json::Value::Object(merged).to_string(),
+    )?;
 
     for (key, value) in &request.secrets {
         let value = value.trim();
@@ -320,7 +361,10 @@ async fn save_adapter_config_inner(
     }
 
     if !adapter_id.starts_with("llm:") {
-        state.apply_broker(adapter_id).await.map_err(|e| e.to_string())?;
+        state
+            .apply_broker(adapter_id)
+            .await
+            .map_err(|e| e.to_string())?;
     }
     config_dto(state, adapter_id)
 }
@@ -344,7 +388,16 @@ pub(crate) async fn set_adapter_enabled_as(
     let result = set_adapter_enabled_inner(state, &adapter_id, enabled).await;
     let word = if enabled { "enabled" } else { "disabled" };
     match &result {
-        Ok(_) => crate::activity::record(state, actor, "adapter.enable", "system", &adapter_id, &format!("Adapter {adapter_id} {word}"), true, Some(format!("enabled={enabled}"))),
+        Ok(_) => crate::activity::record(
+            state,
+            actor,
+            "adapter.enable",
+            "system",
+            &adapter_id,
+            &format!("Adapter {adapter_id} {word}"),
+            true,
+            Some(format!("enabled={enabled}")),
+        ),
         Err(error) => crate::activity::record(
             state,
             actor,
@@ -359,7 +412,11 @@ pub(crate) async fn set_adapter_enabled_as(
     result
 }
 
-async fn set_adapter_enabled_inner(state: &AppState, adapter_id: &str, enabled: bool) -> Result<AdapterConfigDto, String> {
+async fn set_adapter_enabled_inner(
+    state: &AppState,
+    adapter_id: &str,
+    enabled: bool,
+) -> Result<AdapterConfigDto, String> {
     validation::validate_adapter_id(adapter_id)?;
     if !state.vault.is_unlocked() {
         return Err("Vault is locked".into());
@@ -371,7 +428,10 @@ async fn set_adapter_enabled_inner(state: &AppState, adapter_id: &str, enabled: 
         .unwrap_or_else(|| "{}".into());
     state.vault.set_config(adapter_id, enabled, &settings)?;
     if !adapter_id.starts_with("llm:") {
-        state.apply_broker(adapter_id).await.map_err(|e| e.to_string())?;
+        state
+            .apply_broker(adapter_id)
+            .await
+            .map_err(|e| e.to_string())?;
     }
     config_dto(state, adapter_id)
 }
@@ -387,7 +447,11 @@ pub async fn delete_adapter_config(
 
 /// [`delete_adapter_config`] plus the `adapter.delete` activity entry: the adapter id and the names of
 /// the secret fields that were stored (never their values).
-pub(crate) async fn delete_adapter_config_as(state: &AppState, adapter_id: String, actor: &str) -> Result<(), String> {
+pub(crate) async fn delete_adapter_config_as(
+    state: &AppState,
+    adapter_id: String,
+    actor: &str,
+) -> Result<(), String> {
     let stored = state.vault.secret_fields(&adapter_id).unwrap_or_default();
     let result = delete_adapter_config_inner(state, &adapter_id).await;
     match &result {
@@ -422,7 +486,10 @@ async fn delete_adapter_config_inner(state: &AppState, adapter_id: &str) -> Resu
     }
     state.vault.delete_adapter(adapter_id)?;
     if !adapter_id.starts_with("llm:") {
-        state.reset_broker(adapter_id).await.map_err(|e| e.to_string())?;
+        state
+            .reset_broker(adapter_id)
+            .await
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -468,10 +535,7 @@ pub async fn test_adapter_connection(
             Err(error) => result(false, format!("Account check failed: {error}")),
         });
     }
-    Ok(result(
-        connection.authenticated,
-        connection.message,
-    ))
+    Ok(result(connection.authenticated, connection.message))
 }
 
 #[cfg(test)]

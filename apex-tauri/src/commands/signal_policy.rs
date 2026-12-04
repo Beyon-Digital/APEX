@@ -28,7 +28,11 @@ pub enum Target {
 /// Position the model class asks for, or `None` for a class this policy does not know (the rule
 /// then does nothing, rather than guessing).
 pub fn target_position(label_kind: Option<&str>, signal: i64, allow_short: bool) -> Option<Target> {
-    let bearish = if allow_short { Target::Short } else { Target::Flat };
+    let bearish = if allow_short {
+        Target::Short
+    } else {
+        Target::Flat
+    };
     match signal {
         1 => Some(Target::Long),
         // `direction` models only have 0/1, where 0 is "down". Every other label kind
@@ -290,7 +294,10 @@ mod tests {
     #[test]
     fn label_kind_is_read_from_metadata() {
         let doc = r#"{"model_id":"m","label":{"horizon_bars":5,"kind":"return_threshold","threshold_pct":1.0}}"#;
-        assert_eq!(label_kind_from_metadata(doc).as_deref(), Some("return_threshold"));
+        assert_eq!(
+            label_kind_from_metadata(doc).as_deref(),
+            Some("return_threshold")
+        );
         let doc = r#"{"label":{"kind":"direction"}}"#;
         assert_eq!(label_kind_from_metadata(doc).as_deref(), Some("direction"));
     }
@@ -333,7 +340,14 @@ mod tests {
         assert!(!broker_can_short("zerodha", false));
         assert!(broker_can_short("zerodha", true));
         // Everything else is conservative even with the switch on.
-        for broker in ["binance", "coinbase", "groww", "angel_one", "robinhood", "unknown"] {
+        for broker in [
+            "binance",
+            "coinbase",
+            "groww",
+            "angel_one",
+            "robinhood",
+            "unknown",
+        ] {
             assert!(!broker_can_short(broker, false), "{broker}");
             assert!(!broker_can_short(broker, true), "{broker}");
         }
@@ -379,53 +393,98 @@ mod tests {
 
     #[test]
     fn flat_and_wanting_long_buys_the_rule_quantity() {
-        assert_eq!(plan(Long, 0.0, false, false, true), order(Intent::Buy, 10.0));
+        assert_eq!(
+            plan(Long, 0.0, false, false, true),
+            order(Intent::Buy, 10.0)
+        );
         assert_eq!(plan(Long, 0.0, false, true, true), order(Intent::Buy, 10.0));
     }
 
     #[test]
     fn flat_and_wanting_short_shorts_the_rule_quantity() {
-        assert_eq!(plan(Short, 0.0, false, true, true), order(Intent::Short, 10.0));
+        assert_eq!(
+            plan(Short, 0.0, false, true, true),
+            order(Intent::Short, 10.0)
+        );
     }
 
     #[test]
     fn already_in_the_desired_position_is_a_clear_no_op() {
         let long = plan(Long, 4.0, false, true, true);
-        assert!(matches!(&long, Plan::NoOp(m) if m.contains("already long 4 AAPL")), "{long:?}");
+        assert!(
+            matches!(&long, Plan::NoOp(m) if m.contains("already long 4 AAPL")),
+            "{long:?}"
+        );
         let short = plan(Short, -4.0, false, true, true);
-        assert!(matches!(&short, Plan::NoOp(m) if m.contains("already short 4 AAPL")), "{short:?}");
+        assert!(
+            matches!(&short, Plan::NoOp(m) if m.contains("already short 4 AAPL")),
+            "{short:?}"
+        );
     }
 
     #[test]
     fn flat_and_wanting_flat_does_nothing() {
         let p = plan(Flat, 0.0, false, true, true);
-        assert!(matches!(&p, Plan::NoOp(m) if m.contains("no AAPL position to exit")), "{p:?}");
+        assert!(
+            matches!(&p, Plan::NoOp(m) if m.contains("no AAPL position to exit")),
+            "{p:?}"
+        );
     }
 
     #[test]
     fn wanting_flat_while_long_sells_and_while_short_covers() {
-        assert_eq!(plan(Flat, 4.0, false, false, true), order(Intent::Sell, 4.0));
-        assert_eq!(plan(Flat, 25.0, false, false, true), order(Intent::Sell, 10.0));
-        assert_eq!(plan(Flat, -4.0, false, true, true), order(Intent::Cover, 4.0));
-        assert_eq!(plan(Flat, -25.0, false, true, true), order(Intent::Cover, 10.0));
+        assert_eq!(
+            plan(Flat, 4.0, false, false, true),
+            order(Intent::Sell, 4.0)
+        );
+        assert_eq!(
+            plan(Flat, 25.0, false, false, true),
+            order(Intent::Sell, 10.0)
+        );
+        assert_eq!(
+            plan(Flat, -4.0, false, true, true),
+            order(Intent::Cover, 4.0)
+        );
+        assert_eq!(
+            plan(Flat, -25.0, false, true, true),
+            order(Intent::Cover, 10.0)
+        );
     }
 
     #[test]
     fn opposite_position_is_closed_first_never_reversed_in_one_order() {
         // Long while the model flips to short: sell only what is held (never held + quantity).
-        assert_eq!(plan(Short, 4.0, false, true, true), order(Intent::Sell, 4.0));
-        assert_eq!(plan(Short, 40.0, false, true, true), order(Intent::Sell, 10.0));
+        assert_eq!(
+            plan(Short, 4.0, false, true, true),
+            order(Intent::Sell, 4.0)
+        );
+        assert_eq!(
+            plan(Short, 40.0, false, true, true),
+            order(Intent::Sell, 10.0)
+        );
         // Short while the model flips to long.
-        assert_eq!(plan(Long, -4.0, false, true, true), order(Intent::Cover, 4.0));
-        assert_eq!(plan(Long, -40.0, false, false, true), order(Intent::Cover, 10.0));
+        assert_eq!(
+            plan(Long, -4.0, false, true, true),
+            order(Intent::Cover, 4.0)
+        );
+        assert_eq!(
+            plan(Long, -40.0, false, false, true),
+            order(Intent::Cover, 10.0)
+        );
         // Fractional holdings are respected.
-        assert_eq!(plan(Short, 0.25, false, true, true), order(Intent::Sell, 0.25));
+        assert_eq!(
+            plan(Short, 0.25, false, true, true),
+            order(Intent::Sell, 0.25)
+        );
     }
 
     #[test]
     fn the_opening_order_follows_once_flat() {
         // After the close fills, the same desired target now opens.
-        assert_eq!(plan(Short, 0.0, false, true, true), order(Intent::Short, 10.0));
+        assert_eq!(
+            plan(Short, 0.0, false, true, true),
+            order(Intent::Short, 10.0)
+        );
         assert_eq!(plan(Long, 0.0, false, true, true), order(Intent::Buy, 10.0));
     }
 
@@ -445,7 +504,10 @@ mod tests {
     #[test]
     fn a_rule_that_cannot_short_is_a_no_op_on_a_short_target() {
         let p = plan(Short, 0.0, false, false, true);
-        assert!(matches!(&p, Plan::NoOp(m) if m.contains("does not allow shorting")), "{p:?}");
+        assert!(
+            matches!(&p, Plan::NoOp(m) if m.contains("does not allow shorting")),
+            "{p:?}"
+        );
     }
 
     #[test]
@@ -454,19 +516,31 @@ mod tests {
         for position in [0.0, 4.0] {
             let p = plan(Short, position, false, true, false);
             if position == 0.0 {
-                assert!(matches!(&p, Plan::Blocked(m) if m.contains("live shorting is disabled")), "{p:?}");
+                assert!(
+                    matches!(&p, Plan::Blocked(m) if m.contains("live shorting is disabled")),
+                    "{p:?}"
+                );
             } else {
                 // Closing a long is an ordinary sell and stays allowed.
                 assert_eq!(p, order(Intent::Sell, 4.0));
             }
         }
         let cover = plan(Flat, -4.0, false, true, false);
-        assert!(matches!(&cover, Plan::Blocked(m) if m.contains("live shorting is disabled")), "{cover:?}");
+        assert!(
+            matches!(&cover, Plan::Blocked(m) if m.contains("live shorting is disabled")),
+            "{cover:?}"
+        );
         let cover = plan(Long, -4.0, false, true, false);
         assert!(matches!(&cover, Plan::Blocked(_)), "{cover:?}");
         // Plain long trading is unaffected.
-        assert_eq!(plan(Long, 0.0, false, true, false), order(Intent::Buy, 10.0));
-        assert_eq!(plan(Flat, 4.0, false, true, false), order(Intent::Sell, 4.0));
+        assert_eq!(
+            plan(Long, 0.0, false, true, false),
+            order(Intent::Buy, 10.0)
+        );
+        assert_eq!(
+            plan(Flat, 4.0, false, true, false),
+            order(Intent::Sell, 4.0)
+        );
     }
 
     #[test]
@@ -497,7 +571,9 @@ mod tests {
         for kind in [None, Some("direction"), Some("return_threshold")] {
             for signal in -2..=2 {
                 for position in [-4.0, 0.0, 4.0] {
-                    let Some(target) = target_position(kind, signal, false) else { continue };
+                    let Some(target) = target_position(kind, signal, false) else {
+                        continue;
+                    };
                     if let Plan::Order { intent, .. } =
                         plan_action(target, position, false, false, true, 10.0, "AAPL")
                     {
@@ -512,10 +588,19 @@ mod tests {
     fn long_only_sequence_matches_the_previous_buy_sell_rules() {
         // Previous behaviour for a long-only rule: 1 buys when flat, 0/-1 sell what is held up
         // to the rule quantity, repeats are no-ops.
-        assert_eq!(plan(Long, 0.0, false, false, true), order(Intent::Buy, 10.0));
+        assert_eq!(
+            plan(Long, 0.0, false, false, true),
+            order(Intent::Buy, 10.0)
+        );
         assert!(is_noop(&plan(Long, 10.0, false, false, true)));
-        assert_eq!(plan(Flat, 10.0, false, false, true), order(Intent::Sell, 10.0));
-        assert_eq!(plan(Flat, 3.0, false, false, true), order(Intent::Sell, 3.0));
+        assert_eq!(
+            plan(Flat, 10.0, false, false, true),
+            order(Intent::Sell, 10.0)
+        );
+        assert_eq!(
+            plan(Flat, 3.0, false, false, true),
+            order(Intent::Sell, 3.0)
+        );
         assert!(is_noop(&plan(Flat, 0.0, false, false, true)));
     }
 }

@@ -36,7 +36,9 @@ pub(crate) fn set_live_armed_as(state: &AppState, armed: bool, actor: &str) -> R
     let result = (|| {
         if armed {
             if state.risk.is_halted() {
-                return Err("Trading is halted by the risk engine. Reset the halt first.".to_string());
+                return Err(
+                    "Trading is halted by the risk engine. Reset the halt first.".to_string(),
+                );
             }
             if !state.vault.is_unlocked() {
                 return Err("Unlock the vault before arming live trading.".to_string());
@@ -51,10 +53,32 @@ pub(crate) fn set_live_armed_as(state: &AppState, armed: bool, actor: &str) -> R
     );
     match &result {
         Ok(()) if armed == was_armed => crate::activity::record(
-            state, actor, action, "system", "live", if armed { "Live trading was already armed" } else { "Live trading was already disarmed" }, true, Some(caps),
+            state,
+            actor,
+            action,
+            "system",
+            "live",
+            if armed {
+                "Live trading was already armed"
+            } else {
+                "Live trading was already disarmed"
+            },
+            true,
+            Some(caps),
         ),
         Ok(()) => crate::activity::record(
-            state, actor, action, "system", "live", if armed { "Live trading armed" } else { "Live trading disarmed" }, true, Some(caps),
+            state,
+            actor,
+            action,
+            "system",
+            "live",
+            if armed {
+                "Live trading armed"
+            } else {
+                "Live trading disarmed"
+            },
+            true,
+            Some(caps),
         ),
         Err(error) => crate::activity::record(
             state,
@@ -62,7 +86,11 @@ pub(crate) fn set_live_armed_as(state: &AppState, armed: bool, actor: &str) -> R
             action,
             "system",
             "live",
-            if armed { "Live trading was not armed" } else { "Live trading was not disarmed" },
+            if armed {
+                "Live trading was not armed"
+            } else {
+                "Live trading was not disarmed"
+            },
             false,
             Some(crate::commands::settings::scrub_error(error, &[])),
         ),
@@ -82,7 +110,11 @@ pub async fn kill_switch(state: State<'_, AppState>) -> Result<KillSwitchResultD
         "live",
         "Kill switch used: live trading disarmed, trading halted",
         failed.is_empty(),
-        Some(format!("cancelled={} failed_to_cancel={}", cancelled.len(), failed.len())),
+        Some(format!(
+            "cancelled={} failed_to_cancel={}",
+            cancelled.len(),
+            failed.len()
+        )),
     );
     Ok(KillSwitchResultDto { cancelled, failed })
 }

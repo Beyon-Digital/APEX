@@ -134,7 +134,8 @@ fn opt_str(v: &Option<String>) -> String {
 }
 
 fn opt_num(v: &Option<u32>) -> String {
-    v.map(|n| n.to_string()).unwrap_or_else(|| "null".to_string())
+    v.map(|n| n.to_string())
+        .unwrap_or_else(|| "null".to_string())
 }
 
 impl VersionRecord {
@@ -311,11 +312,30 @@ fn parse_event(line: &[u8]) -> Result<ParsedEvent, String> {
         Value::Object(m) => m.clone(),
         _ => return Err("line is not a JSON object".into()),
     };
-    let seq = payload.remove("seq").and_then(|v| v.as_u64()).ok_or("missing seq")?;
-    let ts = payload.remove("ts").and_then(|v| v.as_str().map(String::from)).ok_or("missing ts")?;
-    let prev_hash = payload.remove("prev_hash").and_then(|v| v.as_str().map(String::from)).ok_or("missing prev_hash")?;
-    let hash = payload.remove("hash").and_then(|v| v.as_str().map(String::from)).ok_or("missing hash")?;
-    Ok(ParsedEvent { seq, ts, prev_hash, hash, payload: Value::Object(payload), full })
+    let seq = payload
+        .remove("seq")
+        .and_then(|v| v.as_u64())
+        .ok_or("missing seq")?;
+    let ts = payload
+        .remove("ts")
+        .and_then(|v| v.as_str().map(String::from))
+        .ok_or("missing ts")?;
+    let prev_hash = payload
+        .remove("prev_hash")
+        .and_then(|v| v.as_str().map(String::from))
+        .ok_or("missing prev_hash")?;
+    let hash = payload
+        .remove("hash")
+        .and_then(|v| v.as_str().map(String::from))
+        .ok_or("missing hash")?;
+    Ok(ParsedEvent {
+        seq,
+        ts,
+        prev_hash,
+        hash,
+        payload: Value::Object(payload),
+        full,
+    })
 }
 
 // ── State ─────────────────────────────────────────────────────────────
@@ -330,7 +350,13 @@ struct StreamState {
 
 impl StreamState {
     fn new() -> Self {
-        Self { head_hash: GENESIS_HASH.into(), next_seq: 1, seg: 1, seg_size: 0, dirty: false }
+        Self {
+            head_hash: GENESIS_HASH.into(),
+            next_seq: 1,
+            seg: 1,
+            seg_size: 0,
+            dirty: false,
+        }
     }
 }
 
@@ -379,7 +405,9 @@ pub fn global() -> Option<&'static Ledger> {
 
 /// Set the process-wide ledger. Only the first call succeeds.
 pub fn install(l: Ledger) -> Result<(), String> {
-    GLOBAL.set(l).map_err(|_| "the ledger is already installed".to_string())
+    GLOBAL
+        .set(l)
+        .map_err(|_| "the ledger is already installed".to_string())
 }
 
 // ── File naming (never derived from object ids) ──────────────────────
@@ -397,7 +425,11 @@ fn stream_path(dir: &Path, name: &str, seg: u32) -> PathBuf {
 }
 
 fn valid_stream_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 32 && name.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
+    !name.is_empty()
+        && name.len() <= 32
+        && name
+            .bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
 }
 
 fn list_record_segments(dir: &Path) -> Vec<u32> {
@@ -407,7 +439,10 @@ fn list_record_segments(dir: &Path) -> Vec<u32> {
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().to_string();
-            name.strip_prefix("records-")?.strip_suffix(".jsonl")?.parse::<u32>().ok()
+            name.strip_prefix("records-")?
+                .strip_suffix(".jsonl")?
+                .parse::<u32>()
+                .ok()
         })
         .collect();
     out.sort_unstable();
@@ -417,9 +452,15 @@ fn list_record_segments(dir: &Path) -> Vec<u32> {
 /// stream name -> sorted segment numbers
 fn list_stream_segments(dir: &Path) -> BTreeMap<String, Vec<u32>> {
     let mut out: BTreeMap<String, Vec<u32>> = BTreeMap::new();
-    for entry in std::fs::read_dir(dir.join("streams")).into_iter().flatten().flatten() {
+    for entry in std::fs::read_dir(dir.join("streams"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let file = entry.file_name().to_string_lossy().to_string();
-        let Some(stem) = file.strip_suffix(".jsonl") else { continue };
+        let Some(stem) = file.strip_suffix(".jsonl") else {
+            continue;
+        };
         let (name, seg) = match stem.split_once('.') {
             None => (stem, 1u32),
             Some((n, s)) => match s.parse::<u32>() {
@@ -460,7 +501,10 @@ fn append_line(path: &Path, line: &str, prefix_newline: bool, sync: bool) -> std
     }
     buf.push_str(line);
     buf.push('\n');
-    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
     file.write_all(buf.as_bytes())?;
     file.flush()?;
     if sync {
@@ -471,13 +515,20 @@ fn append_line(path: &Path, line: &str, prefix_newline: bool, sync: bool) -> std
 
 fn ends_without_newline(path: &Path) -> bool {
     use std::io::{Seek, SeekFrom};
-    let Ok(mut f) = std::fs::File::open(path) else { return false };
-    let Ok(len) = f.metadata().map(|m| m.len()) else { return false };
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let Ok(len) = f.metadata().map(|m| m.len()) else {
+        return false;
+    };
     if len == 0 {
         return false;
     }
     let mut last = [0u8; 1];
-    f.seek(SeekFrom::Start(len - 1)).and_then(|_| f.read_exact(&mut last)).map(|_| last[0] != b'\n').unwrap_or(false)
+    f.seek(SeekFrom::Start(len - 1))
+        .and_then(|_| f.read_exact(&mut last))
+        .map(|_| last[0] != b'\n')
+        .unwrap_or(false)
 }
 
 enum Content<'a> {
@@ -496,8 +547,10 @@ impl Ledger {
 
     /// Like [`Ledger::open`] with a custom segment size (tests).
     pub fn open_with(dir: &Path, roll_bytes: u64) -> Result<Ledger, String> {
-        std::fs::create_dir_all(dir.join("blobs")).map_err(|e| format!("could not create ledger directory: {e}"))?;
-        std::fs::create_dir_all(dir.join("streams")).map_err(|e| format!("could not create ledger directory: {e}"))?;
+        std::fs::create_dir_all(dir.join("blobs"))
+            .map_err(|e| format!("could not create ledger directory: {e}"))?;
+        std::fs::create_dir_all(dir.join("streams"))
+            .map_err(|e| format!("could not create ledger directory: {e}"))?;
         let key = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
         let registry = REGISTRY.get_or_init(|| Mutex::new(HashMap::new()));
         let mut reg = lock(registry);
@@ -505,7 +558,12 @@ impl Ledger {
             return Ok(Ledger { inner });
         }
         let state = load_state(&key)?;
-        let inner = Arc::new(Inner { dir: key.clone(), roll_bytes: roll_bytes.max(256), state: Mutex::new(state), last_verify: Mutex::new(None) });
+        let inner = Arc::new(Inner {
+            dir: key.clone(),
+            roll_bytes: roll_bytes.max(256),
+            state: Mutex::new(state),
+            last_verify: Mutex::new(None),
+        });
         reg.retain(|_, w| w.strong_count() > 0);
         reg.insert(key, Arc::downgrade(&inner));
         Ok(Ledger { inner })
@@ -537,10 +595,14 @@ impl Ledger {
             false
         };
         let parent = path.parent().ok_or("bad blob path")?;
-        std::fs::create_dir_all(parent).map_err(|e| format!("could not create blob directory: {e}"))?;
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("could not create blob directory: {e}"))?;
         let tmp = parent.join(format!(".tmp-{}", uuid::Uuid::new_v4()));
         let write = || -> std::io::Result<()> {
-            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&tmp)?;
             f.write_all(bytes)?;
             f.sync_all()?;
             #[cfg(unix)]
@@ -555,8 +617,12 @@ impl Ledger {
             return Err(format!("could not write ledger content: {e}"));
         }
         if quarantine {
-            let aside = parent.join(format!("{hash}.corrupt-{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
-            std::fs::rename(&path, &aside).map_err(|e| format!("could not move a damaged blob aside: {e}"))?;
+            let aside = parent.join(format!(
+                "{hash}.corrupt-{}",
+                chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+            ));
+            std::fs::rename(&path, &aside)
+                .map_err(|e| format!("could not move a damaged blob aside: {e}"))?;
         }
         std::fs::rename(&tmp, &path).map_err(|e| {
             let _ = std::fs::remove_file(&tmp);
@@ -566,9 +632,12 @@ impl Ledger {
 
     fn read_blob(&self, hash: &str) -> Result<Vec<u8>, String> {
         let path = self.blob_path(hash)?;
-        let bytes = std::fs::read(&path).map_err(|e| format!("ledger content {hash} is not readable: {e}"))?;
+        let bytes = std::fs::read(&path)
+            .map_err(|e| format!("ledger content {hash} is not readable: {e}"))?;
         if Self::sha256_hex(&bytes) != hash {
-            return Err(format!("ledger content {hash} does not match its hash (damaged or altered)"));
+            return Err(format!(
+                "ledger content {hash} does not match its hash (damaged or altered)"
+            ));
         }
         Ok(bytes)
     }
@@ -576,26 +645,93 @@ impl Ledger {
     // ── versions ──
 
     /// Append a version. Identical content to a live head is a no-op that returns the head.
-    pub fn put(&self, kind: Kind, id: &str, bytes: &[u8], actor: &str, summary: &str) -> Result<VersionRecord, String> {
+    pub fn put(
+        &self,
+        kind: Kind,
+        id: &str,
+        bytes: &[u8],
+        actor: &str,
+        summary: &str,
+    ) -> Result<VersionRecord, String> {
         self.put_inner(kind, id, Content::Bytes(bytes), actor, None, summary)
     }
 
     /// Like [`Ledger::put`] with an explicit action ("external" for edits picked up from disk).
-    pub fn put_as(&self, kind: Kind, id: &str, bytes: &[u8], actor: &str, action: &str, summary: &str) -> Result<VersionRecord, String> {
-        self.put_inner(kind, id, Content::Bytes(bytes), actor, Some(action), summary)
+    pub fn put_as(
+        &self,
+        kind: Kind,
+        id: &str,
+        bytes: &[u8],
+        actor: &str,
+        action: &str,
+        summary: &str,
+    ) -> Result<VersionRecord, String> {
+        self.put_inner(
+            kind,
+            id,
+            Content::Bytes(bytes),
+            actor,
+            Some(action),
+            summary,
+        )
     }
 
     /// For large write-once files: record the hash and size only (`retained = false`).
-    pub fn put_reference(&self, kind: Kind, id: &str, content_hash: &str, size: u64, actor: &str, summary: &str) -> Result<VersionRecord, String> {
-        self.put_inner(kind, id, Content::Reference { hash: content_hash, size }, actor, None, summary)
+    pub fn put_reference(
+        &self,
+        kind: Kind,
+        id: &str,
+        content_hash: &str,
+        size: u64,
+        actor: &str,
+        summary: &str,
+    ) -> Result<VersionRecord, String> {
+        self.put_inner(
+            kind,
+            id,
+            Content::Reference {
+                hash: content_hash,
+                size,
+            },
+            actor,
+            None,
+            summary,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn put_reference_as(&self, kind: Kind, id: &str, content_hash: &str, size: u64, actor: &str, action: &str, summary: &str) -> Result<VersionRecord, String> {
-        self.put_inner(kind, id, Content::Reference { hash: content_hash, size }, actor, Some(action), summary)
+    pub fn put_reference_as(
+        &self,
+        kind: Kind,
+        id: &str,
+        content_hash: &str,
+        size: u64,
+        actor: &str,
+        action: &str,
+        summary: &str,
+    ) -> Result<VersionRecord, String> {
+        self.put_inner(
+            kind,
+            id,
+            Content::Reference {
+                hash: content_hash,
+                size,
+            },
+            actor,
+            Some(action),
+            summary,
+        )
     }
 
-    fn put_inner(&self, kind: Kind, id: &str, content: Content<'_>, actor: &str, action: Option<&str>, summary: &str) -> Result<VersionRecord, String> {
+    fn put_inner(
+        &self,
+        kind: Kind,
+        id: &str,
+        content: Content<'_>,
+        actor: &str,
+        action: Option<&str>,
+        summary: &str,
+    ) -> Result<VersionRecord, String> {
         validate_id(id)?;
         let (hash, size, retained) = match &content {
             Content::Bytes(b) => {
@@ -652,7 +788,13 @@ impl Ledger {
     }
 
     /// Mark the object deleted. History stays readable; the object can be restored or re-created.
-    pub fn tombstone(&self, kind: Kind, id: &str, actor: &str, summary: &str) -> Result<VersionRecord, String> {
+    pub fn tombstone(
+        &self,
+        kind: Kind,
+        id: &str,
+        actor: &str,
+        summary: &str,
+    ) -> Result<VersionRecord, String> {
         validate_id(id)?;
         let mut st = lock(&self.inner.state);
         let Some(head) = st.head_of(kind.as_str(), id).cloned() else {
@@ -683,13 +825,26 @@ impl Ledger {
 
     /// Append a new version whose content equals an older one and return that content so the caller can
     /// rewrite the working copy. Restoring content equal to a live head is a no-op.
-    pub fn restore(&self, kind: Kind, id: &str, version: u32, actor: &str) -> Result<(VersionRecord, Vec<u8>), String> {
+    pub fn restore(
+        &self,
+        kind: Kind,
+        id: &str,
+        version: u32,
+        actor: &str,
+    ) -> Result<(VersionRecord, Vec<u8>), String> {
         let mut st = lock(&self.inner.state);
-        let head = st.head_of(kind.as_str(), id).cloned().ok_or_else(|| format!("no {} '{}' in the ledger", kind.as_str(), id))?;
+        let head = st
+            .head_of(kind.as_str(), id)
+            .cloned()
+            .ok_or_else(|| format!("no {} '{}' in the ledger", kind.as_str(), id))?;
         let target = find_version(&st, kind.as_str(), id, version)?;
         let hash = match (&target.content_hash, target.is_tombstone()) {
             (Some(h), false) => h.clone(),
-            _ => return Err(format!("version {version} is a delete marker and has no content to restore")),
+            _ => {
+                return Err(format!(
+                    "version {version} is a delete marker and has no content to restore"
+                ))
+            }
         };
         if !target.retained {
             return Err(format!("version {version} was too large to keep in the ledger (only its hash is recorded), so it cannot be restored from here"));
@@ -739,7 +894,9 @@ impl Ledger {
             find_version(&st, kind.as_str(), id, version)?
         };
         let Some(hash) = rec.content_hash.as_ref().filter(|_| !rec.is_tombstone()) else {
-            return Err(format!("version {version} is a delete marker and has no content"));
+            return Err(format!(
+                "version {version} is a delete marker and has no content"
+            ));
         };
         if !rec.retained {
             return Err(format!("version {version} was too large to keep in the ledger; only its hash {hash} is recorded"));
@@ -774,12 +931,17 @@ impl Ledger {
         out
     }
 
-    fn commit_record(&self, st: &mut State, mut rec: VersionRecord) -> Result<VersionRecord, String> {
+    fn commit_record(
+        &self,
+        st: &mut State,
+        mut rec: VersionRecord,
+    ) -> Result<VersionRecord, String> {
         rec.seq = st.next_seq;
         rec.prev_hash = st.head_hash.clone();
         rec.ts = now_ts();
         rec.hash = rec.compute_hash();
-        let line = serde_json::to_string(&rec).map_err(|e| format!("could not encode ledger record: {e}"))?;
+        let line = serde_json::to_string(&rec)
+            .map_err(|e| format!("could not encode ledger record: {e}"))?;
         if st.seg_size >= self.inner.roll_bytes {
             st.seg += 1;
             st.seg_size = 0;
@@ -795,7 +957,10 @@ impl Ledger {
         st.next_seq = rec.seq + 1;
         st.head_hash = rec.hash.clone();
         let idx = st.records.len();
-        st.by_object.entry((rec.kind.clone(), rec.object_id.clone())).or_default().push(idx);
+        st.by_object
+            .entry((rec.kind.clone(), rec.object_id.clone()))
+            .or_default()
+            .push(idx);
         st.records.push(rec.clone());
         Ok(rec)
     }
@@ -824,7 +989,8 @@ impl Ledger {
         };
         // Hash what a reader will parse back, so a float that does not survive a text round trip bit for
         // bit cannot make verify disagree with the writer.
-        let payload: Value = serde_json::from_str(&canon(&Value::Object(payload))).map_err(|e| format!("could not encode event: {e}"))?;
+        let payload: Value = serde_json::from_str(&canon(&Value::Object(payload)))
+            .map_err(|e| format!("could not encode event: {e}"))?;
         let Value::Object(payload_map) = &payload else {
             return Err("an event must be a JSON object".into());
         };
@@ -832,7 +998,10 @@ impl Ledger {
         let mut st = lock(&self.inner.state);
         let roll = self.inner.roll_bytes;
         let dir = self.inner.dir.clone();
-        let s = st.streams.entry(stream.to_string()).or_insert_with(StreamState::new);
+        let s = st
+            .streams
+            .entry(stream.to_string())
+            .or_insert_with(StreamState::new);
         let seq = s.next_seq;
         let prev_hash = s.head_hash.clone();
         let hash = event_hash(stream, seq, &ts, &prev_hash, &payload);
@@ -859,7 +1028,13 @@ impl Ledger {
         s.seg_size += line.len() as u64 + 1;
         s.next_seq = seq + 1;
         s.head_hash = hash.clone();
-        Ok(EventRecord { seq, ts, prev_hash, hash, value: payload })
+        Ok(EventRecord {
+            seq,
+            ts,
+            prev_hash,
+            hash,
+            value: payload,
+        })
     }
 
     /// Make everything appended to a stream durable (streams other than "orders" are only flushed per append).
@@ -868,13 +1043,22 @@ impl Ledger {
             return Err("bad stream name".into());
         }
         let st = lock(&self.inner.state);
-        let Some(s) = st.streams.get(stream) else { return Ok(()) };
+        let Some(s) = st.streams.get(stream) else {
+            return Ok(());
+        };
         let path = stream_path(&self.inner.dir, stream, s.seg);
-        std::fs::File::open(&path).and_then(|f| f.sync_all()).map_err(|e| format!("could not flush the {stream} audit stream: {e}"))
+        std::fs::File::open(&path)
+            .and_then(|f| f.sync_all())
+            .map_err(|e| format!("could not flush the {stream} audit stream: {e}"))
     }
 
     /// Newest first. The filter sees the whole line (`seq`, `ts`, `prev_hash`, `hash` and the payload).
-    pub fn read_events(&self, stream: &str, filter: &dyn Fn(&Value) -> bool, limit: usize) -> Vec<EventRecord> {
+    pub fn read_events(
+        &self,
+        stream: &str,
+        filter: &dyn Fn(&Value) -> bool,
+        limit: usize,
+    ) -> Vec<EventRecord> {
         let mut out = Vec::new();
         if limit == 0 || !valid_stream_name(stream) {
             return out;
@@ -885,21 +1069,38 @@ impl Ledger {
         // fail-closed live `submitted` write, the activity log, ledger puts).
         let snapshot: Vec<(u32, u64)> = {
             let st = lock(&self.inner.state);
-            let Some(s) = st.streams.get(stream) else { return out };
+            let Some(s) = st.streams.get(stream) else {
+                return out;
+            };
             (1..=s.seg)
                 .rev()
-                .map(|seg| (seg, std::fs::metadata(stream_path(&self.inner.dir, stream, seg)).map(|m| m.len()).unwrap_or(0)))
+                .map(|seg| {
+                    (
+                        seg,
+                        std::fs::metadata(stream_path(&self.inner.dir, stream, seg))
+                            .map(|m| m.len())
+                            .unwrap_or(0),
+                    )
+                })
                 .collect()
         };
         for (seg, len) in snapshot {
-            let Ok(bytes) = read_prefix(&stream_path(&self.inner.dir, stream, seg), len) else { continue };
+            let Ok(bytes) = read_prefix(&stream_path(&self.inner.dir, stream, seg), len) else {
+                continue;
+            };
             let lines: Vec<&[u8]> = split_lines(&bytes).map(|(_, l)| l).collect();
             for line in lines.into_iter().rev() {
                 let Ok(ev) = parse_event(line) else { continue };
                 if !filter(&ev.full) {
                     continue;
                 }
-                out.push(EventRecord { seq: ev.seq, ts: ev.ts, prev_hash: ev.prev_hash, hash: ev.hash, value: ev.payload });
+                out.push(EventRecord {
+                    seq: ev.seq,
+                    ts: ev.ts,
+                    prev_hash: ev.prev_hash,
+                    hash: ev.hash,
+                    value: ev.payload,
+                });
                 if out.len() >= limit {
                     return out;
                 }
@@ -935,7 +1136,11 @@ impl Ledger {
         let mut problems: Vec<Problem> = Vec::new();
         let add = |problems: &mut Vec<Problem>, kind: &str, location: String, detail: String| {
             if problems.len() < MAX_PROBLEMS {
-                problems.push(Problem { kind: kind.into(), location, detail });
+                problems.push(Problem {
+                    kind: kind.into(),
+                    location,
+                    detail,
+                });
             }
         };
 
@@ -950,7 +1155,10 @@ impl Ledger {
             let mut rf: Planned = Vec::new();
             for seg in list_record_segments(&self.inner.dir) {
                 let path = records_path(&self.inner.dir, seg);
-                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
                 let len = len_of(&path);
                 rf.push((name, path, len));
             }
@@ -958,9 +1166,16 @@ impl Ledger {
             for (stream, segs) in list_stream_segments(&self.inner.dir) {
                 for seg in segs {
                     let path = stream_path(&self.inner.dir, &stream, seg);
-                    let name = format!("streams/{}", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                    let name = format!(
+                        "streams/{}",
+                        path.file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default()
+                    );
                     let len = len_of(&path);
-                    sf.entry(stream.clone()).or_default().push((name, path, len));
+                    sf.entry(stream.clone())
+                        .or_default()
+                        .push((name, path, len));
                 }
             }
             (rf, sf)
@@ -969,15 +1184,28 @@ impl Ledger {
         for (name, path, len) in record_plan {
             match read_prefix(&path, len) {
                 Ok(b) => record_files.push((name, b)),
-                Err(e) => add(&mut problems, "parse", name, format!("could not read segment: {e}")),
+                Err(e) => add(
+                    &mut problems,
+                    "parse",
+                    name,
+                    format!("could not read segment: {e}"),
+                ),
             }
         }
         let mut stream_files: BTreeMap<String, Files> = BTreeMap::new();
         for (stream, plan) in stream_plan {
             for (name, path, len) in plan {
                 match read_prefix(&path, len) {
-                    Ok(b) => stream_files.entry(stream.clone()).or_default().push((name, b)),
-                    Err(e) => add(&mut problems, "parse", name, format!("could not read segment: {e}")),
+                    Ok(b) => stream_files
+                        .entry(stream.clone())
+                        .or_default()
+                        .push((name, b)),
+                    Err(e) => add(
+                        &mut problems,
+                        "parse",
+                        name,
+                        format!("could not read segment: {e}"),
+                    ),
                 }
             }
         }
@@ -1008,10 +1236,23 @@ impl Ledger {
                     }
                 };
                 if rec.seq != exp_seq {
-                    add(&mut problems, "chain_link", loc.clone(), format!("sequence number gap or reorder: expected {exp_seq}, found {}", rec.seq));
+                    add(
+                        &mut problems,
+                        "chain_link",
+                        loc.clone(),
+                        format!(
+                            "sequence number gap or reorder: expected {exp_seq}, found {}",
+                            rec.seq
+                        ),
+                    );
                 }
                 if rec.prev_hash != exp_prev {
-                    add(&mut problems, "chain_link", loc.clone(), "prev_hash does not match the previous record".into());
+                    add(
+                        &mut problems,
+                        "chain_link",
+                        loc.clone(),
+                        "prev_hash does not match the previous record".into(),
+                    );
                 }
                 if rec.compute_hash() != rec.hash {
                     add(&mut problems, "record_hash", loc.clone(), format!("record for {} (seq {}) was altered: its hash does not match its content", rec.object_id, rec.seq));
@@ -1056,7 +1297,12 @@ impl Ledger {
                         add(&mut problems, "stream_link", loc.clone(), format!("{stream}: sequence number gap or reorder: expected {exp_seq}, found {}", ev.seq));
                     }
                     if ev.prev_hash != exp_prev {
-                        add(&mut problems, "stream_link", loc.clone(), format!("{stream}: prev_hash does not match the previous event"));
+                        add(
+                            &mut problems,
+                            "stream_link",
+                            loc.clone(),
+                            format!("{stream}: prev_hash does not match the previous event"),
+                        );
                     }
                     if event_hash(stream, ev.seq, &ev.ts, &ev.prev_hash, &ev.payload) != ev.hash {
                         add(&mut problems, "stream_hash", loc, format!("{stream}: event {} was altered: its hash does not match its content", ev.seq));
@@ -1079,11 +1325,21 @@ impl Ledger {
                 }
             };
             match std::fs::read(&path) {
-                Err(_) => add(&mut problems, "blob_missing", first_ref.clone(), format!("content {hash} is missing")),
+                Err(_) => add(
+                    &mut problems,
+                    "blob_missing",
+                    first_ref.clone(),
+                    format!("content {hash} is missing"),
+                ),
                 Ok(b) => {
                     checked_blobs += 1;
                     if Self::sha256_hex(&b) != *hash {
-                        add(&mut problems, "blob_hash", first_ref.clone(), format!("content {hash} was altered: its hash does not match"));
+                        add(
+                            &mut problems,
+                            "blob_hash",
+                            first_ref.clone(),
+                            format!("content {hash} was altered: its hash does not match"),
+                        );
                     }
                 }
             }
@@ -1116,7 +1372,11 @@ fn validate_id(id: &str) -> Result<(), String> {
 fn find_version(st: &State, kind: &str, id: &str, version: u32) -> Result<VersionRecord, String> {
     st.by_object
         .get(&(kind.to_string(), id.to_string()))
-        .and_then(|ix| ix.iter().map(|i| &st.records[*i]).find(|r| r.version == version))
+        .and_then(|ix| {
+            ix.iter()
+                .map(|i| &st.records[*i])
+                .find(|r| r.version == version)
+        })
         .cloned()
         .ok_or_else(|| format!("{kind} '{id}' has no version {version}"))
 }
@@ -1135,14 +1395,18 @@ fn load_state(dir: &Path) -> Result<State, String> {
     let segs = list_record_segments(dir);
     for seg in &segs {
         let path = records_path(dir, *seg);
-        let bytes = std::fs::read(&path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
+        let bytes =
+            std::fs::read(&path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
         for (_, line) in split_lines(&bytes) {
             // Unreadable lines (a torn tail) are skipped here; verify reports them.
             if let Ok(rec) = serde_json::from_slice::<VersionRecord>(line) {
                 let idx = st.records.len();
                 st.next_seq = rec.seq.saturating_add(1);
                 st.head_hash = rec.hash.clone();
-                st.by_object.entry((rec.kind.clone(), rec.object_id.clone())).or_default().push(idx);
+                st.by_object
+                    .entry((rec.kind.clone(), rec.object_id.clone()))
+                    .or_default()
+                    .push(idx);
                 st.records.push(rec);
             }
         }
@@ -1162,10 +1426,14 @@ fn load_state(dir: &Path) -> Result<State, String> {
         let mut s = StreamState::new();
         let last = *segs.last().unwrap_or(&1);
         s.seg = last;
-        s.seg_size = std::fs::metadata(stream_path(dir, &name, last)).map(|m| m.len()).unwrap_or(0);
+        s.seg_size = std::fs::metadata(stream_path(dir, &name, last))
+            .map(|m| m.len())
+            .unwrap_or(0);
         s.dirty = ends_without_newline(&stream_path(dir, &name, last));
         'segments: for seg in segs.iter().rev() {
-            let Ok(bytes) = std::fs::read(stream_path(dir, &name, *seg)) else { continue };
+            let Ok(bytes) = std::fs::read(stream_path(dir, &name, *seg)) else {
+                continue;
+            };
             let lines: Vec<&[u8]> = split_lines(&bytes).map(|(_, l)| l).collect();
             for line in lines.into_iter().rev() {
                 if let Ok(ev) = parse_event(line) {
@@ -1184,7 +1452,9 @@ fn load_state(dir: &Path) -> Result<State, String> {
 
 /// The temp file next to a working copy. The only other path these helpers touch.
 pub fn pending_path(path: &Path) -> Result<PathBuf, String> {
-    let name = path.file_name().ok_or("working copy path has no file name")?;
+    let name = path
+        .file_name()
+        .ok_or("working copy path has no file name")?;
     let mut name = name.to_os_string();
     name.push(".apexnew");
     Ok(path.with_file_name(name))
@@ -1209,7 +1479,11 @@ fn snapshot_file(path: &Path) -> Result<Option<FileSnap>, String> {
     let io = |e: std::io::Error| format!("could not read {}: {e}", path.display());
     if meta.len() as usize <= MAX_BLOB_BYTES {
         return match std::fs::read(path) {
-            Ok(b) => Ok(Some(FileSnap { hash: Ledger::sha256_hex(&b), size: b.len() as u64, bytes: Some(b) })),
+            Ok(b) => Ok(Some(FileSnap {
+                hash: Ledger::sha256_hex(&b),
+                size: b.len() as u64,
+                bytes: Some(b),
+            })),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(io(e)),
         };
@@ -1226,7 +1500,11 @@ fn snapshot_file(path: &Path) -> Result<Option<FileSnap>, String> {
         hasher.update(&buf[..n]);
         size += n as u64;
     }
-    Ok(Some(FileSnap { hash: hex::encode(hasher.finalize()), size, bytes: None }))
+    Ok(Some(FileSnap {
+        hash: hex::encode(hasher.finalize()),
+        size,
+        bytes: None,
+    }))
 }
 
 /// What [`reconcile_file_detailed`] found and did.
@@ -1244,7 +1522,15 @@ pub struct ReconcileOutcome {
 /// (durable) -> atomic rename into place. Anything on disk that the ledger does not know (an external
 /// edit) is first recorded as its own version, so it is never overwritten unseen.
 #[allow(clippy::too_many_arguments)]
-pub fn save_working_copy(ledger: &Ledger, kind: Kind, id: &str, path: &Path, bytes: &[u8], actor: &str, summary: &str) -> Result<VersionRecord, String> {
+pub fn save_working_copy(
+    ledger: &Ledger,
+    kind: Kind,
+    id: &str,
+    path: &Path,
+    bytes: &[u8],
+    actor: &str,
+    summary: &str,
+) -> Result<VersionRecord, String> {
     save_working_copy_with(ledger, kind, id, path, bytes, actor, summary, &|| {})
 }
 
@@ -1268,7 +1554,10 @@ fn save_working_copy_with(
     between_put_and_rename: &dyn Fn(),
 ) -> Result<VersionRecord, String> {
     if bytes.len() > MAX_BLOB_BYTES {
-        return Err(format!("content is over the {} MB ledger limit", MAX_BLOB_BYTES / 1024 / 1024));
+        return Err(format!(
+            "content is over the {} MB ledger limit",
+            MAX_BLOB_BYTES / 1024 / 1024
+        ));
     }
     let outcome = reconcile_file_detailed(ledger, kind, id, path)?;
     if let Some(why) = &outcome.pending_left {
@@ -1276,7 +1565,10 @@ fn save_working_copy_with(
     }
     let hash = Ledger::sha256_hex(bytes);
     if let (Some(head), Some(snap)) = (ledger.head(kind, id), snapshot_file(path)?) {
-        if !head.is_tombstone() && head.content_hash.as_deref() == Some(hash.as_str()) && snap.hash == hash {
+        if !head.is_tombstone()
+            && head.content_hash.as_deref() == Some(hash.as_str())
+            && snap.hash == hash
+        {
             return Ok(head);
         }
     }
@@ -1286,14 +1578,22 @@ fn save_working_copy_with(
     let pending = pending_path(path)?;
     if pending.exists() {
         // A leftover that did not match the head. Keep it under another name rather than overwrite it.
-        let aside = pending.with_extension(format!("apexnew.orphan-{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
-        std::fs::rename(&pending, &aside).map_err(|e| format!("could not set aside a leftover pending file: {e}"))?;
+        let aside = pending.with_extension(format!(
+            "apexnew.orphan-{}",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        std::fs::rename(&pending, &aside)
+            .map_err(|e| format!("could not set aside a leftover pending file: {e}"))?;
     }
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).map_err(|e| format!("could not create {}: {e}", parent.display()))?;
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
     }
     let write = || -> std::io::Result<()> {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&pending)?;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&pending)?;
         f.write_all(bytes)?;
         f.sync_all()
     };
@@ -1310,12 +1610,29 @@ fn save_working_copy_with(
     };
     between_put_and_rename();
     if let Some(now) = snapshot_file(path)? {
-        if baseline.as_deref() != Some(now.hash.as_str()) && now.hash != rec.content_hash.clone().unwrap_or_default() {
+        if baseline.as_deref() != Some(now.hash.as_str())
+            && now.hash != rec.content_hash.clone().unwrap_or_default()
+        {
             // Changed outside APEX while this save was in flight. Keep it: it becomes the newest version
             // and stays in place; the version just saved remains in the history.
             let external = match &now.bytes {
-                Some(b) => ledger.put_as(kind, id, b, "external", "external", "File changed outside APEX while a save was in progress")?,
-                None => ledger.put_reference_as(kind, id, &now.hash, now.size, "external", "external", "File changed outside APEX while a save was in progress")?,
+                Some(b) => ledger.put_as(
+                    kind,
+                    id,
+                    b,
+                    "external",
+                    "external",
+                    "File changed outside APEX while a save was in progress",
+                )?,
+                None => ledger.put_reference_as(
+                    kind,
+                    id,
+                    &now.hash,
+                    now.size,
+                    "external",
+                    "external",
+                    "File changed outside APEX while a save was in progress",
+                )?,
             };
             let _ = std::fs::remove_file(&pending);
             return Err(format!(
@@ -1340,7 +1657,12 @@ fn save_working_copy_with(
 ///
 /// A delete done by the app (tombstone, then removing the file) that is interrupted between the two steps
 /// leaves a file next to a tombstone; that is recorded as an external re-creation (nothing is lost).
-pub fn reconcile_file(ledger: &Ledger, kind: Kind, id: &str, path: &Path) -> Result<Option<VersionRecord>, String> {
+pub fn reconcile_file(
+    ledger: &Ledger,
+    kind: Kind,
+    id: &str,
+    path: &Path,
+) -> Result<Option<VersionRecord>, String> {
     let outcome = reconcile_file_detailed(ledger, kind, id, path)?;
     if let Some(why) = &outcome.pending_left {
         tracing::warn!(id, "{why}");
@@ -1348,20 +1670,39 @@ pub fn reconcile_file(ledger: &Ledger, kind: Kind, id: &str, path: &Path) -> Res
     Ok(outcome.record)
 }
 
-pub fn reconcile_file_detailed(ledger: &Ledger, kind: Kind, id: &str, path: &Path) -> Result<ReconcileOutcome, String> {
+pub fn reconcile_file_detailed(
+    ledger: &Ledger,
+    kind: Kind,
+    id: &str,
+    path: &Path,
+) -> Result<ReconcileOutcome, String> {
     let pending = pending_path(path)?;
     let mut out = ReconcileOutcome::default();
     let head = ledger.head(kind, id);
-    let live_hash = head.as_ref().filter(|h| !h.is_tombstone()).and_then(|h| h.content_hash.clone());
+    let live_hash = head
+        .as_ref()
+        .filter(|h| !h.is_tombstone())
+        .and_then(|h| h.content_hash.clone());
 
     if let Some(p) = snapshot_file(&pending)? {
         if live_hash.as_deref() == Some(p.hash.as_str()) {
             let known = match snapshot_file(path)? {
                 None => true,
-                Some(cur) => cur.hash == p.hash || ledger.history(kind, id).iter().any(|r| r.content_hash.as_deref() == Some(cur.hash.as_str())),
+                Some(cur) => {
+                    cur.hash == p.hash
+                        || ledger
+                            .history(kind, id)
+                            .iter()
+                            .any(|r| r.content_hash.as_deref() == Some(cur.hash.as_str()))
+                }
             };
             if known {
-                std::fs::rename(&pending, path).map_err(|e| format!("could not finish the interrupted save of {}: {e}", path.display()))?;
+                std::fs::rename(&pending, path).map_err(|e| {
+                    format!(
+                        "could not finish the interrupted save of {}: {e}",
+                        path.display()
+                    )
+                })?;
                 out.completed_pending = true;
                 return Ok(out);
             }
@@ -1382,7 +1723,9 @@ pub fn reconcile_file_detailed(ledger: &Ledger, kind: Kind, id: &str, path: &Pat
     let append = |snap: &FileSnap, summary: &str| -> Result<VersionRecord, String> {
         match &snap.bytes {
             Some(b) => ledger.put_as(kind, id, b, "external", "external", summary),
-            None => ledger.put_reference_as(kind, id, &snap.hash, snap.size, "external", "external", summary),
+            None => ledger.put_reference_as(
+                kind, id, &snap.hash, snap.size, "external", "external", summary,
+            ),
         }
     };
     match (&head, snap) {
@@ -1390,7 +1733,8 @@ pub fn reconcile_file_detailed(ledger: &Ledger, kind: Kind, id: &str, path: &Pat
         (None, Some(s)) => out.record = Some(append(&s, "Existing file adopted into the ledger")?),
         (Some(h), None) => {
             if !h.is_tombstone() {
-                out.record = Some(ledger.tombstone(kind, id, "external", "File removed outside APEX")?);
+                out.record =
+                    Some(ledger.tombstone(kind, id, "external", "File removed outside APEX")?);
             }
         }
         (Some(h), Some(s)) => {
@@ -1430,7 +1774,11 @@ mod tests {
     }
 
     fn tmp(name: &str) -> Tmp {
-        let dir = std::env::temp_dir().join(format!("apex-ledger-{name}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        let dir = std::env::temp_dir().join(format!(
+            "apex-ledger-{name}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Tmp(dir)
@@ -1445,7 +1793,11 @@ mod tests {
     }
 
     fn lines_of(path: &Path) -> Vec<String> {
-        std::fs::read_to_string(path).unwrap().lines().map(String::from).collect()
+        std::fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .map(String::from)
+            .collect()
     }
 
     fn write_lines(path: &Path, lines: &[String]) {
@@ -1461,13 +1813,22 @@ mod tests {
     /// Four versions of two objects plus a few events.
     fn populated(dir: &Path) -> Ledger {
         let l = open(dir);
-        l.put(Kind::Strategy, "a.py", b"v1", "user", "first").unwrap();
-        l.put(Kind::Strategy, "a.py", b"v2", "user", "second").unwrap();
-        l.put(Kind::Estimator, "e.py", b"est", "copilot", "est").unwrap();
-        l.put(Kind::Strategy, "a.py", b"v3", "user", "third").unwrap();
+        l.put(Kind::Strategy, "a.py", b"v1", "user", "first")
+            .unwrap();
+        l.put(Kind::Strategy, "a.py", b"v2", "user", "second")
+            .unwrap();
+        l.put(Kind::Estimator, "e.py", b"est", "copilot", "est")
+            .unwrap();
+        l.put(Kind::Strategy, "a.py", b"v3", "user", "third")
+            .unwrap();
         for i in 0..3 {
-            l.append_event("activity", serde_json::json!({"n": i})).unwrap();
-            l.append_event("orders", serde_json::json!({"order_id": format!("o{i}"), "event": "submitted"})).unwrap();
+            l.append_event("activity", serde_json::json!({"n": i}))
+                .unwrap();
+            l.append_event(
+                "orders",
+                serde_json::json!({"order_id": format!("o{i}"), "event": "submitted"}),
+            )
+            .unwrap();
         }
         assert!(l.verify().ok);
         l
@@ -1477,38 +1838,95 @@ mod tests {
     fn versions_noop_tombstone_recreate_restore_and_history_order() {
         let dir = tmp("versions");
         let l = open(&dir);
-        let v1 = l.put(Kind::Strategy, "s.py", b"one", "user", "create").unwrap();
-        assert_eq!((v1.version, v1.action.as_str(), v1.parent_version), (1, "create", None));
-        let again = l.put(Kind::Strategy, "s.py", b"one", "user", "same").unwrap();
+        let v1 = l
+            .put(Kind::Strategy, "s.py", b"one", "user", "create")
+            .unwrap();
+        assert_eq!(
+            (v1.version, v1.action.as_str(), v1.parent_version),
+            (1, "create", None)
+        );
+        let again = l
+            .put(Kind::Strategy, "s.py", b"one", "user", "same")
+            .unwrap();
         assert_eq!(again, v1, "identical content is a no-op");
         assert_eq!(l.history(Kind::Strategy, "s.py").len(), 1);
-        let v2 = l.put(Kind::Strategy, "s.py", b"two", "copilot", "edit").unwrap();
-        assert_eq!((v2.version, v2.action.as_str(), v2.parent_version), (2, "update", Some(1)));
+        let v2 = l
+            .put(Kind::Strategy, "s.py", b"two", "copilot", "edit")
+            .unwrap();
+        assert_eq!(
+            (v2.version, v2.action.as_str(), v2.parent_version),
+            (2, "update", Some(1))
+        );
         let del = l.tombstone(Kind::Strategy, "s.py", "user", "gone").unwrap();
-        assert_eq!((del.version, del.action.as_str(), del.content_hash.clone()), (3, "delete", None));
-        assert_eq!(l.tombstone(Kind::Strategy, "s.py", "user", "again").unwrap(), del, "deleting twice is a no-op");
+        assert_eq!(
+            (del.version, del.action.as_str(), del.content_hash.clone()),
+            (3, "delete", None)
+        );
+        assert_eq!(
+            l.tombstone(Kind::Strategy, "s.py", "user", "again")
+                .unwrap(),
+            del,
+            "deleting twice is a no-op"
+        );
         assert!(l.objects(Kind::Strategy, false).is_empty());
         let all = l.objects(Kind::Strategy, true);
-        assert_eq!((all.len(), all[0].deleted, all[0].versions, all[0].head_version), (1, true, 3, 3));
+        assert_eq!(
+            (
+                all.len(),
+                all[0].deleted,
+                all[0].versions,
+                all[0].head_version
+            ),
+            (1, true, 3, 3)
+        );
         // The history of a deleted object stays readable.
         assert_eq!(l.content(Kind::Strategy, "s.py", 1).unwrap(), b"one");
         assert!(l.content(Kind::Strategy, "s.py", 3).is_err());
         // Re-creating the same id continues the same object, even with content equal to an older version.
-        let v4 = l.put(Kind::Strategy, "s.py", b"two", "user", "back").unwrap();
-        assert_eq!((v4.version, v4.action.as_str(), v4.parent_version), (4, "create", Some(3)));
+        let v4 = l
+            .put(Kind::Strategy, "s.py", b"two", "user", "back")
+            .unwrap();
+        assert_eq!(
+            (v4.version, v4.action.as_str(), v4.parent_version),
+            (4, "create", Some(3))
+        );
         // Restore appends a new version with the old content.
         let (v5, bytes) = l.restore(Kind::Strategy, "s.py", 1, "user").unwrap();
-        assert_eq!((v5.version, v5.action.as_str(), v5.restored_from, bytes.as_slice()), (5, "restore", Some(1), b"one".as_slice()));
+        assert_eq!(
+            (
+                v5.version,
+                v5.action.as_str(),
+                v5.restored_from,
+                bytes.as_slice()
+            ),
+            (5, "restore", Some(1), b"one".as_slice())
+        );
         assert_eq!(v5.content_hash, v1.content_hash);
-        assert_eq!(l.history(Kind::Strategy, "s.py").iter().map(|r| r.version).collect::<Vec<_>>(), [1, 2, 3, 4, 5]);
-        assert_eq!(l.history(Kind::Strategy, "s.py")[0], v1, "old versions are never changed");
+        assert_eq!(
+            l.history(Kind::Strategy, "s.py")
+                .iter()
+                .map(|r| r.version)
+                .collect::<Vec<_>>(),
+            [1, 2, 3, 4, 5]
+        );
+        assert_eq!(
+            l.history(Kind::Strategy, "s.py")[0],
+            v1,
+            "old versions are never changed"
+        );
         assert_eq!(l.head(Kind::Strategy, "s.py").unwrap(), v5);
-        assert!(l.restore(Kind::Strategy, "s.py", 3, "user").is_err(), "a tombstone has nothing to restore");
+        assert!(
+            l.restore(Kind::Strategy, "s.py", 3, "user").is_err(),
+            "a tombstone has nothing to restore"
+        );
         assert!(l.restore(Kind::Strategy, "s.py", 99, "user").is_err());
         assert!(l.tombstone(Kind::Strategy, "nope", "user", "").is_err());
         // Seqs are gapless across objects and kinds.
         l.put(Kind::Model, "m1", b"{}", "user", "m").unwrap();
-        let seqs: Vec<u64> = lines_of(&seg1(&dir)).iter().map(|l| serde_json::from_str::<VersionRecord>(l).unwrap().seq).collect();
+        let seqs: Vec<u64> = lines_of(&seg1(&dir))
+            .iter()
+            .map(|l| serde_json::from_str::<VersionRecord>(l).unwrap().seq)
+            .collect();
         assert_eq!(seqs, (1..=seqs.len() as u64).collect::<Vec<_>>());
         assert!(l.verify().ok);
     }
@@ -1519,17 +1937,26 @@ mod tests {
         let l = open(&dir);
         let v1 = l.put(Kind::Recipe, "r", b"x", "user", "").unwrap();
         let (rec, bytes) = l.restore(Kind::Recipe, "r", 1, "user").unwrap();
-        assert_eq!((rec, bytes), (v1, b"x".to_vec()), "restoring the current content is a no-op");
+        assert_eq!(
+            (rec, bytes),
+            (v1, b"x".to_vec()),
+            "restoring the current content is a no-op"
+        );
         l.tombstone(Kind::Recipe, "r", "user", "").unwrap();
         let (back, _) = l.restore(Kind::Recipe, "r", 1, "user").unwrap();
         assert_eq!((back.version, back.action.as_str()), (3, "restore"));
         assert_eq!(l.objects(Kind::Recipe, false).len(), 1);
         let big = Ledger::sha256_hex(b"big dataset");
-        l.put_reference(Kind::Dataset, "d.csv", &big, 20_000_000, "user", "ref").unwrap();
+        l.put_reference(Kind::Dataset, "d.csv", &big, 20_000_000, "user", "ref")
+            .unwrap();
         assert!(!l.head(Kind::Dataset, "d.csv").unwrap().retained);
         assert!(l.restore(Kind::Dataset, "d.csv", 1, "user").is_err());
         assert!(l.content(Kind::Dataset, "d.csv", 1).is_err());
-        assert!(l.put_reference(Kind::Dataset, "d.csv", "../../etc/passwd", 1, "user", "").is_err(), "reference hashes are validated");
+        assert!(
+            l.put_reference(Kind::Dataset, "d.csv", "../../etc/passwd", 1, "user", "")
+                .is_err(),
+            "reference hashes are validated"
+        );
         let r = l.verify();
         assert!(r.ok, "{:?}", r.problems);
     }
@@ -1540,7 +1967,10 @@ mod tests {
         let l = populated(&dir);
         let r = l.verify();
         assert!(r.ok, "{:?}", r.problems);
-        assert_eq!((r.checked_records, r.checked_events, r.checked_blobs), (4, 6, 4));
+        assert_eq!(
+            (r.checked_records, r.checked_events, r.checked_blobs),
+            (4, 6, 4)
+        );
         assert_eq!(r.head_hash, l.status().head_hash);
         assert_eq!(l.status().ok, Some(true));
     }
@@ -1567,7 +1997,11 @@ mod tests {
         write_lines(&seg1(&dir), &lines);
         let r = l.verify();
         assert!(!r.ok);
-        assert!(kinds(&r).iter().all(|k| *k == "chain_link"), "{:?}", r.problems);
+        assert!(
+            kinds(&r).iter().all(|k| *k == "chain_link"),
+            "{:?}",
+            r.problems
+        );
         assert!(r.problems.iter().any(|p| p.detail.contains("gap")));
         assert!(r.problems.iter().any(|p| p.detail.contains("prev_hash")));
     }
@@ -1598,29 +2032,54 @@ mod tests {
         let r = l.verify();
         assert!(!r.ok);
         assert_eq!(kinds(&r), ["chain_link"]);
-        assert!(r.problems[0].detail.contains("expected 4, found 9"), "{:?}", r.problems);
+        assert!(
+            r.problems[0].detail.contains("expected 4, found 9"),
+            "{:?}",
+            r.problems
+        );
     }
 
     #[test]
     fn an_altered_blob_is_reported() {
         let dir = tmp("blob-alter");
         let l = populated(&dir);
-        let hash = l.head(Kind::Estimator, "e.py").unwrap().content_hash.unwrap();
-        let path = dir.join("ledger").join("blobs").join(&hash[..2]).join(&hash);
+        let hash = l
+            .head(Kind::Estimator, "e.py")
+            .unwrap()
+            .content_hash
+            .unwrap();
+        let path = dir
+            .join("ledger")
+            .join("blobs")
+            .join(&hash[..2])
+            .join(&hash);
         std::fs::remove_file(&path).unwrap();
         std::fs::write(&path, b"tampered").unwrap();
         let r = l.verify();
         assert!(!r.ok);
         assert_eq!(kinds(&r), ["blob_hash"]);
-        assert!(l.content(Kind::Estimator, "e.py", 1).is_err(), "reads verify the blob hash too");
+        assert!(
+            l.content(Kind::Estimator, "e.py", 1).is_err(),
+            "reads verify the blob hash too"
+        );
     }
 
     #[test]
     fn a_deleted_blob_is_reported() {
         let dir = tmp("blob-del");
         let l = populated(&dir);
-        let hash = l.head(Kind::Estimator, "e.py").unwrap().content_hash.unwrap();
-        std::fs::remove_file(dir.join("ledger").join("blobs").join(&hash[..2]).join(&hash)).unwrap();
+        let hash = l
+            .head(Kind::Estimator, "e.py")
+            .unwrap()
+            .content_hash
+            .unwrap();
+        std::fs::remove_file(
+            dir.join("ledger")
+                .join("blobs")
+                .join(&hash[..2])
+                .join(&hash),
+        )
+        .unwrap();
         let r = l.verify();
         assert!(!r.ok);
         assert_eq!(kinds(&r), ["blob_missing"]);
@@ -1640,14 +2099,23 @@ mod tests {
         // Reopen: the torn line is ignored, the next record continues the chain from the last good one,
         // and the torn fragment stays visible to verify instead of vanishing.
         let l = open(&dir);
-        assert_eq!(l.history(Kind::Strategy, "a.py").len(), 2, "the torn record never counted");
-        let rec = l.put(Kind::Strategy, "a.py", b"v4", "user", "after crash").unwrap();
+        assert_eq!(
+            l.history(Kind::Strategy, "a.py").len(),
+            2,
+            "the torn record never counted"
+        );
+        let rec = l
+            .put(Kind::Strategy, "a.py", b"v4", "user", "after crash")
+            .unwrap();
         assert_eq!((rec.seq, rec.version), (4, 3));
         let r = l.verify();
         assert_eq!(kinds(&r), ["parse"]);
         assert_eq!(r.checked_records, 4);
         let text = std::fs::read_to_string(seg1(&dir)).unwrap();
-        assert!(!text.contains("}{"), "the new record starts on its own line");
+        assert!(
+            !text.contains("}{"),
+            "the new record starts on its own line"
+        );
     }
 
     #[test]
@@ -1668,7 +2136,11 @@ mod tests {
         write_lines(&path, &lines);
         let r = l.verify();
         assert!(!r.ok);
-        assert!(kinds(&r).iter().all(|k| *k == "stream_link"), "{:?}", r.problems);
+        assert!(
+            kinds(&r).iter().all(|k| *k == "stream_link"),
+            "{:?}",
+            r.problems
+        );
         // The activity stream is untouched and still checked.
         assert_eq!(r.checked_events, 2 + 3);
     }
@@ -1682,9 +2154,21 @@ mod tests {
                 let l = l.clone();
                 std::thread::spawn(move || {
                     for n in 0..25 {
-                        l.put(Kind::Strategy, &format!("s{t}.py"), format!("{t}-{n}").as_bytes(), "user", "x").unwrap();
-                        l.append_event("activity", serde_json::json!({"t": t, "n": n})).unwrap();
-                        l.append_event("orders", serde_json::json!({"order_id": format!("{t}-{n}")})).unwrap();
+                        l.put(
+                            Kind::Strategy,
+                            &format!("s{t}.py"),
+                            format!("{t}-{n}").as_bytes(),
+                            "user",
+                            "x",
+                        )
+                        .unwrap();
+                        l.append_event("activity", serde_json::json!({"t": t, "n": n}))
+                            .unwrap();
+                        l.append_event(
+                            "orders",
+                            serde_json::json!({"order_id": format!("{t}-{n}")}),
+                        )
+                        .unwrap();
                     }
                 })
             })
@@ -1695,7 +2179,10 @@ mod tests {
         let r = l.verify();
         assert!(r.ok, "{:?}", r.problems);
         assert_eq!((r.checked_records, r.checked_events), (200, 400));
-        let seqs: Vec<u64> = lines_of(&seg1(&dir)).iter().map(|l| serde_json::from_str::<VersionRecord>(l).unwrap().seq).collect();
+        let seqs: Vec<u64> = lines_of(&seg1(&dir))
+            .iter()
+            .map(|l| serde_json::from_str::<VersionRecord>(l).unwrap().seq)
+            .collect();
         assert_eq!(seqs, (1..=200).collect::<Vec<_>>());
         for t in 0..8 {
             assert_eq!(l.history(Kind::Strategy, &format!("s{t}.py")).len(), 25);
@@ -1709,7 +2196,11 @@ mod tests {
         let dir = tmp("scan-lock");
         let l = Ledger::open_with(&dir.join("ledger"), 1500).unwrap();
         for n in 0..30 {
-            l.append_event("orders", serde_json::json!({"order_id": format!("o{n}"), "event": "status"})).unwrap();
+            l.append_event(
+                "orders",
+                serde_json::json!({"order_id": format!("o{n}"), "event": "status"}),
+            )
+            .unwrap();
         }
         let (inside_tx, inside_rx) = mpsc::channel::<()>();
         let (release_tx, release_rx) = mpsc::channel::<()>();
@@ -1719,38 +2210,61 @@ mod tests {
             std::thread::spawn(move || {
                 let first = std::sync::atomic::AtomicBool::new(true);
                 // The filter runs while read_events scans; hold the scan open on the first line.
-                let events = l.read_events("orders", &|_| {
-                    if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                        let _ = inside_tx.send(());
-                        let _ = release_rx.lock().unwrap().recv_timeout(Duration::from_secs(10));
-                    }
-                    true
-                }, usize::MAX);
+                let events = l.read_events(
+                    "orders",
+                    &|_| {
+                        if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                            let _ = inside_tx.send(());
+                            let _ = release_rx
+                                .lock()
+                                .unwrap()
+                                .recv_timeout(Duration::from_secs(10));
+                        }
+                        true
+                    },
+                    usize::MAX,
+                );
                 events
             })
         };
-        inside_rx.recv_timeout(Duration::from_secs(5)).expect("the scan started");
+        inside_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the scan started");
 
         // While the scan is open, an append (which may roll to a new segment) and a status call must finish.
         let (done_tx, done_rx) = mpsc::channel();
         let writer = {
             let l = l.clone();
             std::thread::spawn(move || {
-                let appended = l.append_event("orders", serde_json::json!({"order_id": "late", "event": "status"})).is_ok();
+                let appended = l
+                    .append_event(
+                        "orders",
+                        serde_json::json!({"order_id": "late", "event": "status"}),
+                    )
+                    .is_ok();
                 let _ = l.status();
                 let _ = done_tx.send(appended);
             })
         };
         let finished = done_rx.recv_timeout(Duration::from_secs(3));
         let _ = release_tx.send(()); // always let the scan go, even when the assertion below fails
-        assert_eq!(finished, Ok(true), "an append must not wait for a scan of the history");
+        assert_eq!(
+            finished,
+            Ok(true),
+            "an append must not wait for a scan of the history"
+        );
         writer.join().unwrap();
         let events = reader.join().unwrap();
         // The scan saw the history as it was when it began: 30 events, newest first, a valid chain.
         assert_eq!(events.len(), 30);
         assert_eq!(events[0].value["order_id"], "o29");
-        assert!(events.windows(2).all(|w| w[0].prev_hash != w[1].prev_hash && w[0].seq == w[1].seq + 1));
-        assert_eq!(l.read_events("orders", &|_| true, 1)[0].value["order_id"], "late");
+        assert!(events
+            .windows(2)
+            .all(|w| w[0].prev_hash != w[1].prev_hash && w[0].seq == w[1].seq + 1));
+        assert_eq!(
+            l.read_events("orders", &|_| true, 1)[0].value["order_id"],
+            "late"
+        );
         let r = l.verify();
         assert!(r.ok, "{:?}", r.problems);
         assert_eq!(r.checked_events, 31);
@@ -1761,22 +2275,64 @@ mod tests {
         let dir = tmp("save-race");
         let l = open(&dir);
         let path = dir.join("strategies").join("race.py");
-        save_working_copy(&l, Kind::Strategy, "strategies/race.py", &path, b"v1", "user", "create").unwrap();
+        save_working_copy(
+            &l,
+            Kind::Strategy,
+            "strategies/race.py",
+            &path,
+            b"v1",
+            "user",
+            "create",
+        )
+        .unwrap();
 
         // An editor writes the file after the save began and before its rename.
         let edit = || std::fs::write(&path, b"typed in an editor").unwrap();
-        let err = save_working_copy_with(&l, Kind::Strategy, "strategies/race.py", &path, b"v2 from the app", "user", "edit", &edit).unwrap_err();
+        let err = save_working_copy_with(
+            &l,
+            Kind::Strategy,
+            "strategies/race.py",
+            &path,
+            b"v2 from the app",
+            "user",
+            "edit",
+            &edit,
+        )
+        .unwrap_err();
         assert!(err.contains("changed outside APEX"), "{err}");
 
         // The editor's content is still on disk and is the newest version; the app's save is in the history.
         assert_eq!(std::fs::read(&path).unwrap(), b"typed in an editor");
         let history = l.history(Kind::Strategy, "strategies/race.py");
-        let contents: Vec<Vec<u8>> = history.iter().map(|r| l.content(Kind::Strategy, "strategies/race.py", r.version).unwrap()).collect();
-        assert_eq!(contents, [b"v1".to_vec(), b"v2 from the app".to_vec(), b"typed in an editor".to_vec()]);
-        assert_eq!((history[2].actor.as_str(), history[2].action.as_str()), ("external", "external"));
-        assert!(!pending_path(&path).unwrap().exists(), "the pending file is cleaned up");
+        let contents: Vec<Vec<u8>> = history
+            .iter()
+            .map(|r| {
+                l.content(Kind::Strategy, "strategies/race.py", r.version)
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(
+            contents,
+            [
+                b"v1".to_vec(),
+                b"v2 from the app".to_vec(),
+                b"typed in an editor".to_vec()
+            ]
+        );
+        assert_eq!(
+            (history[2].actor.as_str(), history[2].action.as_str()),
+            ("external", "external")
+        );
+        assert!(
+            !pending_path(&path).unwrap().exists(),
+            "the pending file is cleaned up"
+        );
         // Nothing is left to reconcile, and the chain is intact.
-        assert!(reconcile_file(&l, Kind::Strategy, "strategies/race.py", &path).unwrap().is_none());
+        assert!(
+            reconcile_file(&l, Kind::Strategy, "strategies/race.py", &path)
+                .unwrap()
+                .is_none()
+        );
         assert!(l.verify().ok);
     }
 
@@ -1785,8 +2341,26 @@ mod tests {
         let dir = tmp("save-normal");
         let l = open(&dir);
         let path = dir.join("strategies").join("plain.py");
-        save_working_copy(&l, Kind::Strategy, "strategies/plain.py", &path, b"v1", "user", "create").unwrap();
-        let rec = save_working_copy(&l, Kind::Strategy, "strategies/plain.py", &path, b"v2", "user", "edit").unwrap();
+        save_working_copy(
+            &l,
+            Kind::Strategy,
+            "strategies/plain.py",
+            &path,
+            b"v1",
+            "user",
+            "create",
+        )
+        .unwrap();
+        let rec = save_working_copy(
+            &l,
+            Kind::Strategy,
+            "strategies/plain.py",
+            &path,
+            b"v2",
+            "user",
+            "edit",
+        )
+        .unwrap();
         assert_eq!(rec.version, 2);
         assert_eq!(std::fs::read(&path).unwrap(), b"v2");
     }
@@ -1797,8 +2371,19 @@ mod tests {
         let ledger_dir = dir.join("ledger");
         let l = Ledger::open_with(&ledger_dir, 1500).unwrap();
         for n in 0..40 {
-            l.put(Kind::Notebook, "n.ipynb", format!("cell {n}").as_bytes(), "user", "edit").unwrap();
-            l.append_event("activity", serde_json::json!({"n": n, "pad": "p".repeat(100)})).unwrap();
+            l.put(
+                Kind::Notebook,
+                "n.ipynb",
+                format!("cell {n}").as_bytes(),
+                "user",
+                "edit",
+            )
+            .unwrap();
+            l.append_event(
+                "activity",
+                serde_json::json!({"n": n, "pad": "p".repeat(100)}),
+            )
+            .unwrap();
         }
         assert!(list_record_segments(&ledger_dir).len() > 2);
         assert!(list_stream_segments(&ledger_dir)["activity"].len() > 2);
@@ -1806,8 +2391,14 @@ mod tests {
         assert!(r.ok, "{:?}", r.problems);
         assert_eq!((r.checked_records, r.checked_events), (40, 40));
         // The first record of segment 2 references the last hash of segment 1.
-        let first2: VersionRecord = serde_json::from_str(&lines_of(&ledger_dir.join("records-0002.jsonl"))[0]).unwrap();
-        let last1: VersionRecord = serde_json::from_str(lines_of(&ledger_dir.join("records-0001.jsonl")).last().unwrap()).unwrap();
+        let first2: VersionRecord =
+            serde_json::from_str(&lines_of(&ledger_dir.join("records-0002.jsonl"))[0]).unwrap();
+        let last1: VersionRecord = serde_json::from_str(
+            lines_of(&ledger_dir.join("records-0001.jsonl"))
+                .last()
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(first2.prev_hash, last1.hash);
         // Newest-first reads span segments; reopening continues in the newest segment.
         let events = l.read_events("activity", &|_| true, 1000);
@@ -1817,8 +2408,10 @@ mod tests {
         drop(l);
         let l = Ledger::open_with(&ledger_dir, 1500).unwrap();
         assert_eq!(l.status().head_hash, status.head_hash);
-        l.put(Kind::Notebook, "n.ipynb", b"after", "user", "").unwrap();
-        l.append_event("activity", serde_json::json!({"n": 40})).unwrap();
+        l.put(Kind::Notebook, "n.ipynb", b"after", "user", "")
+            .unwrap();
+        l.append_event("activity", serde_json::json!({"n": 40}))
+            .unwrap();
         assert!(l.verify().ok);
     }
 
@@ -1827,7 +2420,12 @@ mod tests {
         let dir = tmp("reopen");
         let l = populated(&dir);
         l.tombstone(Kind::Estimator, "e.py", "user", "bye").unwrap();
-        let (status, hist, objs, events) = (l.status(), l.history(Kind::Strategy, "a.py"), l.objects(Kind::Estimator, true), l.read_events("orders", &|_| true, 100));
+        let (status, hist, objs, events) = (
+            l.status(),
+            l.history(Kind::Strategy, "a.py"),
+            l.objects(Kind::Estimator, true),
+            l.read_events("orders", &|_| true, 100),
+        );
         drop(l);
         let l = open(&dir);
         let mut status2 = l.status();
@@ -1838,7 +2436,9 @@ mod tests {
         assert_eq!(l.history(Kind::Strategy, "a.py"), hist);
         assert_eq!(l.objects(Kind::Estimator, true), objs);
         assert_eq!(l.read_events("orders", &|_| true, 100), events);
-        let next = l.append_event("orders", serde_json::json!({"order_id": "o9"})).unwrap();
+        let next = l
+            .append_event("orders", serde_json::json!({"order_id": "o9"}))
+            .unwrap();
         assert_eq!(next.seq, 4);
         assert_eq!(next.prev_hash, events[0].hash);
         assert!(l.verify().ok);
@@ -1848,20 +2448,40 @@ mod tests {
     fn blobs_are_written_once_and_read_only() {
         let dir = tmp("blob-once");
         let l = open(&dir);
-        l.put(Kind::Strategy, "a.py", b"same bytes", "user", "").unwrap();
+        l.put(Kind::Strategy, "a.py", b"same bytes", "user", "")
+            .unwrap();
         let hash = Ledger::sha256_hex(b"same bytes");
-        let path = dir.join("ledger").join("blobs").join(&hash[..2]).join(&hash);
+        let path = dir
+            .join("ledger")
+            .join("blobs")
+            .join(&hash[..2])
+            .join(&hash);
         let before = std::fs::metadata(&path).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1100));
-        l.put(Kind::Strategy, "b.py", b"same bytes", "user", "same content, other object").unwrap();
+        l.put(
+            Kind::Strategy,
+            "b.py",
+            b"same bytes",
+            "user",
+            "same content, other object",
+        )
+        .unwrap();
         let after = std::fs::metadata(&path).unwrap();
-        assert_eq!(before.modified().unwrap(), after.modified().unwrap(), "the blob was not rewritten");
+        assert_eq!(
+            before.modified().unwrap(),
+            after.modified().unwrap(),
+            "the blob was not rewritten"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(after.permissions().mode() & 0o777, 0o444);
         }
-        assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1, "no temp files left behind");
+        assert_eq!(
+            std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+            1,
+            "no temp files left behind"
+        );
         assert!(l.verify().ok);
     }
 
@@ -1871,12 +2491,19 @@ mod tests {
         let l = open(&dir);
         l.put(Kind::Strategy, "a.py", b"good", "user", "").unwrap();
         let hash = Ledger::sha256_hex(b"good");
-        let path = dir.join("ledger").join("blobs").join(&hash[..2]).join(&hash);
+        let path = dir
+            .join("ledger")
+            .join("blobs")
+            .join(&hash[..2])
+            .join(&hash);
         std::fs::remove_file(&path).unwrap();
         std::fs::write(&path, b"torn").unwrap();
         l.put(Kind::Strategy, "b.py", b"good", "user", "").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"good");
-        let aside = std::fs::read_dir(path.parent().unwrap()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains(".corrupt-"));
+        let aside = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains(".corrupt-"));
         assert!(aside, "the damaged copy is kept, not deleted");
     }
 
@@ -1885,11 +2512,34 @@ mod tests {
         let dir = tmp("cap");
         let l = open(&dir);
         let big = vec![7u8; MAX_BLOB_BYTES + 1];
-        let err = l.put(Kind::Dataset, "big.csv", &big, "user", "").unwrap_err();
-        assert!(err.contains("put_reference") && err.contains("8 MB"), "{err}");
-        assert!(l.head(Kind::Dataset, "big.csv").is_none(), "nothing was recorded");
-        l.put(Kind::Dataset, "ok.csv", &vec![7u8; MAX_BLOB_BYTES], "user", "exactly at the cap").unwrap();
-        l.put_reference(Kind::Dataset, "big.csv", &Ledger::sha256_hex(&big), big.len() as u64, "user", "by hash").unwrap();
+        let err = l
+            .put(Kind::Dataset, "big.csv", &big, "user", "")
+            .unwrap_err();
+        assert!(
+            err.contains("put_reference") && err.contains("8 MB"),
+            "{err}"
+        );
+        assert!(
+            l.head(Kind::Dataset, "big.csv").is_none(),
+            "nothing was recorded"
+        );
+        l.put(
+            Kind::Dataset,
+            "ok.csv",
+            &vec![7u8; MAX_BLOB_BYTES],
+            "user",
+            "exactly at the cap",
+        )
+        .unwrap();
+        l.put_reference(
+            Kind::Dataset,
+            "big.csv",
+            &Ledger::sha256_hex(&big),
+            big.len() as u64,
+            "user",
+            "by hash",
+        )
+        .unwrap();
         assert!(l.verify().ok);
     }
 
@@ -1897,14 +2547,31 @@ mod tests {
     fn hostile_object_ids_are_data_and_never_file_names() {
         let dir = tmp("escape");
         let l = open(&dir);
-        let ids = ["../../../etc/passwd", "..\\..\\evil", "/abs/path.py", "a\0b", "x/../../y", "con:aux", "名前.py"];
+        let ids = [
+            "../../../etc/passwd",
+            "..\\..\\evil",
+            "/abs/path.py",
+            "a\0b",
+            "x/../../y",
+            "con:aux",
+            "名前.py",
+        ];
         for id in ids {
-            l.put(Kind::Strategy, id, id.as_bytes(), "user", id).unwrap();
+            l.put(Kind::Strategy, id, id.as_bytes(), "user", id)
+                .unwrap();
             assert_eq!(l.head(Kind::Strategy, id).unwrap().object_id, id);
             assert_eq!(l.content(Kind::Strategy, id, 1).unwrap(), id.as_bytes());
         }
         assert!(l.put(Kind::Strategy, "", b"x", "user", "").is_err());
-        assert!(l.put(Kind::Strategy, &"x".repeat(MAX_ID_BYTES + 1), b"x", "user", "").is_err());
+        assert!(l
+            .put(
+                Kind::Strategy,
+                &"x".repeat(MAX_ID_BYTES + 1),
+                b"x",
+                "user",
+                ""
+            )
+            .is_err());
         let mut names: Vec<String> = Vec::new();
         fn walk(p: &Path, out: &mut Vec<String>) {
             for e in std::fs::read_dir(p).unwrap().flatten() {
@@ -1915,7 +2582,14 @@ mod tests {
             }
         }
         walk(&dir, &mut names);
-        assert!(names.iter().all(|n| !n.contains("passwd") && !n.contains("evil") && !n.contains("..") && !n.contains('\\') && !n.contains("path")), "{names:?}");
+        assert!(
+            names.iter().all(|n| !n.contains("passwd")
+                && !n.contains("evil")
+                && !n.contains("..")
+                && !n.contains('\\')
+                && !n.contains("path")),
+            "{names:?}"
+        );
         assert!(l.verify().ok);
         drop(l);
         assert_eq!(open(&dir).objects(Kind::Strategy, false).len(), ids.len());
@@ -1927,14 +2601,23 @@ mod tests {
         let l = open(&dir);
         assert!(l.append_event("../x", serde_json::json!({})).is_err());
         assert!(l.append_event("orders", serde_json::json!([1])).is_err());
-        assert!(l.append_event("orders", serde_json::json!({"hash": "x"})).is_err());
-        assert!(l.append_event("orders", serde_json::json!({"ts": 5})).is_err());
+        assert!(l
+            .append_event("orders", serde_json::json!({"hash": "x"}))
+            .is_err());
+        assert!(l
+            .append_event("orders", serde_json::json!({"ts": 5}))
+            .is_err());
         let e = l
             .append_event("orders", serde_json::json!({"ts": "2020-01-01T00:00:00Z", "order_id": "a", "data": {"price": 0.1, "qty": 3, "nested": {"z": 1, "a": 2}}}))
             .unwrap();
         assert_eq!(e.ts, "2020-01-01T00:00:00Z");
-        l.append_event("orders", serde_json::json!({"order_id": "b"})).unwrap();
-        l.append_event("orders", serde_json::json!({"order_id": "a", "event": "fill"})).unwrap();
+        l.append_event("orders", serde_json::json!({"order_id": "b"}))
+            .unwrap();
+        l.append_event(
+            "orders",
+            serde_json::json!({"order_id": "a", "event": "fill"}),
+        )
+        .unwrap();
         let got = l.read_events("orders", &|v| v["order_id"] == "a", 10);
         assert_eq!(got.len(), 2);
         assert_eq!(got[0].value["event"], "fill");
@@ -1942,7 +2625,11 @@ mod tests {
         assert_eq!(l.read_events("orders", &|_| true, 2).len(), 2);
         assert!(l.read_events("nope", &|_| true, 2).is_empty());
         let flat = serde_json::to_value(&got[0]).unwrap();
-        assert_eq!((flat["seq"].as_u64(), flat["order_id"].as_str()), (Some(3), Some("a")), "serializes flat like OrderEventDto");
+        assert_eq!(
+            (flat["seq"].as_u64(), flat["order_id"].as_str()),
+            (Some(3), Some("a")),
+            "serializes flat like OrderEventDto"
+        );
         assert!(l.verify().ok);
     }
 
@@ -2002,19 +2689,52 @@ mod tests {
         let dir = tmp("save");
         let l = open(&dir);
         let path = work(&dir);
-        let v1 = save_working_copy(&l, Kind::Strategy, "strategies/foo.py", &path, b"print(1)", "user", "create").unwrap();
+        let v1 = save_working_copy(
+            &l,
+            Kind::Strategy,
+            "strategies/foo.py",
+            &path,
+            b"print(1)",
+            "user",
+            "create",
+        )
+        .unwrap();
         assert_eq!(v1.version, 1);
         assert_eq!(std::fs::read(&path).unwrap(), b"print(1)");
         assert!(!pending_path(&path).unwrap().exists());
-        let v2 = save_working_copy(&l, Kind::Strategy, "strategies/foo.py", &path, b"print(2)", "user", "edit").unwrap();
+        let v2 = save_working_copy(
+            &l,
+            Kind::Strategy,
+            "strategies/foo.py",
+            &path,
+            b"print(2)",
+            "user",
+            "edit",
+        )
+        .unwrap();
         assert_eq!(v2.version, 2);
         assert_eq!(std::fs::read(&path).unwrap(), b"print(2)");
         // The older version is still in the ledger.
-        assert_eq!(l.content(Kind::Strategy, "strategies/foo.py", 1).unwrap(), b"print(1)");
+        assert_eq!(
+            l.content(Kind::Strategy, "strategies/foo.py", 1).unwrap(),
+            b"print(1)"
+        );
         // Saving identical content changes nothing (not even the file).
         let mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert_eq!(save_working_copy(&l, Kind::Strategy, "strategies/foo.py", &path, b"print(2)", "user", "same").unwrap(), v2);
+        assert_eq!(
+            save_working_copy(
+                &l,
+                Kind::Strategy,
+                "strategies/foo.py",
+                &path,
+                b"print(2)",
+                "user",
+                "same"
+            )
+            .unwrap(),
+            v2
+        );
         assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), mtime);
         assert!(l.verify().ok);
     }
@@ -2028,7 +2748,10 @@ mod tests {
         let err = save_working_copy(&l, Kind::Strategy, "", &path, b"new", "user", "").unwrap_err();
         assert!(err.contains("empty"), "{err}");
         assert_eq!(std::fs::read(&path).unwrap(), b"old");
-        assert!(!pending_path(&path).unwrap().exists(), "the temp file is cleaned up");
+        assert!(
+            !pending_path(&path).unwrap().exists(),
+            "the temp file is cleaned up"
+        );
     }
 
     #[test]
@@ -2044,7 +2767,11 @@ mod tests {
         assert!(out.completed_pending && out.record.is_none() && out.pending_left.is_none());
         assert_eq!(std::fs::read(&path).unwrap(), b"new");
         assert!(!pending_path(&path).unwrap().exists());
-        assert_eq!(l.history(Kind::Strategy, "s").len(), 2, "no spurious external version");
+        assert_eq!(
+            l.history(Kind::Strategy, "s").len(),
+            2,
+            "no spurious external version"
+        );
     }
 
     #[test]
@@ -2056,12 +2783,24 @@ mod tests {
         std::fs::write(pending_path(&path).unwrap(), b"never recorded").unwrap();
         let out = reconcile_file_detailed(&l, Kind::Strategy, "s", &path).unwrap();
         assert!(!out.completed_pending && out.record.is_none());
-        assert!(out.pending_left.as_deref().unwrap().contains("does not match"));
-        assert_eq!(std::fs::read(pending_path(&path).unwrap()).unwrap(), b"never recorded", "left alone");
+        assert!(out
+            .pending_left
+            .as_deref()
+            .unwrap()
+            .contains("does not match"));
+        assert_eq!(
+            std::fs::read(pending_path(&path).unwrap()).unwrap(),
+            b"never recorded",
+            "left alone"
+        );
         assert_eq!(std::fs::read(&path).unwrap(), b"old");
         // A later save does not destroy the leftover either.
         save_working_copy(&l, Kind::Strategy, "s", &path, b"next", "user", "").unwrap();
-        let found: Vec<_> = std::fs::read_dir(path.parent().unwrap()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains("orphan")).collect();
+        let found: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains("orphan"))
+            .collect();
         assert_eq!(found.len(), 1);
         assert_eq!(std::fs::read(found[0].path()).unwrap(), b"never recorded");
     }
@@ -2072,16 +2811,29 @@ mod tests {
         let l = open(&dir);
         let path = work(&dir);
         save_working_copy(&l, Kind::Strategy, "s", &path, b"mine", "user", "").unwrap();
-        assert!(reconcile_file(&l, Kind::Strategy, "s", &path).unwrap().is_none(), "in step: nothing to do");
+        assert!(
+            reconcile_file(&l, Kind::Strategy, "s", &path)
+                .unwrap()
+                .is_none(),
+            "in step: nothing to do"
+        );
         std::fs::write(&path, b"edited in vim").unwrap();
-        let rec = reconcile_file(&l, Kind::Strategy, "s", &path).unwrap().unwrap();
-        assert_eq!((rec.version, rec.action.as_str(), rec.actor.as_str()), (2, "external", "external"));
+        let rec = reconcile_file(&l, Kind::Strategy, "s", &path)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (rec.version, rec.action.as_str(), rec.actor.as_str()),
+            (2, "external", "external")
+        );
         assert_eq!(l.content(Kind::Strategy, "s", 2).unwrap(), b"edited in vim");
         assert_eq!(l.content(Kind::Strategy, "s", 1).unwrap(), b"mine");
-        assert!(reconcile_file(&l, Kind::Strategy, "s", &path).unwrap().is_none());
+        assert!(reconcile_file(&l, Kind::Strategy, "s", &path)
+            .unwrap()
+            .is_none());
         // An app save after an unnoticed external edit records the edit first, then saves on top.
         std::fs::write(&path, b"edited again").unwrap();
-        let v = save_working_copy(&l, Kind::Strategy, "s", &path, b"app version", "user", "").unwrap();
+        let v =
+            save_working_copy(&l, Kind::Strategy, "s", &path, b"app version", "user", "").unwrap();
         assert_eq!(v.version, 4);
         assert_eq!(l.content(Kind::Strategy, "s", 3).unwrap(), b"edited again");
         assert_eq!(std::fs::read(&path).unwrap(), b"app version");
@@ -2094,16 +2846,37 @@ mod tests {
         let path = work(&dir);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, b"pre-existing").unwrap();
-        let rec = reconcile_file(&l, Kind::Strategy, "s", &path).unwrap().unwrap();
-        assert_eq!((rec.version, rec.action.as_str(), rec.actor.as_str()), (1, "external", "external"));
+        let rec = reconcile_file(&l, Kind::Strategy, "s", &path)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (rec.version, rec.action.as_str(), rec.actor.as_str()),
+            (1, "external", "external")
+        );
         std::fs::remove_file(&path).unwrap();
-        let del = reconcile_file(&l, Kind::Strategy, "s", &path).unwrap().unwrap();
-        assert_eq!((del.version, del.action.as_str(), del.actor.as_str()), (2, "delete", "external"));
-        assert!(reconcile_file(&l, Kind::Strategy, "s", &path).unwrap().is_none(), "already recorded");
-        assert!(reconcile_file(&l, Kind::Strategy, "never", &dir.join("none.py")).unwrap().is_none());
+        let del = reconcile_file(&l, Kind::Strategy, "s", &path)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (del.version, del.action.as_str(), del.actor.as_str()),
+            (2, "delete", "external")
+        );
+        assert!(
+            reconcile_file(&l, Kind::Strategy, "s", &path)
+                .unwrap()
+                .is_none(),
+            "already recorded"
+        );
+        assert!(
+            reconcile_file(&l, Kind::Strategy, "never", &dir.join("none.py"))
+                .unwrap()
+                .is_none()
+        );
         // The file coming back is recorded too, continuing the same object.
         std::fs::write(&path, b"back").unwrap();
-        let back = reconcile_file(&l, Kind::Strategy, "s", &path).unwrap().unwrap();
+        let back = reconcile_file(&l, Kind::Strategy, "s", &path)
+            .unwrap()
+            .unwrap();
         assert_eq!((back.version, back.action.as_str()), (3, "external"));
         assert_eq!(l.content(Kind::Strategy, "s", 1).unwrap(), b"pre-existing");
     }
@@ -2116,10 +2889,17 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let big = vec![b'x'; MAX_BLOB_BYTES + 10];
         std::fs::write(&path, &big).unwrap();
-        let rec = reconcile_file(&l, Kind::Dataset, "big.csv", &path).unwrap().unwrap();
+        let rec = reconcile_file(&l, Kind::Dataset, "big.csv", &path)
+            .unwrap()
+            .unwrap();
         assert!(!rec.retained);
-        assert_eq!((rec.content_hash.clone(), rec.size), (Some(Ledger::sha256_hex(&big)), big.len() as u64));
-        assert!(reconcile_file(&l, Kind::Dataset, "big.csv", &path).unwrap().is_none());
+        assert_eq!(
+            (rec.content_hash.clone(), rec.size),
+            (Some(Ledger::sha256_hex(&big)), big.len() as u64)
+        );
+        assert!(reconcile_file(&l, Kind::Dataset, "big.csv", &path)
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -2139,32 +2919,80 @@ mod tests {
         let b = open(&dir);
         a.put(Kind::Model, "m", b"1", "user", "").unwrap();
         b.put(Kind::Model, "m", b"2", "user", "").unwrap();
-        assert_eq!(a.history(Kind::Model, "m").len(), 2, "one chain, not two forks");
+        assert_eq!(
+            a.history(Kind::Model, "m").len(),
+            2,
+            "one chain, not two forks"
+        );
         assert!(a.verify().ok);
     }
 
     #[test]
     fn kinds_round_trip() {
-        for k in [Kind::Strategy, Kind::Estimator, Kind::Recipe, Kind::Dataset, Kind::Model, Kind::Automation, Kind::Notebook, Kind::Settings, Kind::Alert] {
+        for k in [
+            Kind::Strategy,
+            Kind::Estimator,
+            Kind::Recipe,
+            Kind::Dataset,
+            Kind::Model,
+            Kind::Automation,
+            Kind::Notebook,
+            Kind::Settings,
+            Kind::Alert,
+        ] {
             assert_eq!(k.as_str().parse::<Kind>().unwrap(), k);
-            assert_eq!(serde_json::to_string(&k).unwrap(), format!("\"{}\"", k.as_str()));
+            assert_eq!(
+                serde_json::to_string(&k).unwrap(),
+                format!("\"{}\"", k.as_str())
+            );
         }
         assert!("nonsense".parse::<Kind>().is_err());
-        assert_eq!(serde_json::from_str::<Kind>("\"settings\"").unwrap(), Kind::Settings);
-        assert_eq!(serde_json::from_str::<Kind>("\"alert\"").unwrap(), Kind::Alert);
+        assert_eq!(
+            serde_json::from_str::<Kind>("\"settings\"").unwrap(),
+            Kind::Settings
+        );
+        assert_eq!(
+            serde_json::from_str::<Kind>("\"alert\"").unwrap(),
+            Kind::Alert
+        );
     }
 
     #[test]
     fn settings_and_alert_objects_are_versioned_like_any_other() {
         let dir = tmp("kinds-settings-alert");
         let l = open(&dir);
-        l.put(Kind::Settings, "config/apex.toml", b"[risk]\nmax_daily_loss = 1\n", "system", "register").unwrap();
-        l.put(Kind::Settings, "config/apex.toml", b"[risk]\nmax_daily_loss = 2\n", "user", "raise").unwrap();
-        l.put(Kind::Alert, "rule-1", b"{\"id\":\"rule-1\"}", "user", "create").unwrap();
-        l.tombstone(Kind::Alert, "rule-1", "user", "delete").unwrap();
+        l.put(
+            Kind::Settings,
+            "config/apex.toml",
+            b"[risk]\nmax_daily_loss = 1\n",
+            "system",
+            "register",
+        )
+        .unwrap();
+        l.put(
+            Kind::Settings,
+            "config/apex.toml",
+            b"[risk]\nmax_daily_loss = 2\n",
+            "user",
+            "raise",
+        )
+        .unwrap();
+        l.put(
+            Kind::Alert,
+            "rule-1",
+            b"{\"id\":\"rule-1\"}",
+            "user",
+            "create",
+        )
+        .unwrap();
+        l.tombstone(Kind::Alert, "rule-1", "user", "delete")
+            .unwrap();
         assert_eq!(l.history(Kind::Settings, "config/apex.toml").len(), 2);
         assert_eq!(l.history(Kind::Alert, "rule-1").len(), 2);
-        assert!(l.history(Kind::Strategy, "rule-1").is_empty(), "kinds do not share ids");
+        assert!(
+            l.history(Kind::Strategy, "rule-1").is_empty(),
+            "kinds do not share ids"
+        );
         assert!(l.verify().ok);
     }
 }

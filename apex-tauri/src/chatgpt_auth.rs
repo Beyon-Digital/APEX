@@ -38,7 +38,8 @@ use crate::state::AppState;
 use crate::vault::Vault;
 
 pub const BOOTSTRAP_CLIENT_ID: &str = "dynamic_agent_client";
-pub const SCOPES: &str = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
+pub const SCOPES: &str =
+    "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 pub const REQUIRED_SCOPE: &str = "chatgpt.tokens.use.direct";
 pub const RESOURCE: &str = "https://api.openai.com/v1";
 pub const APP_NAME: &str = "APEX Terminal";
@@ -88,7 +89,10 @@ pub fn pkce_challenge(verifier: &str) -> String {
 pub fn new_pkce() -> Pkce {
     let verifier = random_token(48);
     let challenge = pkce_challenge(&verifier);
-    Pkce { verifier, challenge }
+    Pkce {
+        verifier,
+        challenge,
+    }
 }
 
 pub struct AuthorizeRequest<'a> {
@@ -107,7 +111,9 @@ fn enc(value: &str) -> String {
     let mut out = String::new();
     for byte in value.bytes() {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
             _ => out.push_str(&format!("%{byte:02X}")),
         }
     }
@@ -115,9 +121,12 @@ fn enc(value: &str) -> String {
 }
 
 pub fn authorize_url(endpoints: &AuthEndpoints, req: &AuthorizeRequest) -> String {
-    let mut params: Vec<(&str, String)> = vec![
-        ("client_id", req.saved_client_id.unwrap_or(BOOTSTRAP_CLIENT_ID).to_string()),
-    ];
+    let mut params: Vec<(&str, String)> = vec![(
+        "client_id",
+        req.saved_client_id
+            .unwrap_or(BOOTSTRAP_CLIENT_ID)
+            .to_string(),
+    )];
     if req.saved_client_id.is_none() {
         params.push(("agent_name_hint", APP_NAME.to_string()));
     }
@@ -161,7 +170,8 @@ fn decode_component(raw: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 3 <= bytes.len() {
-            if let Ok(hex) = u8::from_str_radix(&String::from_utf8_lossy(&bytes[i + 1..i + 3]), 16) {
+            if let Ok(hex) = u8::from_str_radix(&String::from_utf8_lossy(&bytes[i + 1..i + 3]), 16)
+            {
                 out.push(hex);
                 i += 3;
                 continue;
@@ -185,7 +195,9 @@ pub fn parse_callback(
         .collect();
     // State first: nothing in an unauthenticated callback is trusted before this.
     if params.get("state").map(String::as_str) != Some(expected_state) {
-        return Err("The sign-in response did not match this request (state mismatch). Start again.".into());
+        return Err(
+            "The sign-in response did not match this request (state mismatch). Start again.".into(),
+        );
     }
     if let Some(error) = params.get("error") {
         return Err(if error == "access_denied" {
@@ -202,14 +214,22 @@ pub fn parse_callback(
     let returned = params.get("client_id").cloned();
     match (saved_client_id, &returned) {
         (Some(saved), Some(got)) if saved != got => {
-            return Err("The sign-in response was for a different ChatGPT registration. Start again.".into());
+            return Err(
+                "The sign-in response was for a different ChatGPT registration. Start again."
+                    .into(),
+            );
         }
         (None, None) => {
-            return Err("ChatGPT did not return a client id, so registration is incomplete.".into());
+            return Err(
+                "ChatGPT did not return a client id, so registration is incomplete.".into(),
+            );
         }
         _ => {}
     }
-    Ok(Callback { code, client_id: returned })
+    Ok(Callback {
+        code,
+        client_id: returned,
+    })
 }
 
 /// True when `query` carries `state=<expected>` exactly.
@@ -223,7 +243,9 @@ pub fn query_has_state(query: &str, expected: &str) -> bool {
 /// Remove parameters that identify the user from an authorize URL before it is
 /// shown anywhere (OpenAI asks that `id_token_hint` URLs stay out of logs and UIs).
 pub fn redact_authorize_url(url: &str) -> String {
-    let Some((base, query)) = url.split_once('?') else { return url.to_string() };
+    let Some((base, query)) = url.split_once('?') else {
+        return url.to_string();
+    };
     let kept: Vec<&str> = query
         .split('&')
         .filter(|pair| !pair.starts_with("id_token_hint=") && !pair.starts_with("login_hint="))
@@ -253,7 +275,9 @@ async fn wait_for_callback(
             let expected = expected.clone();
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 8192];
-                let n = match tokio::time::timeout(Duration::from_secs(5), socket.read(&mut buf)).await {
+                let n = match tokio::time::timeout(Duration::from_secs(5), socket.read(&mut buf))
+                    .await
+                {
                     Ok(Ok(n)) if n > 0 => n,
                     _ => return, // idle, reset or empty: just drop it
                 };
@@ -370,16 +394,22 @@ async fn token_request(
         .and_then(|v| v.get("error").and_then(|e| e.as_str().map(String::from)))
         .unwrap_or_default();
     if status.is_server_error() || status.as_u16() == 429 {
-        return Err(AuthError::Transient(format!("ChatGPT sign-in is unavailable ({status}). Try again shortly.")));
+        return Err(AuthError::Transient(format!(
+            "ChatGPT sign-in is unavailable ({status}). Try again shortly."
+        )));
     }
     // Only a genuine OAuth rejection means the credentials are dead. Any other 4xx
     // (a WAF or Cloudflare challenge, a 408, an error body without an OAuth code)
     // says nothing about the grant, so keep the tokens and let the user retry.
     let oauth_status = matches!(status.as_u16(), 400 | 401);
     if oauth_status && TERMINAL_REFRESH_ERRORS.contains(&code.as_str()) {
-        return Err(AuthError::Terminal(format!("ChatGPT rejected the sign-in ({code})")));
+        return Err(AuthError::Terminal(format!(
+            "ChatGPT rejected the sign-in ({code})"
+        )));
     }
-    Err(AuthError::Transient(format!("ChatGPT sign-in failed ({status})")))
+    Err(AuthError::Transient(format!(
+        "ChatGPT sign-in failed ({status})"
+    )))
 }
 
 pub async fn exchange_code(
@@ -444,7 +474,10 @@ pub async fn verify_id_token(
 
     let header = decode_header(id_token).map_err(|e| format!("Malformed ID token: {e}"))?;
     // Never accept a symmetric algorithm for a token a public key should have signed.
-    if matches!(header.alg, Algorithm::HS256 | Algorithm::HS384 | Algorithm::HS512) {
+    if matches!(
+        header.alg,
+        Algorithm::HS256 | Algorithm::HS384 | Algorithm::HS512
+    ) {
         return Err("ID token uses an unexpected signing algorithm".into());
     }
     let kid = header.kid.clone().ok_or("ID token has no key id")?;
@@ -471,7 +504,9 @@ pub async fn verify_id_token(
         .json()
         .await
         .map_err(|e| format!("Bad signing key set: {e}"))?;
-    let jwk = jwks.find(&kid).ok_or("ID token was signed with an unknown key")?;
+    let jwk = jwks
+        .find(&kid)
+        .ok_or("ID token was signed with an unknown key")?;
     let key = DecodingKey::from_jwk(jwk).map_err(|e| format!("Unusable signing key: {e}"))?;
 
     let mut validation = Validation::new(header.alg);
@@ -486,8 +521,15 @@ pub async fn verify_id_token(
         return Err("ID token nonce did not match this sign-in".into());
     }
     Ok(IdentityClaims {
-        sub: claims.get("sub").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-        email: claims.get("email").and_then(|v| v.as_str()).map(String::from),
+        sub: claims
+            .get("sub")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        email: claims
+            .get("email")
+            .and_then(|v| v.as_str())
+            .map(String::from),
     })
 }
 
@@ -530,12 +572,20 @@ pub fn load(vault: &Vault) -> Result<StoredAuth, String> {
         access_token: vault.get_secret(VAULT_ID, "access_token")?,
         refresh_token: vault.get_secret(VAULT_ID, "refresh_token")?,
         id_token: vault.get_secret(VAULT_ID, "id_token")?,
-        expires_at: text("expires_at").and_then(|s| DateTime::parse_from_rfc3339(&s).ok()).map(|d| d.with_timezone(&Utc)),
-        plan_usage: settings.get("plan_usage").and_then(|v| v.as_bool()).unwrap_or(false),
+        expires_at: text("expires_at")
+            .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
+            .map(|d| d.with_timezone(&Utc)),
+        plan_usage: settings
+            .get("plan_usage")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
     })
 }
 
-fn save_settings(vault: &Vault, update: impl FnOnce(&mut serde_json::Map<String, Value>)) -> Result<(), String> {
+fn save_settings(
+    vault: &Vault,
+    update: impl FnOnce(&mut serde_json::Map<String, Value>),
+) -> Result<(), String> {
     let mut settings = load_settings(vault);
     update(&mut settings);
     vault.set_config(VAULT_ID, true, &Value::Object(settings).to_string())
@@ -600,12 +650,22 @@ pub fn preferences(vault: &Vault) -> Preferences {
     }
     let settings = load_settings(vault);
     Preferences {
-        use_for_copilot: settings.get("use_for_copilot").and_then(|v| v.as_bool()).unwrap_or(false),
-        model: settings.get("model").and_then(|v| v.as_str()).map(String::from),
+        use_for_copilot: settings
+            .get("use_for_copilot")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        model: settings
+            .get("model")
+            .and_then(|v| v.as_str())
+            .map(String::from),
     }
 }
 
-pub fn set_preferences(vault: &Vault, use_for_copilot: Option<bool>, model: Option<String>) -> Result<(), String> {
+pub fn set_preferences(
+    vault: &Vault,
+    use_for_copilot: Option<bool>,
+    model: Option<String>,
+) -> Result<(), String> {
     if !vault.is_unlocked() {
         return Err("Unlock the vault first.".into());
     }
@@ -664,7 +724,11 @@ impl Runtime {
     }
 
     pub fn endpoints(&self) -> AuthEndpoints {
-        self.endpoints_override.lock().unwrap().clone().unwrap_or_default()
+        self.endpoints_override
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_default()
     }
 
     #[cfg(test)]
@@ -685,20 +749,40 @@ pub fn sign_in_error(state: &AppState) -> Option<String> {
 
 pub fn status(state: &AppState) -> ChatGptStatus {
     if !state.vault.is_unlocked() {
-        return ChatGptStatus { state: "locked".into(), email: None, plan_usage: false, message: Some("Unlock the vault to use ChatGPT sign-in.".into()) };
+        return ChatGptStatus {
+            state: "locked".into(),
+            email: None,
+            plan_usage: false,
+            message: Some("Unlock the vault to use ChatGPT sign-in.".into()),
+        };
     }
     let pending = state.chatgpt.transient.lock().unwrap().clone();
     let stored = load(&state.vault).unwrap_or_default();
     if let Some((s, message)) = pending {
         if s == "waiting" || stored.refresh_token.is_none() {
-            return ChatGptStatus { state: s, email: stored.email, plan_usage: false, message: Some(message) };
+            return ChatGptStatus {
+                state: s,
+                email: stored.email,
+                plan_usage: false,
+                message: Some(message),
+            };
         }
     }
     if stored.refresh_token.is_some() {
         let message = (!stored.plan_usage).then(|| "Signed in, but ChatGPT plan usage was not granted. Sign in again and allow plan usage.".to_string());
-        return ChatGptStatus { state: "connected".into(), email: stored.email, plan_usage: stored.plan_usage, message };
+        return ChatGptStatus {
+            state: "connected".into(),
+            email: stored.email,
+            plan_usage: stored.plan_usage,
+            message,
+        };
     }
-    ChatGptStatus { state: "signed_out".into(), email: None, plan_usage: false, message: None }
+    ChatGptStatus {
+        state: "signed_out".into(),
+        email: None,
+        plan_usage: false,
+        message: None,
+    }
 }
 
 /// Begin a sign-in: bind the loopback listener, return the browser URL, and finish
@@ -710,7 +794,11 @@ pub async fn begin_sign_in(state: &AppState) -> Result<String, String> {
     if matches!(state.chatgpt.transient.lock().unwrap().as_ref(), Some((s, _)) if s == "waiting") {
         return Err("A ChatGPT sign-in is already in progress. Finish it in your browser or wait for it to time out.".into());
     }
-    let app = state.app.get().ok_or("The app window is not ready.")?.clone();
+    let app = state
+        .app
+        .get()
+        .ok_or("The app window is not ready.")?
+        .clone();
     let endpoints = state.chatgpt.endpoints();
     let stored = load(&state.vault)?;
 
@@ -757,7 +845,10 @@ pub async fn begin_sign_in(state: &AppState) -> Result<String, String> {
         },
     );
 
-    state.chatgpt.set("waiting", "Waiting for you to finish signing in in the browser…");
+    state.chatgpt.set(
+        "waiting",
+        "Waiting for you to finish signing in in the browser…",
+    );
     let saved_client = stored.client_id.clone();
     tauri::async_runtime::spawn(async move {
         use tauri::Manager;
@@ -770,11 +861,22 @@ pub async fn begin_sign_in(state: &AppState) -> Result<String, String> {
                 .clone()
                 .or(saved_client.clone())
                 .ok_or("No client id")?;
-            let tokens = exchange_code(&state.http, &endpoints, &client_id, &callback.code, &pkce.verifier, &redirect_uri)
-                .await
-                .map_err(|e| e.to_string())?;
-            let id_token = tokens.id_token.as_deref().ok_or("ChatGPT did not return an ID token")?;
-            let claims = verify_id_token(&state.http, &endpoints, id_token, &client_id, &nonce).await?;
+            let tokens = exchange_code(
+                &state.http,
+                &endpoints,
+                &client_id,
+                &callback.code,
+                &pkce.verifier,
+                &redirect_uri,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            let id_token = tokens
+                .id_token
+                .as_deref()
+                .ok_or("ChatGPT did not return an ID token")?;
+            let claims =
+                verify_id_token(&state.http, &endpoints, id_token, &client_id, &nonce).await?;
             let _guard = state.chatgpt.refresh_lock.lock().await;
             *state.chatgpt.rotated.lock().unwrap() = None;
             save_signed_in(&state.vault, &client_id, &claims, &tokens)?;
@@ -812,11 +914,14 @@ pub async fn access_token(state: &AppState) -> Result<String, String> {
         }
     }
     let stored = load(&state.vault)?;
-    let (Some(client_id), Some(refresh)) = (stored.client_id.clone(), stored.refresh_token.clone()) else {
+    let (Some(client_id), Some(refresh)) = (stored.client_id.clone(), stored.refresh_token.clone())
+    else {
         return Err("Sign in with ChatGPT first (Copilot > Provider).".into());
     };
     if !stored.plan_usage {
-        return Err("ChatGPT plan usage was not granted. Sign in again and allow plan usage.".into());
+        return Err(
+            "ChatGPT plan usage was not granted. Sign in again and allow plan usage.".into(),
+        );
     }
     if let (Some(token), Some(expires)) = (&stored.access_token, stored.expires_at) {
         if expires - REFRESH_MARGIN > Utc::now() {
@@ -868,7 +973,11 @@ pub async fn sign_out(state: &AppState) -> Result<String, String> {
             let response = state
                 .http
                 .post(url)
-                .form(&[("token", refresh.as_str()), ("token_type_hint", "refresh_token"), ("client_id", client_id.as_str())])
+                .form(&[
+                    ("token", refresh.as_str()),
+                    ("token_type_hint", "refresh_token"),
+                    ("client_id", client_id.as_str()),
+                ])
                 .timeout(Duration::from_secs(10))
                 .send()
                 .await
@@ -904,24 +1013,37 @@ pub fn describe_error_code(code: &str, param: Option<&str>) -> String {
 /// Reduce a `/v1/responses` SSE body to the completed response object.
 pub fn parse_responses_stream(body: &str) -> Result<Value, String> {
     for line in body.lines() {
-        let Some(data) = line.strip_prefix("data:") else { continue };
+        let Some(data) = line.strip_prefix("data:") else {
+            continue;
+        };
         let data = data.trim();
         if data.is_empty() || data == "[DONE]" {
             continue;
         }
-        let Ok(event) = serde_json::from_str::<Value>(data) else { continue };
+        let Ok(event) = serde_json::from_str::<Value>(data) else {
+            continue;
+        };
         match event.get("type").and_then(|t| t.as_str()) {
             Some("response.completed") => {
-                return event.get("response").cloned().ok_or_else(|| "completed event had no response".to_string())
+                return event
+                    .get("response")
+                    .cloned()
+                    .ok_or_else(|| "completed event had no response".to_string())
             }
             Some("response.failed") => {
                 let error = event.pointer("/response/error");
-                let code = error.and_then(|e| e.get("code")).and_then(|c| c.as_str()).unwrap_or("unknown");
+                let code = error
+                    .and_then(|e| e.get("code"))
+                    .and_then(|c| c.as_str())
+                    .unwrap_or("unknown");
                 let param = error.and_then(|e| e.get("param")).and_then(|p| p.as_str());
                 return Err(describe_error_code(code, param));
             }
             Some("response.incomplete") => {
-                let reason = event.pointer("/response/incomplete_details/reason").and_then(|r| r.as_str()).unwrap_or("unknown reason");
+                let reason = event
+                    .pointer("/response/incomplete_details/reason")
+                    .and_then(|r| r.as_str())
+                    .unwrap_or("unknown reason");
                 return Err(format!("ChatGPT stopped before finishing ({reason})."));
             }
             _ => {}
@@ -933,8 +1055,14 @@ pub fn parse_responses_stream(body: &str) -> Result<Value, String> {
 /// Explain an HTTP failure that happened before any stream opened.
 pub fn describe_http_failure(status: u16, body: &str) -> String {
     let parsed: Option<Value> = serde_json::from_str(body).ok();
-    let code = parsed.as_ref().and_then(|v| v.pointer("/error/code")).and_then(|c| c.as_str());
-    let param = parsed.as_ref().and_then(|v| v.pointer("/error/param")).and_then(|c| c.as_str());
+    let code = parsed
+        .as_ref()
+        .and_then(|v| v.pointer("/error/code"))
+        .and_then(|c| c.as_str());
+    let param = parsed
+        .as_ref()
+        .and_then(|v| v.pointer("/error/param"))
+        .and_then(|c| c.as_str());
     if let Some(code) = code {
         return describe_error_code(code, param);
     }
@@ -1005,11 +1133,18 @@ pub fn parse_models(body: &str) -> Result<Vec<(String, String)>, String> {
     // Documented shape: { models: [{ slug, display_name, visibility }] }.
     if let Some(models) = v.get("models").and_then(|m| m.as_array()) {
         for m in models {
-            if m.get("visibility").and_then(|x| x.as_str()).map(|x| x != "list").unwrap_or(false) {
+            if m.get("visibility")
+                .and_then(|x| x.as_str())
+                .map(|x| x != "list")
+                .unwrap_or(false)
+            {
                 continue;
             }
             if let Some(slug) = m.get("slug").and_then(|s| s.as_str()) {
-                let name = m.get("display_name").and_then(|s| s.as_str()).unwrap_or(slug);
+                let name = m
+                    .get("display_name")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or(slug);
                 out.push((slug.to_string(), name.to_string()));
             }
         }
@@ -1107,16 +1242,29 @@ mod tests {
     fn callback_checks_state_first_and_requires_a_client_on_registration() {
         assert_eq!(
             parse_callback("code=abc&state=S&client_id=oaiapp_1", "S", None).unwrap(),
-            Callback { code: "abc".into(), client_id: Some("oaiapp_1".into()) }
+            Callback {
+                code: "abc".into(),
+                client_id: Some("oaiapp_1".into())
+            }
         );
         // State mismatch wins over everything else, even an error parameter.
-        assert!(parse_callback("error=access_denied&state=EVIL", "S", None).unwrap_err().contains("state"));
-        assert!(parse_callback("error=access_denied&state=S", "S", None).unwrap_err().contains("cancelled"));
-        assert!(parse_callback("code=abc&state=S", "S", None).unwrap_err().contains("client id"));
+        assert!(parse_callback("error=access_denied&state=EVIL", "S", None)
+            .unwrap_err()
+            .contains("state"));
+        assert!(parse_callback("error=access_denied&state=S", "S", None)
+            .unwrap_err()
+            .contains("cancelled"));
+        assert!(parse_callback("code=abc&state=S", "S", None)
+            .unwrap_err()
+            .contains("client id"));
         // Reauthorization may omit the client id but must never switch to another one.
         assert!(parse_callback("code=abc&state=S", "S", Some("oaiapp_1")).is_ok());
-        assert!(parse_callback("code=abc&state=S&client_id=oaiapp_2", "S", Some("oaiapp_1")).is_err());
-        assert!(parse_callback("state=S&client_id=oaiapp_1", "S", None).unwrap_err().contains("authorization code"));
+        assert!(
+            parse_callback("code=abc&state=S&client_id=oaiapp_2", "S", Some("oaiapp_1")).is_err()
+        );
+        assert!(parse_callback("state=S&client_id=oaiapp_1", "S", None)
+            .unwrap_err()
+            .contains("authorization code"));
     }
 
     #[test]
@@ -1133,20 +1281,33 @@ mod tests {
     #[test]
     fn stream_parser_maps_failures_to_clear_messages() {
         let limit = "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}}\n";
-        assert!(parse_responses_stream(limit).unwrap_err().contains("usage limit"));
+        assert!(parse_responses_stream(limit)
+            .unwrap_err()
+            .contains("usage limit"));
         let unsupported = "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"subscription_sharing_unsupported_capability\",\"param\":\"temperature\"}}}\n";
-        assert!(parse_responses_stream(unsupported).unwrap_err().contains("temperature"));
+        assert!(parse_responses_stream(unsupported)
+            .unwrap_err()
+            .contains("temperature"));
         let incomplete = "data: {\"type\":\"response.incomplete\",\"response\":{\"incomplete_details\":{\"reason\":\"max_tokens\"}}}\n";
-        assert!(parse_responses_stream(incomplete).unwrap_err().contains("max_tokens"));
+        assert!(parse_responses_stream(incomplete)
+            .unwrap_err()
+            .contains("max_tokens"));
         // A stream that just stops is an error, never a success.
-        assert!(parse_responses_stream("data: {\"type\":\"response.output_text.delta\",\"delta\":\"x\"}\n").is_err());
+        assert!(parse_responses_stream(
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"x\"}\n"
+        )
+        .is_err());
     }
 
     #[test]
     fn http_failures_before_the_stream_are_explained() {
         assert!(describe_http_failure(401, "{\"detail\":\"x\"}").contains("Sign in again"));
         assert!(describe_http_failure(503, "").contains("temporarily"));
-        assert!(describe_http_failure(429, "{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}").contains("usage limit"));
+        assert!(describe_http_failure(
+            429,
+            "{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}"
+        )
+        .contains("usage limit"));
     }
 
     #[test]
@@ -1154,15 +1315,30 @@ mod tests {
         let body = r#"{"models":[
             {"slug":"gpt-a","display_name":"GPT A","visibility":"list"},
             {"slug":"hidden","display_name":"Hidden","visibility":"hide"}]}"#;
-        assert_eq!(parse_models(body).unwrap(), vec![("gpt-a".to_string(), "GPT A".to_string())]);
-        assert_eq!(parse_models(r#"{"data":[{"id":"m1"}]}"#).unwrap()[0].0, "m1");
+        assert_eq!(
+            parse_models(body).unwrap(),
+            vec![("gpt-a".to_string(), "GPT A".to_string())]
+        );
+        assert_eq!(
+            parse_models(r#"{"data":[{"id":"m1"}]}"#).unwrap()[0].0,
+            "m1"
+        );
         assert!(parse_models(r#"{"models":[]}"#).is_err());
     }
 
     #[test]
     fn plan_scope_is_detected_from_the_granted_scope_string() {
-        let with = TokenSet { access_token: "a".into(), refresh_token: None, id_token: None, expires_in: Some(3600), scope: Some("openid chatgpt.tokens.use.direct".into()) };
-        let without = TokenSet { scope: Some("openid email".into()), ..with.clone() };
+        let with = TokenSet {
+            access_token: "a".into(),
+            refresh_token: None,
+            id_token: None,
+            expires_in: Some(3600),
+            scope: Some("openid chatgpt.tokens.use.direct".into()),
+        };
+        let without = TokenSet {
+            scope: Some("openid email".into()),
+            ..with.clone()
+        };
         assert!(with.has_plan_scope());
         assert!(!without.has_plan_scope());
     }
@@ -1184,7 +1360,9 @@ mod tests {
             .and(body_string_contains("grant_type=authorization_code"))
             .and(body_string_contains("client_id=oaiapp_1"))
             .and(body_string_contains("code_verifier=VER"))
-            .and(body_string_contains("resource=https%3A%2F%2Fapi.openai.com%2Fv1"))
+            .and(body_string_contains(
+                "resource=https%3A%2F%2Fapi.openai.com%2Fv1",
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "access_token": "AT", "refresh_token": "RT", "id_token": "IDT",
                 "token_type": "Bearer", "expires_in": 3600,
@@ -1193,9 +1371,16 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        let tokens = exchange_code(&reqwest::Client::new(), &endpoints_for(&server), "oaiapp_1", "CODE", "VER", "http://127.0.0.1:1455/auth/callback")
-            .await
-            .unwrap();
+        let tokens = exchange_code(
+            &reqwest::Client::new(),
+            &endpoints_for(&server),
+            "oaiapp_1",
+            "CODE",
+            "VER",
+            "http://127.0.0.1:1455/auth/callback",
+        )
+        .await
+        .unwrap();
         assert_eq!(tokens.access_token, "AT");
         assert!(tokens.has_plan_scope());
     }
@@ -1214,7 +1399,9 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/token"))
             .and(body_string_contains("refresh_token=REUSED"))
-            .respond_with(ResponseTemplate::new(400).set_body_json(json!({"error": "refresh_token_reused"})))
+            .respond_with(
+                ResponseTemplate::new(400).set_body_json(json!({"error": "refresh_token_reused"})),
+            )
             .mount(&server)
             .await;
         Mock::given(method("POST"))
@@ -1225,12 +1412,22 @@ mod tests {
             .await;
         let http = reqwest::Client::new();
         let endpoints = endpoints_for(&server);
-        let ok = refresh_tokens(&http, &endpoints, "oaiapp_1", "GOOD").await.unwrap();
+        let ok = refresh_tokens(&http, &endpoints, "oaiapp_1", "GOOD")
+            .await
+            .unwrap();
         assert_eq!(ok.refresh_token.as_deref(), Some("RT2"));
-        assert!(matches!(refresh_tokens(&http, &endpoints, "oaiapp_1", "REUSED").await, Err(AuthError::Terminal(_))));
-        assert!(matches!(refresh_tokens(&http, &endpoints, "oaiapp_1", "FLAKY").await, Err(AuthError::Transient(_))));
+        assert!(matches!(
+            refresh_tokens(&http, &endpoints, "oaiapp_1", "REUSED").await,
+            Err(AuthError::Terminal(_))
+        ));
+        assert!(matches!(
+            refresh_tokens(&http, &endpoints, "oaiapp_1", "FLAKY").await,
+            Err(AuthError::Transient(_))
+        ));
         let requests = server.received_requests().await.unwrap();
-        assert!(requests.iter().all(|r| !String::from_utf8_lossy(&r.body).contains("scope=")));
+        assert!(requests
+            .iter()
+            .all(|r| !String::from_utf8_lossy(&r.body).contains("scope=")));
     }
 
     /// An ephemeral P-256 key made fresh for each test run; nothing secret is stored in the repo.
@@ -1245,7 +1442,8 @@ mod tests {
         use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
-        let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap();
+        let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+            .unwrap();
         let public = pair.public_key().as_ref(); // 0x04 || x || y
         TestKey {
             pkcs8: pkcs8.as_ref().to_vec(),
@@ -1254,14 +1452,25 @@ mod tests {
         }
     }
 
-    fn signed_id_token(key: &TestKey, issuer: &str, aud: &str, nonce: &str, exp_offset: i64) -> String {
+    fn signed_id_token(
+        key: &TestKey,
+        issuer: &str,
+        aud: &str,
+        nonce: &str,
+        exp_offset: i64,
+    ) -> String {
         let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::ES256);
         header.kid = Some("test-key".into());
         let claims = json!({
             "iss": issuer, "aud": aud, "sub": "user-123", "email": "me@example.com",
             "nonce": nonce, "exp": (Utc::now().timestamp() + exp_offset), "iat": Utc::now().timestamp(),
         });
-        jsonwebtoken::encode(&header, &claims, &jsonwebtoken::EncodingKey::from_ec_der(&key.pkcs8)).unwrap()
+        jsonwebtoken::encode(
+            &header,
+            &claims,
+            &jsonwebtoken::EncodingKey::from_ec_der(&key.pkcs8),
+        )
+        .unwrap()
     }
 
     async fn serve_jwks(server: &MockServer, key: &TestKey) {
@@ -1292,21 +1501,52 @@ mod tests {
         let http = reqwest::Client::new();
 
         let good = signed_id_token(&key, &server.uri(), "oaiapp_1", "NONCE", 600);
-        let claims = verify_id_token(&http, &endpoints, &good, "oaiapp_1", "NONCE").await.unwrap();
-        assert_eq!(claims, IdentityClaims { sub: "user-123".into(), email: Some("me@example.com".into()) });
+        let claims = verify_id_token(&http, &endpoints, &good, "oaiapp_1", "NONCE")
+            .await
+            .unwrap();
+        assert_eq!(
+            claims,
+            IdentityClaims {
+                sub: "user-123".into(),
+                email: Some("me@example.com".into())
+            }
+        );
 
         // Wrong audience, nonce, issuer or expiry must each be rejected.
         let wrong_aud = signed_id_token(&key, &server.uri(), "oaiapp_OTHER", "NONCE", 600);
-        assert!(verify_id_token(&http, &endpoints, &wrong_aud, "oaiapp_1", "NONCE").await.is_err());
-        assert!(verify_id_token(&http, &endpoints, &good, "oaiapp_1", "DIFFERENT").await.unwrap_err().contains("nonce"));
+        assert!(
+            verify_id_token(&http, &endpoints, &wrong_aud, "oaiapp_1", "NONCE")
+                .await
+                .is_err()
+        );
+        assert!(
+            verify_id_token(&http, &endpoints, &good, "oaiapp_1", "DIFFERENT")
+                .await
+                .unwrap_err()
+                .contains("nonce")
+        );
         let wrong_iss = signed_id_token(&key, "https://evil.example", "oaiapp_1", "NONCE", 600);
-        assert!(verify_id_token(&http, &endpoints, &wrong_iss, "oaiapp_1", "NONCE").await.is_err());
+        assert!(
+            verify_id_token(&http, &endpoints, &wrong_iss, "oaiapp_1", "NONCE")
+                .await
+                .is_err()
+        );
         let expired = signed_id_token(&key, &server.uri(), "oaiapp_1", "NONCE", -3600);
-        assert!(verify_id_token(&http, &endpoints, &expired, "oaiapp_1", "NONCE").await.is_err());
+        assert!(
+            verify_id_token(&http, &endpoints, &expired, "oaiapp_1", "NONCE")
+                .await
+                .is_err()
+        );
         // A tampered payload fails the signature check.
         let mut parts: Vec<String> = good.split('.').map(String::from).collect();
-        parts[1] = URL_SAFE_NO_PAD.encode(br#"{"iss":"x","aud":"oaiapp_1","sub":"admin","nonce":"NONCE","exp":9999999999}"#);
-        assert!(verify_id_token(&http, &endpoints, &parts.join("."), "oaiapp_1", "NONCE").await.is_err());
+        parts[1] = URL_SAFE_NO_PAD.encode(
+            br#"{"iss":"x","aud":"oaiapp_1","sub":"admin","nonce":"NONCE","exp":9999999999}"#,
+        );
+        assert!(
+            verify_id_token(&http, &endpoints, &parts.join("."), "oaiapp_1", "NONCE")
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]
@@ -1321,7 +1561,15 @@ mod tests {
             &jsonwebtoken::EncodingKey::from_secret(b"public-key-as-secret"),
         )
         .unwrap();
-        let err = verify_id_token(&reqwest::Client::new(), &endpoints_for(&server), &forged, "oaiapp_1", "N").await.unwrap_err();
+        let err = verify_id_token(
+            &reqwest::Client::new(),
+            &endpoints_for(&server),
+            &forged,
+            "oaiapp_1",
+            "N",
+        )
+        .await
+        .unwrap_err();
         assert!(err.contains("algorithm"), "{err}");
     }
 
@@ -1337,7 +1585,16 @@ mod tests {
             scope: Some("openid chatgpt.tokens.use.direct".into()),
         };
         save_host_id(&vault, "urn:uuid:host").unwrap();
-        save_signed_in(&vault, "oaiapp_1", &IdentityClaims { sub: "u".into(), email: Some("a@b.c".into()) }, &tokens).unwrap();
+        save_signed_in(
+            &vault,
+            "oaiapp_1",
+            &IdentityClaims {
+                sub: "u".into(),
+                email: Some("a@b.c".into()),
+            },
+            &tokens,
+        )
+        .unwrap();
         let stored = load(&vault).unwrap();
         assert_eq!(stored.client_id.as_deref(), Some("oaiapp_1"));
         assert_eq!(stored.refresh_token.as_deref(), Some("RT"));
@@ -1345,16 +1602,37 @@ mod tests {
         assert_eq!(stored.host_id.as_deref(), Some("urn:uuid:host"));
 
         // A refresh stores the rotated token and keeps everything else.
-        save_refreshed(&vault, &TokenSet { access_token: "AT2".into(), refresh_token: Some("RT2".into()), id_token: None, expires_in: Some(3600), scope: None }).unwrap();
+        save_refreshed(
+            &vault,
+            &TokenSet {
+                access_token: "AT2".into(),
+                refresh_token: Some("RT2".into()),
+                id_token: None,
+                expires_in: Some(3600),
+                scope: None,
+            },
+        )
+        .unwrap();
         let rotated = load(&vault).unwrap();
         assert_eq!(rotated.refresh_token.as_deref(), Some("RT2"));
         assert_eq!(rotated.access_token.as_deref(), Some("AT2"));
-        assert!(rotated.plan_usage, "scope unchanged when the refresh response omits it");
+        assert!(
+            rotated.plan_usage,
+            "scope unchanged when the refresh response omits it"
+        );
 
         clear_tokens(&vault).unwrap();
         let cleared = load(&vault).unwrap();
-        assert!(cleared.refresh_token.is_none() && cleared.access_token.is_none() && !cleared.plan_usage);
-        assert_eq!(cleared.client_id.as_deref(), Some("oaiapp_1"), "registration is kept for the next sign-in");
+        assert!(
+            cleared.refresh_token.is_none()
+                && cleared.access_token.is_none()
+                && !cleared.plan_usage
+        );
+        assert_eq!(
+            cleared.client_id.as_deref(),
+            Some("oaiapp_1"),
+            "registration is kept for the next sign-in"
+        );
         assert_eq!(cleared.host_id.as_deref(), Some("urn:uuid:host"));
     }
 
@@ -1378,13 +1656,21 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let cancel = Arc::new(Notify::new());
         let cancel_for_task = cancel.clone();
-        let waiting = tokio::spawn(async move { wait_for_callback(listener, "GOODSTATE", &cancel_for_task).await });
+        let waiting = tokio::spawn(async move {
+            wait_for_callback(listener, "GOODSTATE", &cancel_for_task).await
+        });
         let http = reqwest::Client::new();
         // Wrong path, then the right path with the wrong state: both ignored.
-        let stray = http.get(format!("http://127.0.0.1:{port}/favicon.ico")).send().await.unwrap();
+        let stray = http
+            .get(format!("http://127.0.0.1:{port}/favicon.ico"))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(stray.status(), 404);
         let forged = http
-            .get(format!("http://127.0.0.1:{port}{CALLBACK_PATH}?code=evil&state=BAD"))
+            .get(format!(
+                "http://127.0.0.1:{port}{CALLBACK_PATH}?code=evil&state=BAD"
+            ))
             .send()
             .await
             .unwrap();
@@ -1405,8 +1691,16 @@ mod tests {
     fn account_hints_are_removed_before_a_url_is_shown() {
         let url = "https://auth.openai.com/api/accounts/authorize?client_id=oaiapp_1&state=S&id_token_hint=a.b.c&login_hint=me%40example.com&nonce=N";
         let shown = redact_authorize_url(url);
-        assert!(!shown.contains("id_token_hint") && !shown.contains("login_hint") && !shown.contains("example.com"));
-        assert!(shown.contains("client_id=oaiapp_1") && shown.contains("state=S") && shown.contains("nonce=N"));
+        assert!(
+            !shown.contains("id_token_hint")
+                && !shown.contains("login_hint")
+                && !shown.contains("example.com")
+        );
+        assert!(
+            shown.contains("client_id=oaiapp_1")
+                && shown.contains("state=S")
+                && shown.contains("nonce=N")
+        );
         assert_eq!(redact_authorize_url("no-query"), "no-query");
     }
 
@@ -1416,12 +1710,17 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let cancel = Arc::new(Notify::new());
         let cancel_for_task = cancel.clone();
-        let waiting = tokio::spawn(async move { wait_for_callback(listener, "S", &cancel_for_task).await });
+        let waiting =
+            tokio::spawn(async move { wait_for_callback(listener, "S", &cancel_for_task).await });
         // A browser preconnect: connect and say nothing.
-        let _idle = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let _idle = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
         // The genuine redirect still gets through immediately.
         let ok = reqwest::Client::new()
-            .get(format!("http://127.0.0.1:{port}{CALLBACK_PATH}?code=c&state=S&client_id=oaiapp_1"))
+            .get(format!(
+                "http://127.0.0.1:{port}{CALLBACK_PATH}?code=c&state=S&client_id=oaiapp_1"
+            ))
             .send()
             .await
             .unwrap();
@@ -1434,7 +1733,8 @@ mod tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let cancel = Arc::new(Notify::new());
         let cancel_for_task = cancel.clone();
-        let waiting = tokio::spawn(async move { wait_for_callback(listener, "S", &cancel_for_task).await });
+        let waiting =
+            tokio::spawn(async move { wait_for_callback(listener, "S", &cancel_for_task).await });
         tokio::time::sleep(Duration::from_millis(100)).await;
         cancel.notify_waiters();
         assert!(waiting.await.unwrap().unwrap_err().contains("cancelled"));
@@ -1461,12 +1761,21 @@ mod tests {
         let endpoints = endpoints_for(&server);
         for token in ["WAF", "TIMEOUT", "NOCODE"] {
             assert!(
-                matches!(refresh_tokens(&http, &endpoints, "oaiapp_1", token).await, Err(AuthError::Transient(_))),
+                matches!(
+                    refresh_tokens(&http, &endpoints, "oaiapp_1", token).await,
+                    Err(AuthError::Transient(_))
+                ),
                 "{token} must keep the stored tokens"
             );
         }
         for token in ["DEAD", "DEAD401"] {
-            assert!(matches!(refresh_tokens(&http, &endpoints, "oaiapp_1", token).await, Err(AuthError::Terminal(_))), "{token}");
+            assert!(
+                matches!(
+                    refresh_tokens(&http, &endpoints, "oaiapp_1", token).await,
+                    Err(AuthError::Terminal(_))
+                ),
+                "{token}"
+            );
         }
     }
 
@@ -1477,10 +1786,28 @@ mod tests {
         vault.set_secret(VAULT_ID, "refresh_token", "OLD").unwrap();
         save_refreshed(
             &vault,
-            &TokenSet { access_token: "AT".into(), refresh_token: Some("NEW".into()), id_token: None, expires_in: Some(3600), scope: None },
+            &TokenSet {
+                access_token: "AT".into(),
+                refresh_token: Some("NEW".into()),
+                id_token: None,
+                expires_in: Some(3600),
+                scope: None,
+            },
         )
         .unwrap();
-        assert_eq!(vault.get_secret(VAULT_ID, "refresh_token").unwrap().as_deref(), Some("NEW"));
-        assert_eq!(vault.get_secret(VAULT_ID, "access_token").unwrap().as_deref(), Some("AT"));
+        assert_eq!(
+            vault
+                .get_secret(VAULT_ID, "refresh_token")
+                .unwrap()
+                .as_deref(),
+            Some("NEW")
+        );
+        assert_eq!(
+            vault
+                .get_secret(VAULT_ID, "access_token")
+                .unwrap()
+                .as_deref(),
+            Some("AT")
+        );
     }
 }

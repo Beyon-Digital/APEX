@@ -59,7 +59,10 @@ pub(crate) fn try_ledger() -> Option<&'static Ledger> {
 fn test_ledger() -> &'static Ledger {
     static L: std::sync::OnceLock<Ledger> = std::sync::OnceLock::new();
     L.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("apex-versioned-files-shared-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "apex-versioned-files-shared-{}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         Ledger::open(&dir).expect("open the shared test ledger")
     })
@@ -77,8 +80,16 @@ pub(crate) fn line_delta(old: &str, new: &str) -> (usize, usize) {
     for line in new.lines() {
         *counts.entry(line).or_insert(0) -= 1;
     }
-    let removed = counts.values().filter(|n| **n > 0).map(|n| *n as usize).sum();
-    let added = counts.values().filter(|n| **n < 0).map(|n| n.unsigned_abs() as usize).sum();
+    let removed = counts
+        .values()
+        .filter(|n| **n > 0)
+        .map(|n| *n as usize)
+        .sum();
+    let added = counts
+        .values()
+        .filter(|n| **n < 0)
+        .map(|n| n.unsigned_abs() as usize)
+        .sum();
     (added, removed)
 }
 
@@ -108,11 +119,24 @@ pub(crate) fn canonical_json(value: &serde_json::Value) -> String {
             keys.sort();
             let fields: Vec<String> = keys
                 .into_iter()
-                .map(|k| format!("{}:{}", serde_json::to_string(k).unwrap_or_default(), canonical_json(&map[k])))
+                .map(|k| {
+                    format!(
+                        "{}:{}",
+                        serde_json::to_string(k).unwrap_or_default(),
+                        canonical_json(&map[k])
+                    )
+                })
                 .collect();
             format!("{{{}}}", fields.join(","))
         }
-        Value::Array(items) => format!("[{}]", items.iter().map(canonical_json).collect::<Vec<_>>().join(",")),
+        Value::Array(items) => format!(
+            "[{}]",
+            items
+                .iter()
+                .map(canonical_json)
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
         other => other.to_string(),
     }
 }
@@ -125,11 +149,26 @@ fn display_name(id: &str) -> &str {
 
 /// Write `bytes` as the next version of `id` and mirror it to `path`. Identical content is a no-op.
 /// On a ledger failure the file keeps its previous content.
-pub(crate) fn save(ledger: &Ledger, kind: Kind, id: &str, path: &Path, bytes: &[u8], actor: &str) -> Result<VersionRecord, String> {
+pub(crate) fn save(
+    ledger: &Ledger,
+    kind: Kind,
+    id: &str,
+    path: &Path,
+    bytes: &[u8],
+    actor: &str,
+) -> Result<VersionRecord, String> {
     let _guard = lock();
     let old = fs::read(path).ok();
-    let existed = old.is_some() && ledger.head(kind, id).map(|h| !h.is_tombstone()).unwrap_or(true);
-    let summary = describe_change(display_name(id), if existed { old.as_deref() } else { None }, bytes);
+    let existed = old.is_some()
+        && ledger
+            .head(kind, id)
+            .map(|h| !h.is_tombstone())
+            .unwrap_or(true);
+    let summary = describe_change(
+        display_name(id),
+        if existed { old.as_deref() } else { None },
+        bytes,
+    );
     let record = ledger::save_working_copy(ledger, kind, id, path, bytes, actor, &summary)?;
     note_synced(path, &record);
     Ok(record)
@@ -137,7 +176,13 @@ pub(crate) fn save(ledger: &Ledger, kind: Kind, id: &str, path: &Path, bytes: &[
 
 /// Record a delete as a tombstone, then remove the working file. Returns whether a file was removed.
 /// An edit made outside the app is recorded as a version first, so it stays in the history.
-pub(crate) fn delete(ledger: &Ledger, kind: Kind, id: &str, path: &Path, actor: &str) -> Result<bool, String> {
+pub(crate) fn delete(
+    ledger: &Ledger,
+    kind: Kind,
+    id: &str,
+    path: &Path,
+    actor: &str,
+) -> Result<bool, String> {
     let _guard = lock();
     ledger::reconcile_file(ledger, kind, id, path)?;
     if fs::symlink_metadata(path).is_err() {
@@ -157,7 +202,14 @@ pub(crate) fn delete(ledger: &Ledger, kind: Kind, id: &str, path: &Path, actor: 
 /// Make an older version the new head and rewrite the working copy to match. The restore record is
 /// the new version; the working copy write adds no second one. Same order as a save: temp file,
 /// ledger, rename.
-pub(crate) fn restore(ledger: &Ledger, kind: Kind, id: &str, path: &Path, version: u32, actor: &str) -> Result<VersionRecord, String> {
+pub(crate) fn restore(
+    ledger: &Ledger,
+    kind: Kind,
+    id: &str,
+    path: &Path,
+    version: u32,
+    actor: &str,
+) -> Result<VersionRecord, String> {
     let _guard = lock();
     ledger::reconcile_file(ledger, kind, id, path)?;
     // Read (and hash-check) the bytes first so a version that cannot be restored fails before anything is written.
@@ -166,13 +218,18 @@ pub(crate) fn restore(ledger: &Ledger, kind: Kind, id: &str, path: &Path, versio
     if pending.exists() {
         let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
         let aside = pending.with_extension(format!("apexnew.orphan-{stamp}"));
-        fs::rename(&pending, &aside).map_err(|e| format!("could not set aside a leftover pending file: {e}"))?;
+        fs::rename(&pending, &aside)
+            .map_err(|e| format!("could not set aside a leftover pending file: {e}"))?;
     }
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        fs::create_dir_all(parent).map_err(|e| format!("could not create {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
     }
     let write = || -> std::io::Result<()> {
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&pending)?;
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&pending)?;
         f.write_all(&bytes)?;
         f.sync_all()
     };
@@ -200,7 +257,12 @@ pub(crate) fn restore(ledger: &Ledger, kind: Kind, id: &str, path: &Path, versio
 
 // ── Where each kind lives ────────────────────────────────────────────
 
-pub(crate) const RESTORABLE: [Kind; 4] = [Kind::Strategy, Kind::Estimator, Kind::Recipe, Kind::Notebook];
+pub(crate) const RESTORABLE: [Kind; 4] = [
+    Kind::Strategy,
+    Kind::Estimator,
+    Kind::Recipe,
+    Kind::Notebook,
+];
 
 /// Relative path made of plain names only (no `..`, `.`, roots or prefixes).
 fn plain_relative(rel: &str) -> Option<PathBuf> {
@@ -229,23 +291,41 @@ pub(crate) fn path_for_id(paths: &RuntimePaths, kind: Kind, id: &str) -> Option<
         }
         Kind::Notebook => {
             let rel = plain_relative(id.strip_prefix("notebooks/")?)?;
-            rel.file_name()?.to_str()?.ends_with(".apexnb.json").then(|| paths.work_root().join("notebooks").join(rel))
+            rel.file_name()?
+                .to_str()?
+                .ends_with(".apexnb.json")
+                .then(|| paths.work_root().join("notebooks").join(rel))
         }
         _ => None,
     }
 }
 
 fn is_symlink(path: &Path) -> bool {
-    fs::symlink_metadata(path).map(|m| m.file_type().is_symlink()).unwrap_or(false)
+    fs::symlink_metadata(path)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
 }
 
-fn walk_recursive(dir: &Path, rel: &str, keep: &dyn Fn(&str) -> bool, out: &mut Vec<(String, PathBuf)>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
+fn walk_recursive(
+    dir: &Path,
+    rel: &str,
+    keep: &dyn Fn(&str) -> bool,
+    out: &mut Vec<(String, PathBuf)>,
+) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         let path = entry.path();
-        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
-        let id = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let id = if rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel}/{name}")
+        };
         if meta.is_dir() {
             walk_recursive(&path, &id, keep, out);
         } else if meta.is_file() && keep(&name) {
@@ -259,15 +339,29 @@ pub(crate) fn walk(paths: &RuntimePaths, kind: Kind) -> Vec<(String, PathBuf)> {
     let mut out = Vec::new();
     match kind {
         Kind::Strategy => {
-            walk_recursive(paths.strategies_dir(), "strategies", &|n| n.ends_with(".py"), &mut out);
+            walk_recursive(
+                paths.strategies_dir(),
+                "strategies",
+                &|n| n.ends_with(".py"),
+                &mut out,
+            );
         }
         Kind::Notebook => {
-            walk_recursive(&paths.work_root().join("notebooks"), "notebooks", &|n| n.ends_with(".apexnb.json"), &mut out);
+            walk_recursive(
+                &paths.work_root().join("notebooks"),
+                "notebooks",
+                &|n| n.ends_with(".apexnb.json"),
+                &mut out,
+            );
         }
         Kind::Estimator => {
             let dir = ml_estimators::estimators_dir(paths.work_root());
             if !is_symlink(&dir) {
-                walk_flat(&dir, &mut out, |name| ml_estimators::validate_estimator_name(name).ok().map(|_| name.to_string()));
+                walk_flat(&dir, &mut out, |name| {
+                    ml_estimators::validate_estimator_name(name)
+                        .ok()
+                        .map(|_| name.to_string())
+                });
             }
         }
         Kind::Recipe => {
@@ -275,7 +369,9 @@ pub(crate) fn walk(paths: &RuntimePaths, kind: Kind) -> Vec<(String, PathBuf)> {
             if !is_symlink(&dir) {
                 walk_flat(&dir, &mut out, |name| {
                     let stem = name.strip_suffix(".json")?;
-                    ml_recipes::validate_recipe_name(stem).ok().map(|_| stem.to_string())
+                    ml_recipes::validate_recipe_name(stem)
+                        .ok()
+                        .map(|_| stem.to_string())
                 });
             }
         }
@@ -286,12 +382,17 @@ pub(crate) fn walk(paths: &RuntimePaths, kind: Kind) -> Vec<(String, PathBuf)> {
 }
 
 fn walk_flat(dir: &Path, out: &mut Vec<(String, PathBuf)>, id_of: impl Fn(&str) -> Option<String>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         let Some(id) = id_of(&name) else { continue };
         let path = entry.path();
-        if fs::symlink_metadata(&path).map(|m| m.is_file()).unwrap_or(false) {
+        if fs::symlink_metadata(&path)
+            .map(|m| m.is_file())
+            .unwrap_or(false)
+        {
             out.push((id, path));
         }
     }
@@ -337,7 +438,12 @@ static SEEN: Mutex<Option<HashMap<PathBuf, Seen>>> = Mutex::new(None);
 
 fn stat_key(path: &Path) -> Option<(u128, u64)> {
     let meta = fs::metadata(path).ok()?;
-    let nanos = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    let nanos = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
     Some((nanos, meta.len()))
 }
 
@@ -361,15 +467,26 @@ fn forget(path: &Path) {
 
 /// Whether size, mtime and the head hash are all what they were when the file last matched.
 fn unchanged_since_seen(ledger: &Ledger, kind: Kind, id: &str, path: &Path) -> bool {
-    let Some((mtime, size)) = stat_key(path) else { return false };
-    let Some(seen) = with_seen(|m| m.get(path).cloned()) else { return false };
+    let Some((mtime, size)) = stat_key(path) else {
+        return false;
+    };
+    let Some(seen) = with_seen(|m| m.get(path).cloned()) else {
+        return false;
+    };
     if seen.0 != mtime || seen.1 != size {
         return false;
     }
-    if ledger::pending_path(path).map(|p| p.exists()).unwrap_or(true) {
+    if ledger::pending_path(path)
+        .map(|p| p.exists())
+        .unwrap_or(true)
+    {
         return false;
     }
-    ledger.head(kind, id).and_then(|h| h.content_hash).as_deref() == Some(seen.2.as_str())
+    ledger
+        .head(kind, id)
+        .and_then(|h| h.content_hash)
+        .as_deref()
+        == Some(seen.2.as_str())
 }
 
 fn reconcile_one(ledger: &Ledger, kind: Kind, id: &str, path: &Path, out: &mut ReconcileSummary) {
@@ -402,7 +519,12 @@ fn reconcile_one(ledger: &Ledger, kind: Kind, id: &str, path: &Path, out: &mut R
 
 /// Bring one kind in step with the ledger. `use_cache` skips files whose size, mtime and head hash
 /// match the last look (the cheap path for listings); the startup pass hashes everything.
-pub(crate) fn reconcile_kind(ledger: &Ledger, paths: &RuntimePaths, kind: Kind, use_cache: bool) -> ReconcileSummary {
+pub(crate) fn reconcile_kind(
+    ledger: &Ledger,
+    paths: &RuntimePaths,
+    kind: Kind,
+    use_cache: bool,
+) -> ReconcileSummary {
     let _guard = lock();
     let mut out = ReconcileSummary::default();
     let files = walk(paths, kind);
@@ -419,7 +541,9 @@ pub(crate) fn reconcile_kind(ledger: &Ledger, paths: &RuntimePaths, kind: Kind, 
         if seen_ids.contains(object.object_id.as_str()) {
             continue;
         }
-        let Some(path) = path_for_id(paths, kind, &object.object_id) else { continue };
+        let Some(path) = path_for_id(paths, kind, &object.object_id) else {
+            continue;
+        };
         if fs::symlink_metadata(&path).is_ok() {
             continue; // present but skipped by the walk (a symbolic link)
         }
@@ -456,7 +580,13 @@ pub(crate) fn reconcile_for_listing(paths: &RuntimePaths, kind: Kind) {
         tracing::warn!("audit reconcile: {error}");
     }
     if summary.changed() {
-        tracing::info!(kind = kind.as_str(), adopted = summary.adopted, edited = summary.external_edits, removed = summary.removed, "recorded changes made outside APEX");
+        tracing::info!(
+            kind = kind.as_str(),
+            adopted = summary.adopted,
+            edited = summary.external_edits,
+            removed = summary.removed,
+            "recorded changes made outside APEX"
+        );
     }
 }
 
@@ -472,22 +602,46 @@ pub struct Provenance {
 impl Provenance {
     /// `strategy_version=3 strategy_hash=<sha256>`, the text recorded in activity entries.
     pub fn details(&self, label: &str) -> String {
-        format!("{label}_version={} {label}_hash={}", self.version, self.hash)
+        format!(
+            "{label}_version={} {label}_hash={}",
+            self.version, self.hash
+        )
     }
 }
 
 /// The live head of an object after recording any unsaved external edit. `None` for an object the
 /// ledger does not hold (or holds as deleted).
-pub(crate) fn resolve_head(ledger: &Ledger, kind: Kind, id: &str, path: &Path) -> Result<Option<Provenance>, String> {
+pub(crate) fn resolve_head(
+    ledger: &Ledger,
+    kind: Kind,
+    id: &str,
+    path: &Path,
+) -> Result<Option<Provenance>, String> {
     let _guard = lock();
     ledger::reconcile_file(ledger, kind, id, path)?;
-    Ok(ledger.head(kind, id).filter(|h| !h.is_tombstone()).and_then(|h| h.content_hash.map(|hash| Provenance { version: h.version, hash })))
+    Ok(ledger
+        .head(kind, id)
+        .filter(|h| !h.is_tombstone())
+        .and_then(|h| {
+            h.content_hash.map(|hash| Provenance {
+                version: h.version,
+                hash,
+            })
+        }))
 }
 
 /// Dispatch for the generic restore command: which working file a restore of `kind`/`id` rewrites.
 #[allow(dead_code)]
-pub fn restore_by_kind(ledger: &Ledger, paths: &RuntimePaths, kind: Kind, id: &str, version: u32, actor: &str) -> Result<VersionRecord, String> {
-    let path = path_for_id(paths, kind, id).ok_or_else(|| format!("'{id}' is not a {} the app manages", kind.as_str()))?;
+pub fn restore_by_kind(
+    ledger: &Ledger,
+    paths: &RuntimePaths,
+    kind: Kind,
+    id: &str,
+    version: u32,
+    actor: &str,
+) -> Result<VersionRecord, String> {
+    let path = path_for_id(paths, kind, id)
+        .ok_or_else(|| format!("'{id}' is not a {} the app manages", kind.as_str()))?;
     restore(ledger, kind, id, &path, version, actor)
 }
 
@@ -507,7 +661,11 @@ pub(crate) mod testutil {
     }
 
     pub(crate) fn tmp(name: &str) -> Tmp {
-        let dir = std::env::temp_dir().join(format!("apex-vf-{name}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        let dir = std::env::temp_dir().join(format!(
+            "apex-vf-{name}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Tmp(dir)
@@ -519,7 +677,10 @@ pub(crate) mod testutil {
     }
 
     pub(crate) fn versions(l: &Ledger, kind: Kind, id: &str) -> Vec<(u32, String, String)> {
-        l.history(kind, id).into_iter().map(|r| (r.version, r.action, r.actor)).collect()
+        l.history(kind, id)
+            .into_iter()
+            .map(|r| (r.version, r.action, r.actor))
+            .collect()
     }
 }
 
@@ -538,7 +699,10 @@ mod tests {
         let a = serde_json::json!({"b": 1, "a": {"y": [3, {"q": 1, "p": 2}], "x": null}});
         let b = serde_json::json!({"a": {"x": null, "y": [3, {"p": 2, "q": 1}]}, "b": 1});
         assert_eq!(canonical_json(&a), canonical_json(&b));
-        assert_eq!(canonical_json(&a), r#"{"a":{"x":null,"y":[3,{"p":2,"q":1}]},"b":1}"#);
+        assert_eq!(
+            canonical_json(&a),
+            r#"{"a":{"x":null,"y":[3,{"p":2,"q":1}]},"b":1}"#
+        );
     }
 
     #[test]
@@ -547,20 +711,44 @@ mod tests {
         assert_eq!(line_delta("a\nb\nc\n", "a\nB\nc\nd\n"), (2, 1));
         assert_eq!(line_delta("", "x\ny\n"), (2, 0));
         assert_eq!(line_delta("x\nx\ny\n", "x\n"), (0, 2));
-        assert_eq!(describe_change("mom.py", None, b"a\nb\n"), "Created mom.py (+2 lines)");
-        assert_eq!(describe_change("mom.py", Some(b"a\nb\nc\n"), b"a\nB\nc\nd\n"), "Saved mom.py (+2 -1 lines)");
-        assert_eq!(describe_change("mom.py", Some(b"a\n"), b"a\n\n"), "Saved mom.py (+1 lines)");
-        assert_eq!(describe_change("mom.py", Some(b"a\nb\n"), b"b\na\n"), "Saved mom.py (same lines, different text)");
+        assert_eq!(
+            describe_change("mom.py", None, b"a\nb\n"),
+            "Created mom.py (+2 lines)"
+        );
+        assert_eq!(
+            describe_change("mom.py", Some(b"a\nb\nc\n"), b"a\nB\nc\nd\n"),
+            "Saved mom.py (+2 -1 lines)"
+        );
+        assert_eq!(
+            describe_change("mom.py", Some(b"a\n"), b"a\n\n"),
+            "Saved mom.py (+1 lines)"
+        );
+        assert_eq!(
+            describe_change("mom.py", Some(b"a\nb\n"), b"b\na\n"),
+            "Saved mom.py (same lines, different text)"
+        );
     }
 
     #[test]
     fn ids_map_to_files_inside_the_managed_folders_only() {
         let root = tmp("ids");
         let paths = RuntimePaths::for_test(&root.0);
-        assert_eq!(path_for_id(&paths, Kind::Strategy, "strategies/a/b.py"), Some(root.0.join("strategies/a/b.py")));
-        assert_eq!(path_for_id(&paths, Kind::Estimator, "mine.py"), Some(root.0.join("estimators/mine.py")));
-        assert_eq!(path_for_id(&paths, Kind::Recipe, "ens"), Some(root.0.join("algorithms/ens.json")));
-        assert_eq!(path_for_id(&paths, Kind::Notebook, "notebooks/x.apexnb.json"), Some(root.0.join("notebooks/x.apexnb.json")));
+        assert_eq!(
+            path_for_id(&paths, Kind::Strategy, "strategies/a/b.py"),
+            Some(root.0.join("strategies/a/b.py"))
+        );
+        assert_eq!(
+            path_for_id(&paths, Kind::Estimator, "mine.py"),
+            Some(root.0.join("estimators/mine.py"))
+        );
+        assert_eq!(
+            path_for_id(&paths, Kind::Recipe, "ens"),
+            Some(root.0.join("algorithms/ens.json"))
+        );
+        assert_eq!(
+            path_for_id(&paths, Kind::Notebook, "notebooks/x.apexnb.json"),
+            Some(root.0.join("notebooks/x.apexnb.json"))
+        );
         for (kind, bad) in [
             (Kind::Strategy, "strategies/../../etc/x.py"),
             (Kind::Strategy, "strategies//abs.py"),
@@ -584,11 +772,17 @@ mod tests {
         let file = root.0.join("strategies").join("mom.py");
         let id = "strategies/mom.py";
         let v1 = save(&l, Kind::Strategy, id, &file, b"a\nb\n", "user").unwrap();
-        assert_eq!((v1.version, v1.action.as_str(), v1.actor.as_str()), (1, "create", "user"));
+        assert_eq!(
+            (v1.version, v1.action.as_str(), v1.actor.as_str()),
+            (1, "create", "user")
+        );
         assert_eq!(v1.summary, "Created mom.py (+2 lines)");
         assert_eq!(fs::read(&file).unwrap(), b"a\nb\n");
         let v2 = save(&l, Kind::Strategy, id, &file, b"a\nB\nc\n", "copilot").unwrap();
-        assert_eq!((v2.version, v2.action.as_str(), v2.actor.as_str()), (2, "update", "copilot"));
+        assert_eq!(
+            (v2.version, v2.action.as_str(), v2.actor.as_str()),
+            (2, "update", "copilot")
+        );
         assert_eq!(v2.summary, "Saved mom.py (+2 -1 lines)");
         assert_eq!(fs::read(&file).unwrap(), b"a\nB\nc\n");
         let again = save(&l, Kind::Strategy, id, &file, b"a\nB\nc\n", "user").unwrap();
@@ -596,7 +790,11 @@ mod tests {
         assert_eq!(l.history(Kind::Strategy, id).len(), 2);
         // Older content is still readable: nothing was overwritten.
         assert_eq!(l.content(Kind::Strategy, id, 1).unwrap(), b"a\nb\n");
-        let leftovers: Vec<_> = fs::read_dir(file.parent().unwrap()).unwrap().flatten().map(|e| e.file_name()).collect();
+        let leftovers: Vec<_> = fs::read_dir(file.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
         assert_eq!(leftovers.len(), 1, "no temp file left: {leftovers:?}");
     }
 
@@ -609,17 +807,48 @@ mod tests {
         save(&l, Kind::Estimator, "mine.py", &file, b"two", "user").unwrap();
         assert!(delete(&l, Kind::Estimator, "mine.py", &file, "user").unwrap());
         assert!(!file.exists());
-        assert!(!delete(&l, Kind::Estimator, "mine.py", &file, "user").unwrap(), "deleting twice removes nothing");
-        assert_eq!(l.history(Kind::Estimator, "mine.py").len(), 3, "the second delete added nothing");
+        assert!(
+            !delete(&l, Kind::Estimator, "mine.py", &file, "user").unwrap(),
+            "deleting twice removes nothing"
+        );
+        assert_eq!(
+            l.history(Kind::Estimator, "mine.py").len(),
+            3,
+            "the second delete added nothing"
+        );
         assert!(l.head(Kind::Estimator, "mine.py").unwrap().is_tombstone());
-        assert_eq!(l.head(Kind::Estimator, "mine.py").unwrap().actor, "user", "recorded by the app, not found later as an external delete");
-        assert_eq!(l.content(Kind::Estimator, "mine.py", 1).unwrap(), b"one", "the history of a deleted object stays readable");
+        assert_eq!(
+            l.head(Kind::Estimator, "mine.py").unwrap().actor,
+            "user",
+            "recorded by the app, not found later as an external delete"
+        );
+        assert_eq!(
+            l.content(Kind::Estimator, "mine.py", 1).unwrap(),
+            b"one",
+            "the history of a deleted object stays readable"
+        );
         let v4 = save(&l, Kind::Estimator, "mine.py", &file, b"three", "user").unwrap();
-        assert_eq!((v4.version, v4.action.as_str(), v4.parent_version), (4, "create", Some(3)));
-        assert_eq!(versions(&l, Kind::Estimator, "mine.py").iter().map(|v| v.0).collect::<Vec<_>>(), [1, 2, 3, 4]);
+        assert_eq!(
+            (v4.version, v4.action.as_str(), v4.parent_version),
+            (4, "create", Some(3))
+        );
+        assert_eq!(
+            versions(&l, Kind::Estimator, "mine.py")
+                .iter()
+                .map(|v| v.0)
+                .collect::<Vec<_>>(),
+            [1, 2, 3, 4]
+        );
         assert_eq!(fs::read(&file).unwrap(), b"three");
         // Deleting something the ledger never saw is a plain "nothing to delete".
-        assert!(!delete(&l, Kind::Estimator, "ghost.py", &root.0.join("estimators/ghost.py"), "user").unwrap());
+        assert!(!delete(
+            &l,
+            Kind::Estimator,
+            "ghost.py",
+            &root.0.join("estimators/ghost.py"),
+            "user"
+        )
+        .unwrap());
         assert!(l.head(Kind::Estimator, "ghost.py").is_none());
     }
 
@@ -629,24 +858,49 @@ mod tests {
         let paths = RuntimePaths::for_test(&root.0);
         let l = open(&root);
         let file = root.0.join("strategies").join("mom.py");
-        save(&l, Kind::Strategy, "strategies/mom.py", &file, b"print(1)\n", "user").unwrap();
+        save(
+            &l,
+            Kind::Strategy,
+            "strategies/mom.py",
+            &file,
+            b"print(1)\n",
+            "user",
+        )
+        .unwrap();
         // Nothing changed: a lazy pass looks at nothing.
         assert_eq!(reconcile_kind(&l, &paths, Kind::Strategy, true).checked, 0);
 
         std::thread::sleep(std::time::Duration::from_millis(30));
         fs::write(&file, "print(2)\n").unwrap();
         let s = reconcile_kind(&l, &paths, Kind::Strategy, true);
-        assert_eq!((s.checked, s.external_edits, s.adopted, s.removed), (1, 1, 0, 0), "{s:?}");
+        assert_eq!(
+            (s.checked, s.external_edits, s.adopted, s.removed),
+            (1, 1, 0, 0),
+            "{s:?}"
+        );
         let head = l.head(Kind::Strategy, "strategies/mom.py").unwrap();
-        assert_eq!((head.version, head.action.as_str(), head.actor.as_str()), (2, "external", "external"));
-        assert_eq!(head.content_hash.as_deref(), Some(sha(b"print(2)\n").as_str()));
-        assert_eq!(reconcile_kind(&l, &paths, Kind::Strategy, true).checked, 0, "the cache remembers it");
+        assert_eq!(
+            (head.version, head.action.as_str(), head.actor.as_str()),
+            (2, "external", "external")
+        );
+        assert_eq!(
+            head.content_hash.as_deref(),
+            Some(sha(b"print(2)\n").as_str())
+        );
+        assert_eq!(
+            reconcile_kind(&l, &paths, Kind::Strategy, true).checked,
+            0,
+            "the cache remembers it"
+        );
 
         // A file the ledger has never seen is adopted; a removed one is recorded as deleted by external.
         fs::write(root.0.join("strategies").join("new.py"), "x = 1\n").unwrap();
         let s = reconcile_kind(&l, &paths, Kind::Strategy, true);
         assert_eq!((s.adopted, s.external_edits), (1, 0), "{s:?}");
-        assert_eq!(versions(&l, Kind::Strategy, "strategies/new.py"), [(1, "external".into(), "external".into())]);
+        assert_eq!(
+            versions(&l, Kind::Strategy, "strategies/new.py"),
+            [(1, "external".into(), "external".into())]
+        );
         fs::remove_file(root.0.join("strategies").join("new.py")).unwrap();
         let s = reconcile_kind(&l, &paths, Kind::Strategy, true);
         assert_eq!((s.removed, s.checked), (1, 1), "{s:?}");
@@ -658,8 +912,19 @@ mod tests {
         fs::write(&file, "print(3)\n").unwrap();
         assert!(delete(&l, Kind::Strategy, "strategies/mom.py", &file, "user").unwrap());
         let h = versions(&l, Kind::Strategy, "strategies/mom.py");
-        assert_eq!(h.iter().map(|v| (v.0, v.1.as_str())).collect::<Vec<_>>(), [(1, "create"), (2, "external"), (3, "external"), (4, "delete")]);
-        assert_eq!(l.content(Kind::Strategy, "strategies/mom.py", 3).unwrap(), b"print(3)\n");
+        assert_eq!(
+            h.iter().map(|v| (v.0, v.1.as_str())).collect::<Vec<_>>(),
+            [
+                (1, "create"),
+                (2, "external"),
+                (3, "external"),
+                (4, "delete")
+            ]
+        );
+        assert_eq!(
+            l.content(Kind::Strategy, "strategies/mom.py", 3).unwrap(),
+            b"print(3)\n"
+        );
     }
 
     #[test]
@@ -680,7 +945,11 @@ mod tests {
             fs::write(p, body).unwrap();
         }
         let s = reconcile_all(&l, &paths);
-        assert_eq!((s.adopted, s.external_edits, s.removed, s.errors.len()), (4, 0, 0, 0), "{s:?}");
+        assert_eq!(
+            (s.adopted, s.external_edits, s.removed, s.errors.len()),
+            (4, 0, 0, 0),
+            "{s:?}"
+        );
         for (kind, id) in [
             (Kind::Strategy, "strategies/sub/a.py"),
             (Kind::Estimator, "e_one.py"),
@@ -708,19 +977,35 @@ mod tests {
         let id = "strategies/mom.py";
         save(&l, Kind::Strategy, id, &file, b"old", "user").unwrap();
         // The app died after the ledger write and before the rename: the new bytes are only in the pending file.
-        l.put(Kind::Strategy, id, b"new", "user", "interrupted save").unwrap();
+        l.put(Kind::Strategy, id, b"new", "user", "interrupted save")
+            .unwrap();
         fs::write(ledger::pending_path(&file).unwrap(), b"new").unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"old");
 
         let s = reconcile_all(&l, &paths);
-        assert_eq!((s.completed_pending, s.external_edits, s.adopted), (1, 0, 0), "{s:?}");
+        assert_eq!(
+            (s.completed_pending, s.external_edits, s.adopted),
+            (1, 0, 0),
+            "{s:?}"
+        );
         assert_eq!(fs::read(&file).unwrap(), b"new");
         assert!(!ledger::pending_path(&file).unwrap().exists());
-        assert_eq!(l.history(Kind::Strategy, id).len(), 2, "completing the save adds no version");
+        assert_eq!(
+            l.history(Kind::Strategy, id).len(),
+            2,
+            "completing the save adds no version"
+        );
 
         // Same when the file never existed (first save of a new strategy).
         let fresh = root.0.join("strategies").join("fresh.py");
-        l.put(Kind::Strategy, "strategies/fresh.py", b"first", "user", "interrupted").unwrap();
+        l.put(
+            Kind::Strategy,
+            "strategies/fresh.py",
+            b"first",
+            "user",
+            "interrupted",
+        )
+        .unwrap();
         fs::write(ledger::pending_path(&fresh).unwrap(), b"first").unwrap();
         let s = reconcile_all(&l, &paths);
         assert_eq!(s.completed_pending, 1, "{s:?}");
@@ -736,16 +1021,29 @@ mod tests {
         save(&l, Kind::Recipe, "ens", &file, b"{\"v\":1}", "user").unwrap();
         save(&l, Kind::Recipe, "ens", &file, b"{\"v\":2}", "user").unwrap();
         let r = restore(&l, Kind::Recipe, "ens", &file, 1, "user").unwrap();
-        assert_eq!((r.version, r.action.as_str(), r.restored_from), (3, "restore", Some(1)));
+        assert_eq!(
+            (r.version, r.action.as_str(), r.restored_from),
+            (3, "restore", Some(1))
+        );
         assert_eq!(fs::read(&file).unwrap(), b"{\"v\":1}");
-        assert_eq!(l.history(Kind::Recipe, "ens").len(), 3, "the working copy write added no second version");
-        assert_eq!(l.content(Kind::Recipe, "ens", 2).unwrap(), b"{\"v\":2}", "the version that was replaced is still there");
+        assert_eq!(
+            l.history(Kind::Recipe, "ens").len(),
+            3,
+            "the working copy write added no second version"
+        );
+        assert_eq!(
+            l.content(Kind::Recipe, "ens", 2).unwrap(),
+            b"{\"v\":2}",
+            "the version that was replaced is still there"
+        );
         assert!(!ledger::pending_path(&file).unwrap().exists());
 
         // A restore after a delete brings the object back; a delete marker cannot be restored.
         delete(&l, Kind::Recipe, "ens", &file, "user").unwrap();
         assert!(!file.exists());
-        assert!(restore(&l, Kind::Recipe, "ens", &file, 4, "user").unwrap_err().contains("delete marker"));
+        assert!(restore(&l, Kind::Recipe, "ens", &file, 4, "user")
+            .unwrap_err()
+            .contains("delete marker"));
         assert!(!file.exists(), "a failed restore writes nothing");
         assert!(!ledger::pending_path(&file).unwrap().exists());
         let back = restore(&l, Kind::Recipe, "ens", &file, 2, "user").unwrap();
@@ -760,11 +1058,43 @@ mod tests {
         let paths = RuntimePaths::for_test(&root.0);
         let l = open(&root);
         let file = root.0.join("notebooks").join("n.apexnb.json");
-        save(&l, Kind::Notebook, "notebooks/n.apexnb.json", &file, b"one", "user").unwrap();
-        save(&l, Kind::Notebook, "notebooks/n.apexnb.json", &file, b"two", "user").unwrap();
-        restore_by_kind(&l, &paths, Kind::Notebook, "notebooks/n.apexnb.json", 1, "user").unwrap();
+        save(
+            &l,
+            Kind::Notebook,
+            "notebooks/n.apexnb.json",
+            &file,
+            b"one",
+            "user",
+        )
+        .unwrap();
+        save(
+            &l,
+            Kind::Notebook,
+            "notebooks/n.apexnb.json",
+            &file,
+            b"two",
+            "user",
+        )
+        .unwrap();
+        restore_by_kind(
+            &l,
+            &paths,
+            Kind::Notebook,
+            "notebooks/n.apexnb.json",
+            1,
+            "user",
+        )
+        .unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"one");
-        assert!(restore_by_kind(&l, &paths, Kind::Notebook, "notebooks/../../x.apexnb.json", 1, "user").is_err());
+        assert!(restore_by_kind(
+            &l,
+            &paths,
+            Kind::Notebook,
+            "notebooks/../../x.apexnb.json",
+            1,
+            "user"
+        )
+        .is_err());
         assert!(restore_by_kind(&l, &paths, Kind::Model, "m", 1, "user").is_err());
     }
 
@@ -779,7 +1109,13 @@ mod tests {
         // Make new content impossible to store: no more entries can be added to the blob store.
         let blobs = root.0.join("ledger-store").join("blobs");
         let mut locked = vec![blobs.clone()];
-        locked.extend(fs::read_dir(&blobs).unwrap().flatten().map(|e| e.path()).filter(|p| p.is_dir()));
+        locked.extend(
+            fs::read_dir(&blobs)
+                .unwrap()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_dir()),
+        );
         for dir in &locked {
             fs::set_permissions(dir, fs::Permissions::from_mode(0o555)).unwrap();
         }
@@ -795,10 +1131,17 @@ mod tests {
         }
 
         let result = save(&l, Kind::Strategy, id, &file, b"brand new content", "user");
-        let after = (fs::read(&file).unwrap(), ledger::pending_path(&file).unwrap().exists(), l.history(Kind::Strategy, id).len());
+        let after = (
+            fs::read(&file).unwrap(),
+            ledger::pending_path(&file).unwrap().exists(),
+            l.history(Kind::Strategy, id).len(),
+        );
         unlock(&locked);
 
-        assert!(result.is_err(), "the save must fail when the ledger cannot record it");
+        assert!(
+            result.is_err(),
+            "the save must fail when the ledger cannot record it"
+        );
         assert_eq!(after.0, b"old", "the file keeps its previous content");
         assert!(!after.1, "no pending file is left");
         assert_eq!(after.2, 1, "no version was added");
@@ -810,19 +1153,37 @@ mod tests {
         let l = open(&root);
         let file = root.0.join("strategies").join("mom.py");
         let id = "strategies/mom.py";
-        assert_eq!(resolve_head(&l, Kind::Strategy, id, &file).unwrap(), None, "unknown file");
+        assert_eq!(
+            resolve_head(&l, Kind::Strategy, id, &file).unwrap(),
+            None,
+            "unknown file"
+        );
         save(&l, Kind::Strategy, id, &file, b"v1", "user").unwrap();
-        let p = resolve_head(&l, Kind::Strategy, id, &file).unwrap().unwrap();
+        let p = resolve_head(&l, Kind::Strategy, id, &file)
+            .unwrap()
+            .unwrap();
         assert_eq!((p.version, p.hash.as_str()), (1, sha(b"v1").as_str()));
-        assert_eq!(p.details("strategy"), format!("strategy_version=1 strategy_hash={}", sha(b"v1")));
+        assert_eq!(
+            p.details("strategy"),
+            format!("strategy_version=1 strategy_hash={}", sha(b"v1"))
+        );
 
         std::thread::sleep(std::time::Duration::from_millis(30));
         fs::write(&file, "edited in an editor").unwrap();
-        let p = resolve_head(&l, Kind::Strategy, id, &file).unwrap().unwrap();
-        assert_eq!((p.version, p.hash.as_str()), (2, sha(b"edited in an editor").as_str()));
+        let p = resolve_head(&l, Kind::Strategy, id, &file)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (p.version, p.hash.as_str()),
+            (2, sha(b"edited in an editor").as_str())
+        );
         assert_eq!(l.head(Kind::Strategy, id).unwrap().actor, "external");
 
         delete(&l, Kind::Strategy, id, &file, "user").unwrap();
-        assert_eq!(resolve_head(&l, Kind::Strategy, id, &file).unwrap(), None, "a deleted strategy has no live version");
+        assert_eq!(
+            resolve_head(&l, Kind::Strategy, id, &file).unwrap(),
+            None,
+            "a deleted strategy has no live version"
+        );
     }
 }

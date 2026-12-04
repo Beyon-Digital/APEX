@@ -44,7 +44,10 @@ pub fn validate_algorithm_id(algorithm: &str) -> Result<(), String> {
     if ALGORITHMS.contains(&algorithm) || algorithm == RECIPE_ALGORITHM {
         Ok(())
     } else {
-        Err(format!("Unknown algorithm: {algorithm}. Valid: {}", ALGORITHMS.join(", ")))
+        Err(format!(
+            "Unknown algorithm: {algorithm}. Valid: {}",
+            ALGORITHMS.join(", ")
+        ))
     }
 }
 
@@ -89,17 +92,25 @@ fn scalar_ok(v: &Value) -> bool {
 /// Structural check that needs no catalog: a known algorithm, sane keys, JSON scalar values,
 /// and the caps on cost parameters. Unknown keys are caught by [`validate_with_catalog`] (and by
 /// the trainer).
-pub(crate) fn validate_hyperparams(algorithm: &str, hyperparams: &HashMap<String, Value>) -> Result<(), String> {
+pub(crate) fn validate_hyperparams(
+    algorithm: &str,
+    hyperparams: &HashMap<String, Value>,
+) -> Result<(), String> {
     validate_algorithm_id(algorithm)?;
     if hyperparams.len() > MAX_PARAM_KEYS {
-        return Err(format!("too many hyperparameters ({}; max {MAX_PARAM_KEYS})", hyperparams.len()));
+        return Err(format!(
+            "too many hyperparameters ({}; max {MAX_PARAM_KEYS})",
+            hyperparams.len()
+        ));
     }
     let mut keys: Vec<&String> = hyperparams.keys().collect();
     keys.sort();
     for key in keys {
         let value = &hyperparams[key];
         if !valid_param_name(key) {
-            return Err(format!("invalid hyperparameter name `{key}`: use letters, digits and `_`"));
+            return Err(format!(
+                "invalid hyperparameter name `{key}`: use letters, digits and `_`"
+            ));
         }
         let ok = scalar_ok(value)
             || (algorithm == "custom"
@@ -138,7 +149,12 @@ fn check_value(algorithm: &str, def: &ParamDefDto, v: &Value) -> Result<(), Stri
     if v.is_null() {
         return Ok(());
     }
-    let bad = |expected: String| Err(format!("invalid value {v} for hyperparameter `{}` of {algorithm}: expected {expected}", def.key));
+    let bad = |expected: String| {
+        Err(format!(
+            "invalid value {v} for hyperparameter `{}` of {algorithm}: expected {expected}",
+            def.key
+        ))
+    };
     match def.kind.as_str() {
         "bool" => {
             if v.is_boolean() {
@@ -150,7 +166,11 @@ fn check_value(algorithm: &str, def: &ParamDefDto, v: &Value) -> Result<(), Stri
         "int" | "float" => {
             let is_int = def.kind == "int";
             let Some(n) = v.as_f64().filter(|n| n.is_finite()) else {
-                return bad(if is_int { "an integer".into() } else { "a number".into() });
+                return bad(if is_int {
+                    "an integer".into()
+                } else {
+                    "a number".into()
+                });
             };
             if is_int && n.fract() != 0.0 {
                 return bad("an integer".into());
@@ -158,7 +178,11 @@ fn check_value(algorithm: &str, def: &ParamDefDto, v: &Value) -> Result<(), Stri
             let cap = CAPS.iter().find(|(k, _)| *k == def.key).map(|(_, c)| *c);
             let hi = match (def.max, cap) {
                 (Some(m), Some(c)) => Some(m.min(c)),
-                (m, c) => m.or(c).or(if is_int { Some(GENERIC_INT_LIMIT) } else { None }),
+                (m, c) => m.or(c).or(if is_int {
+                    Some(GENERIC_INT_LIMIT)
+                } else {
+                    None
+                }),
             };
             if def.min.map(|m| n < m).unwrap_or(false) || hi.map(|m| n > m).unwrap_or(false) {
                 let range = match (def.min, hi) {
@@ -167,7 +191,10 @@ fn check_value(algorithm: &str, def: &ParamDefDto, v: &Value) -> Result<(), Stri
                     (None, Some(hi)) => format!("of at most {}", fmt_num(hi)),
                     (None, None) => String::new(),
                 };
-                return bad(format!("{} {range}", if is_int { "an integer" } else { "a number" }));
+                return bad(format!(
+                    "{} {range}",
+                    if is_int { "an integer" } else { "a number" }
+                ));
             }
             Ok(())
         }
@@ -175,14 +202,28 @@ fn check_value(algorithm: &str, def: &ParamDefDto, v: &Value) -> Result<(), Stri
             let choices = def.choices.clone().unwrap_or_default();
             // A number is allowed for parameters like max_features ('sqrt', 'log2' or a count/share);
             // the trainer checks its range.
-            if v.as_str().map(|s| choices.iter().any(|c| c == s)).unwrap_or(false) || v.is_number() {
+            if v.as_str()
+                .map(|s| choices.iter().any(|c| c == s))
+                .unwrap_or(false)
+                || v.is_number()
+            {
                 Ok(())
             } else {
-                bad(format!("one of {}", choices.iter().map(|c| format!("'{c}'")).collect::<Vec<_>>().join(", ")))
+                bad(format!(
+                    "one of {}",
+                    choices
+                        .iter()
+                        .map(|c| format!("'{c}'"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
             }
         }
         _ => {
-            if v.as_str().map(|s| s.chars().count() <= MAX_TEXT).unwrap_or(false) {
+            if v.as_str()
+                .map(|s| s.chars().count() <= MAX_TEXT)
+                .unwrap_or(false)
+            {
                 Ok(())
             } else {
                 bad(format!("text of at most {MAX_TEXT} characters"))
@@ -199,10 +240,16 @@ pub(crate) fn validate_with_catalog(
     hyperparams: &HashMap<String, Value>,
 ) -> Result<(), String> {
     validate_hyperparams(algorithm, hyperparams)?;
-    let algo = catalog
-        .iter()
-        .find(|a| a.id == algorithm)
-        .ok_or_else(|| format!("algorithm `{algorithm}` is not available in this installation (installed: {})", catalog.iter().map(|a| a.id.as_str()).collect::<Vec<_>>().join(", ")))?;
+    let algo = catalog.iter().find(|a| a.id == algorithm).ok_or_else(|| {
+        format!(
+            "algorithm `{algorithm}` is not available in this installation (installed: {})",
+            catalog
+                .iter()
+                .map(|a| a.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    })?;
     if algorithm == "custom" {
         return Ok(());
     }
@@ -222,7 +269,11 @@ pub(crate) fn validate_with_catalog(
         let Some(def) = algo.params.iter().find(|p| &p.key == key) else {
             return Err(format!(
                 "unknown hyperparameter `{key}` for {algorithm}; valid: {}",
-                algo.params.iter().map(|p| p.key.as_str()).collect::<Vec<_>>().join(", ")
+                algo.params
+                    .iter()
+                    .map(|p| p.key.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         };
         check_value(algorithm, def, &hyperparams[key])?;
@@ -249,7 +300,10 @@ pub(crate) async fn run_python_module(
     let mut command = Command::new(&python);
     command
         .current_dir(runtime_paths.work_root())
-        .env("PYTHONPATH", python_runtime::build_python_path(runtime_paths)?)
+        .env(
+            "PYTHONPATH",
+            python_runtime::build_python_path(runtime_paths)?,
+        )
         .env("PYTHONIOENCODING", "utf-8")
         .kill_on_drop(true)
         .arg("-m")
@@ -300,7 +354,9 @@ pub(crate) fn describe_duration(d: Duration) -> String {
 }
 
 /// The installed algorithms and their parameters (cached per Python interpreter).
-pub(crate) async fn fetch_algorithms(runtime_paths: &RuntimePaths) -> Result<Vec<AlgorithmDto>, String> {
+pub(crate) async fn fetch_algorithms(
+    runtime_paths: &RuntimePaths,
+) -> Result<Vec<AlgorithmDto>, String> {
     let python = python_runtime::resolve_python_executable(
         runtime_paths,
         "APEX_ML_PYTHON_PATH",
@@ -314,14 +370,15 @@ pub(crate) async fn fetch_algorithms(runtime_paths: &RuntimePaths) -> Result<Vec
     {
         return Ok(hit);
     }
-    let (_, stdout) = run_python_module(runtime_paths, "ml.catalog", &[], Duration::from_secs(60)).await?;
+    let (_, stdout) =
+        run_python_module(runtime_paths, "ml.catalog", &[], Duration::from_secs(60)).await?;
     let line = stdout
         .lines()
         .rev()
         .find(|l| !l.trim().is_empty())
         .ok_or_else(|| "the algorithm catalog was empty".to_string())?;
-    let catalog: Vec<AlgorithmDto> =
-        serde_json::from_str(line).map_err(|e| format!("Failed to parse the algorithm catalog: {e}"))?;
+    let catalog: Vec<AlgorithmDto> = serde_json::from_str(line)
+        .map_err(|e| format!("Failed to parse the algorithm catalog: {e}"))?;
     CATALOG_CACHE
         .lock()
         .unwrap_or_else(|p| p.into_inner())
@@ -332,7 +389,9 @@ pub(crate) async fn fetch_algorithms(runtime_paths: &RuntimePaths) -> Result<Vec
 
 /// Every algorithm that can be trained here, with all its tunable parameters and their defaults.
 #[tauri::command]
-pub async fn list_algorithms(runtime_paths: State<'_, RuntimePaths>) -> Result<Vec<AlgorithmDto>, String> {
+pub async fn list_algorithms(
+    runtime_paths: State<'_, RuntimePaths>,
+) -> Result<Vec<AlgorithmDto>, String> {
     fetch_algorithms(runtime_paths.inner()).await
 }
 
@@ -432,7 +491,9 @@ pub(crate) fn defines_make_estimator(content: &str) -> bool {
         }
         line.starts_with("from ")
             && line.contains(" import ")
-            && line.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == "make_estimator")
+            && line
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+                .any(|w| w == "make_estimator")
     })
 }
 
@@ -444,7 +505,9 @@ pub fn estimators_dir(work_root: &Path) -> PathBuf {
 static ESTIMATOR_FILES: Mutex<()> = Mutex::new(());
 
 fn is_symlink(path: &Path) -> bool {
-    fs::symlink_metadata(path).map(|m| m.file_type().is_symlink()).unwrap_or(false)
+    fs::symlink_metadata(path)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
 }
 
 fn describe(path: &Path, name: &str, content: String) -> EstimatorFileDto {
@@ -452,7 +515,12 @@ fn describe(path: &Path, name: &str, content: String) -> EstimatorFileDto {
         .and_then(|m| m.modified())
         .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339())
         .unwrap_or_default();
-    EstimatorFileDto { name: name.to_string(), path: format!("{ESTIMATORS_DIR}/{name}"), content, updated_at }
+    EstimatorFileDto {
+        name: name.to_string(),
+        path: format!("{ESTIMATORS_DIR}/{name}"),
+        content,
+        updated_at,
+    }
 }
 
 /// All valid estimator files, by name. Files with other names, symlinks and unreadable files are skipped.
@@ -504,12 +572,16 @@ fn check_content(name: &str, content: &str) -> Result<(), String> {
 fn prepare_target(work_root: &Path, name: &str) -> Result<(PathBuf, PathBuf), String> {
     let dir = estimators_dir(work_root);
     if is_symlink(&dir) {
-        return Err("The estimators folder is a symbolic link; refusing to write through it".into());
+        return Err(
+            "The estimators folder is a symbolic link; refusing to write through it".into(),
+        );
     }
     fs::create_dir_all(&dir).map_err(|e| format!("Failed to create the estimators folder: {e}"))?;
     let target = dir.join(name);
     if is_symlink(&target) {
-        return Err(format!("{name} is a symbolic link; refusing to write through it"));
+        return Err(format!(
+            "{name} is a symbolic link; refusing to write through it"
+        ));
     }
     Ok((dir, target))
 }
@@ -527,13 +599,24 @@ pub(crate) fn write_file_audited(
     check_content(name, content)?;
     let _guard = ESTIMATOR_FILES.lock().unwrap_or_else(|p| p.into_inner());
     let (_, target) = prepare_target(work_root, name)?;
-    let record = versioned_files::save(ledger, Kind::Estimator, name, &target, content.as_bytes(), actor)?;
+    let record = versioned_files::save(
+        ledger,
+        Kind::Estimator,
+        name,
+        &target,
+        content.as_bytes(),
+        actor,
+    )?;
     Ok((describe(&target, name, content.to_string()), record))
 }
 
 /// Raw atomic write with no ledger. Tests only: the app has no unaudited write path.
 #[cfg(test)]
-pub(crate) fn write_file(work_root: &Path, name: &str, content: &str) -> Result<EstimatorFileDto, String> {
+pub(crate) fn write_file(
+    work_root: &Path,
+    name: &str,
+    content: &str,
+) -> Result<EstimatorFileDto, String> {
     check_content(name, content)?;
     let _guard = ESTIMATOR_FILES.lock().unwrap_or_else(|p| p.into_inner());
     let (dir, target) = prepare_target(work_root, name)?;
@@ -549,17 +632,26 @@ pub(crate) fn write_file(work_root: &Path, name: &str, content: &str) -> Result<
 /// Delete an estimator file as a tombstone in the audit ledger (its history stays, and saving the
 /// same name again continues the same object). Returns whether a file was removed. Models trained
 /// with it keep their own copy.
-pub(crate) fn remove_file_audited(ledger: &Ledger, work_root: &Path, name: &str, actor: &str) -> Result<bool, String> {
+pub(crate) fn remove_file_audited(
+    ledger: &Ledger,
+    work_root: &Path,
+    name: &str,
+    actor: &str,
+) -> Result<bool, String> {
     validate_estimator_name(name)?;
     let _guard = ESTIMATOR_FILES.lock().unwrap_or_else(|p| p.into_inner());
     let dir = estimators_dir(work_root);
     if is_symlink(&dir) {
-        return Err("The estimators folder is a symbolic link; refusing to delete through it".into());
+        return Err(
+            "The estimators folder is a symbolic link; refusing to delete through it".into(),
+        );
     }
     let target = dir.join(name);
     match fs::symlink_metadata(&target) {
         Ok(meta) if meta.is_dir() => Err(format!("{name} is not a file")),
-        Ok(meta) if meta.file_type().is_symlink() => Err(format!("{name} is a symbolic link; refusing to delete it")),
+        Ok(meta) if meta.file_type().is_symlink() => {
+            Err(format!("{name} is a symbolic link; refusing to delete it"))
+        }
         // A missing file still goes through the ledger so a removal made outside the app is recorded.
         _ => versioned_files::delete(ledger, Kind::Estimator, name, &target, actor),
     }
@@ -572,20 +664,30 @@ pub(crate) fn remove_file(work_root: &Path, name: &str) -> Result<bool, String> 
     let _guard = ESTIMATOR_FILES.lock().unwrap_or_else(|p| p.into_inner());
     let dir = estimators_dir(work_root);
     if is_symlink(&dir) {
-        return Err("The estimators folder is a symbolic link; refusing to delete through it".into());
+        return Err(
+            "The estimators folder is a symbolic link; refusing to delete through it".into(),
+        );
     }
     let target = dir.join(name);
     match fs::symlink_metadata(&target) {
         Err(_) => Ok(false),
         Ok(meta) if meta.is_dir() => Err(format!("{name} is not a file")),
-        Ok(_) => fs::remove_file(&target).map(|_| true).map_err(|e| format!("Failed to delete {name}: {e}")),
+        Ok(_) => fs::remove_file(&target)
+            .map(|_| true)
+            .map_err(|e| format!("Failed to delete {name}: {e}")),
     }
 }
 
 /// Restore an older version of an estimator as a new version and rewrite the file.
 /// Fails for a version that was a delete marker or is not stored in the ledger.
 #[allow(dead_code)]
-pub(crate) fn restore_estimator(ledger: &Ledger, work_root: &Path, name: &str, version: u32, actor: &str) -> Result<VersionRecord, String> {
+pub(crate) fn restore_estimator(
+    ledger: &Ledger,
+    work_root: &Path,
+    name: &str,
+    version: u32,
+    actor: &str,
+) -> Result<VersionRecord, String> {
     validate_estimator_name(name)?;
     let _guard = ESTIMATOR_FILES.lock().unwrap_or_else(|p| p.into_inner());
     let (_, target) = prepare_target(work_root, name)?;
@@ -607,7 +709,11 @@ pub fn estimator_head(ledger: &Ledger, name: &str) -> Option<(u32, String)> {
 
 /// Like [`estimator_head`], after recording any unsaved external edit of the file as a version.
 #[allow(dead_code)]
-pub fn estimator_head_synced(ledger: &Ledger, work_root: &Path, name: &str) -> Option<(u32, String)> {
+pub fn estimator_head_synced(
+    ledger: &Ledger,
+    work_root: &Path,
+    name: &str,
+) -> Option<(u32, String)> {
     validate_estimator_name(name).ok()?;
     let target = estimators_dir(work_root).join(name);
     let head = versioned_files::resolve_head(ledger, Kind::Estimator, name, &target).ok()??;
@@ -620,10 +726,14 @@ pub(crate) fn resolve_for_training(work_root: &Path, name: &str) -> Result<PathB
     let dir = estimators_dir(work_root);
     let path = dir.join(name);
     if is_symlink(&dir) || is_symlink(&path) {
-        return Err(format!("{name} is reached through a symbolic link; refusing to run it"));
+        return Err(format!(
+            "{name} is reached through a symbolic link; refusing to run it"
+        ));
     }
     if !path.is_file() {
-        return Err(format!("Estimator file {name} not found; save it in the Train tab first"));
+        return Err(format!(
+            "Estimator file {name} not found; save it in the Train tab first"
+        ));
     }
     Ok(path)
 }
@@ -661,33 +771,75 @@ pub(crate) fn save_inner(
     content: &str,
     actor: &str,
 ) -> Result<EstimatorFileDto, String> {
-    let result = versioned_files::ledger().and_then(|ledger| write_file_audited(ledger, work_root, name, content, actor));
+    let result = versioned_files::ledger()
+        .and_then(|ledger| write_file_audited(ledger, work_root, name, content, actor));
     match &result {
         Ok((_, record)) => crate::activity::record(
-            state, actor, "estimator.save", "system", name, &format!("Saved estimator {name}"), true,
-            Some(format!("estimator_version={} estimator_hash={}", record.version, record.content_hash.as_deref().unwrap_or(""))),
+            state,
+            actor,
+            "estimator.save",
+            "system",
+            name,
+            &format!("Saved estimator {name}"),
+            true,
+            Some(format!(
+                "estimator_version={} estimator_hash={}",
+                record.version,
+                record.content_hash.as_deref().unwrap_or("")
+            )),
         ),
         Err(error) => crate::activity::record(
-            state, actor, "estimator.save", "system", name, &format!("Saving estimator {name} failed"), false, Some(error.clone()),
+            state,
+            actor,
+            "estimator.save",
+            "system",
+            name,
+            &format!("Saving estimator {name} failed"),
+            false,
+            Some(error.clone()),
         ),
     }
     result.map(|(dto, _)| dto)
 }
 
-pub(crate) fn delete_inner(state: &AppState, work_root: &Path, name: &str, actor: &str) -> Result<bool, String> {
-    let result = versioned_files::ledger().and_then(|ledger| remove_file_audited(ledger, work_root, name, actor));
+pub(crate) fn delete_inner(
+    state: &AppState,
+    work_root: &Path,
+    name: &str,
+    actor: &str,
+) -> Result<bool, String> {
+    let result = versioned_files::ledger()
+        .and_then(|ledger| remove_file_audited(ledger, work_root, name, actor));
     match &result {
-        Ok(true) => crate::activity::record(state, actor, "estimator.delete", "system", name, &format!("Deleted estimator {name}"), true, None),
+        Ok(true) => crate::activity::record(
+            state,
+            actor,
+            "estimator.delete",
+            "system",
+            name,
+            &format!("Deleted estimator {name}"),
+            true,
+            None,
+        ),
         Ok(false) => {}
         Err(error) => crate::activity::record(
-            state, actor, "estimator.delete", "system", name, &format!("Deleting estimator {name} failed"), false, Some(error.clone()),
+            state,
+            actor,
+            "estimator.delete",
+            "system",
+            name,
+            &format!("Deleting estimator {name} failed"),
+            false,
+            Some(error.clone()),
         ),
     }
     result
 }
 
 #[tauri::command]
-pub async fn list_estimator_files(runtime_paths: State<'_, RuntimePaths>) -> Result<Vec<EstimatorFileDto>, String> {
+pub async fn list_estimator_files(
+    runtime_paths: State<'_, RuntimePaths>,
+) -> Result<Vec<EstimatorFileDto>, String> {
     // An edit made outside the app becomes a version the next time the user looks.
     versioned_files::reconcile_for_listing(runtime_paths.inner(), Kind::Estimator);
     Ok(list_files(runtime_paths.work_root()))
@@ -700,7 +852,13 @@ pub async fn save_estimator_file(
     runtime_paths: State<'_, RuntimePaths>,
     app_state: State<'_, AppState>,
 ) -> Result<EstimatorFileDto, String> {
-    save_inner(&app_state, runtime_paths.work_root(), &name, &content, "user")
+    save_inner(
+        &app_state,
+        runtime_paths.work_root(),
+        &name,
+        &content,
+        "user",
+    )
 }
 
 #[tauri::command]
@@ -728,12 +886,36 @@ mod tests {
 
     #[test]
     fn estimator_names_are_strict() {
-        for ok in ["a.py", "my_model.py", "m2.py", &format!("a{}.py", "b".repeat(40))] {
+        for ok in [
+            "a.py",
+            "my_model.py",
+            "m2.py",
+            &format!("a{}.py", "b".repeat(40)),
+        ] {
             assert!(validate_estimator_name(ok).is_ok(), "{ok}");
         }
         for bad in [
-            "", ".py", "A.py", "1a.py", "_a.py", "a-b.py", "a b.py", "a.PY", "a.txt", "a", "a.py.py", "../a.py", "a/b.py", "a\\b.py",
-            "..", "/etc/passwd", "a.py/", ".hidden.py", "a\0.py", "é.py", &format!("a{}.py", "b".repeat(41)),
+            "",
+            ".py",
+            "A.py",
+            "1a.py",
+            "_a.py",
+            "a-b.py",
+            "a b.py",
+            "a.PY",
+            "a.txt",
+            "a",
+            "a.py.py",
+            "../a.py",
+            "a/b.py",
+            "a\\b.py",
+            "..",
+            "/etc/passwd",
+            "a.py/",
+            ".hidden.py",
+            "a\0.py",
+            "é.py",
+            &format!("a{}.py", "b".repeat(41)),
         ] {
             assert!(validate_estimator_name(bad).is_err(), "{bad:?}");
         }
@@ -744,13 +926,24 @@ mod tests {
         let root = temp("escape");
         fs::write(root.join("victim.py"), "keep").unwrap();
         fs::create_dir_all(root.join("estimators")).unwrap();
-        for bad in ["../victim.py", "..\\victim.py", "/tmp/x.py", "a/../../victim.py", "sub/x.py", "x.py\0", ""] {
+        for bad in [
+            "../victim.py",
+            "..\\victim.py",
+            "/tmp/x.py",
+            "a/../../victim.py",
+            "sub/x.py",
+            "x.py\0",
+            "",
+        ] {
             assert!(write_file(&root, bad, GOOD).is_err(), "{bad:?}");
             assert!(remove_file(&root, bad).is_err(), "{bad:?}");
             assert!(resolve_for_training(&root, bad).is_err(), "{bad:?}");
         }
         assert_eq!(fs::read_to_string(root.join("victim.py")).unwrap(), "keep");
-        assert!(fs::read_dir(root.join("estimators")).unwrap().next().is_none());
+        assert!(fs::read_dir(root.join("estimators"))
+            .unwrap()
+            .next()
+            .is_none());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -762,11 +955,18 @@ mod tests {
         fs::write(outside.join("secret.py"), "def make_estimator(p): pass\n").unwrap();
         // A linked file inside the folder.
         fs::create_dir_all(root.join("estimators")).unwrap();
-        std::os::unix::fs::symlink(outside.join("secret.py"), root.join("estimators").join("linked.py")).unwrap();
+        std::os::unix::fs::symlink(
+            outside.join("secret.py"),
+            root.join("estimators").join("linked.py"),
+        )
+        .unwrap();
         assert!(write_file(&root, "linked.py", GOOD).is_err());
         assert!(resolve_for_training(&root, "linked.py").is_err());
         assert!(list_files(&root).is_empty(), "a linked file is not listed");
-        assert_eq!(fs::read_to_string(outside.join("secret.py")).unwrap(), "def make_estimator(p): pass\n");
+        assert_eq!(
+            fs::read_to_string(outside.join("secret.py")).unwrap(),
+            "def make_estimator(p): pass\n"
+        );
         // A linked folder.
         let root2 = temp("symlink2");
         std::os::unix::fs::symlink(&outside, root2.join("estimators")).unwrap();
@@ -784,21 +984,50 @@ mod tests {
         let root = temp("crud");
         assert!(list_files(&root).is_empty());
         let saved = write_file(&root, "b_model.py", GOOD).unwrap();
-        assert_eq!((saved.name.as_str(), saved.path.as_str(), saved.content.as_str()), ("b_model.py", "estimators/b_model.py", GOOD));
-        assert!(chrono::DateTime::parse_from_rfc3339(&saved.updated_at).is_ok(), "{}", saved.updated_at);
+        assert_eq!(
+            (
+                saved.name.as_str(),
+                saved.path.as_str(),
+                saved.content.as_str()
+            ),
+            ("b_model.py", "estimators/b_model.py", GOOD)
+        );
+        assert!(
+            chrono::DateTime::parse_from_rfc3339(&saved.updated_at).is_ok(),
+            "{}",
+            saved.updated_at
+        );
         write_file(&root, "a_model.py", &format!("# v1\n{GOOD}")).unwrap();
         write_file(&root, "a_model.py", &format!("# v2\n{GOOD}")).unwrap();
-        fs::write(root.join("estimators").join("notes.txt"), "not an estimator").unwrap();
+        fs::write(
+            root.join("estimators").join("notes.txt"),
+            "not an estimator",
+        )
+        .unwrap();
         fs::write(root.join("estimators").join("Bad Name.py"), GOOD).unwrap();
         let names: Vec<String> = list_files(&root).into_iter().map(|f| f.name).collect();
         assert_eq!(names, vec!["a_model.py", "b_model.py"]);
         assert!(list_files(&root)[0].content.starts_with("# v2"));
-        assert!(!fs::read_dir(root.join("estimators")).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".tmp")), "temp file left behind");
-        assert_eq!(resolve_for_training(&root, "a_model.py").unwrap(), root.join("estimators").join("a_model.py"));
-        assert!(resolve_for_training(&root, "nope.py").unwrap_err().contains("not found"));
+        assert!(
+            !fs::read_dir(root.join("estimators"))
+                .unwrap()
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().ends_with(".tmp")),
+            "temp file left behind"
+        );
+        assert_eq!(
+            resolve_for_training(&root, "a_model.py").unwrap(),
+            root.join("estimators").join("a_model.py")
+        );
+        assert!(resolve_for_training(&root, "nope.py")
+            .unwrap_err()
+            .contains("not found"));
 
         assert!(remove_file(&root, "a_model.py").unwrap());
-        assert!(!remove_file(&root, "a_model.py").unwrap(), "deleting twice reports nothing removed");
+        assert!(
+            !remove_file(&root, "a_model.py").unwrap(),
+            "deleting twice reports nothing removed"
+        );
         assert_eq!(list_files(&root).len(), 1);
         let _ = fs::remove_dir_all(&root);
     }
@@ -809,12 +1038,23 @@ mod tests {
         for (text, why) in [
             ("x = 1\n", "no make_estimator"),
             ("# def make_estimator(params):\n", "only in a comment"),
-            ("    def make_estimator(self):\n        pass\n", "indented (a method)"),
-            ("def make_estimator_v2(params):\n    pass\n", "different name"),
+            (
+                "    def make_estimator(self):\n        pass\n",
+                "indented (a method)",
+            ),
+            (
+                "def make_estimator_v2(params):\n    pass\n",
+                "different name",
+            ),
             ("make_estimator == 1\n", "comparison"),
             ("", "empty"),
         ] {
-            assert!(write_file(&root, "x.py", text).unwrap_err().contains("make_estimator"), "{why}");
+            assert!(
+                write_file(&root, "x.py", text)
+                    .unwrap_err()
+                    .contains("make_estimator"),
+                "{why}"
+            );
         }
         for ok in [
             "def make_estimator(params):\n    pass\n",
@@ -825,8 +1065,13 @@ mod tests {
         ] {
             assert!(write_file(&root, "x.py", ok).is_ok(), "{ok}");
         }
-        assert!(write_file(&root, "x.py", &format!("{GOOD}\0")).unwrap_err().contains("NUL"));
-        let at_cap = format!("{GOOD}#{}", "x".repeat(MAX_ESTIMATOR_BYTES - GOOD.len() - 1));
+        assert!(write_file(&root, "x.py", &format!("{GOOD}\0"))
+            .unwrap_err()
+            .contains("NUL"));
+        let at_cap = format!(
+            "{GOOD}#{}",
+            "x".repeat(MAX_ESTIMATOR_BYTES - GOOD.len() - 1)
+        );
         assert_eq!(at_cap.len(), MAX_ESTIMATOR_BYTES);
         assert!(write_file(&root, "big.py", &at_cap).is_ok());
         let err = write_file(&root, "big2.py", &format!("{at_cap}x")).unwrap_err();
@@ -835,7 +1080,9 @@ mod tests {
         // A rejected overwrite leaves the previous version in place.
         write_file(&root, "keep.py", &format!("# original\n{GOOD}")).unwrap();
         assert!(write_file(&root, "keep.py", "garbage").is_err());
-        assert!(fs::read_to_string(root.join("estimators").join("keep.py")).unwrap().starts_with("# original"));
+        assert!(fs::read_to_string(root.join("estimators").join("keep.py"))
+            .unwrap()
+            .starts_with("# original"));
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -843,7 +1090,14 @@ mod tests {
     fn the_template_states_the_contract_and_is_accepted() {
         assert!(defines_make_estimator(ESTIMATOR_TEMPLATE));
         assert!(ESTIMATOR_TEMPLATE.len() < MAX_ESTIMATOR_BYTES);
-        for needle in ["make_estimator(params)", "fit(X, y)", "predict(X)", "predict_proba", "random_state", "copy is saved next to every"] {
+        for needle in [
+            "make_estimator(params)",
+            "fit(X, y)",
+            "predict(X)",
+            "predict_proba",
+            "random_state",
+            "copy is saved next to every",
+        ] {
             assert!(ESTIMATOR_TEMPLATE.contains(needle), "{needle}");
         }
         assert_eq!(estimator_template(), ESTIMATOR_TEMPLATE);
@@ -854,10 +1108,20 @@ mod tests {
 
     #[test]
     fn algorithm_ids_cover_the_catalog() {
-        for id in ["random_forest", "extra_trees", "gradient_boosting", "hist_gradient_boosting", "logistic_regression", "xgboost", "custom"] {
+        for id in [
+            "random_forest",
+            "extra_trees",
+            "gradient_boosting",
+            "hist_gradient_boosting",
+            "logistic_regression",
+            "xgboost",
+            "custom",
+        ] {
             assert!(validate_algorithm_id(id).is_ok(), "{id}");
         }
-        assert!(validate_algorithm_id("svm").unwrap_err().contains("hist_gradient_boosting"));
+        assert!(validate_algorithm_id("svm")
+            .unwrap_err()
+            .contains("hist_gradient_boosting"));
     }
 
     #[test]
@@ -865,16 +1129,29 @@ mod tests {
         let dir = temp("kill");
         let pid_file = dir.join("pid");
         let mut cmd = Command::new("sh");
-        cmd.arg("-c").arg(format!("echo $$ > '{}'; exec sleep 30", pid_file.display()));
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        cmd.arg("-c")
+            .arg(format!("echo $$ > '{}'; exec sleep 30", pid_file.display()));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         let started = std::time::Instant::now();
         let outcome = rt.block_on(output_with_limit(cmd, Duration::from_millis(600)));
-        assert!(started.elapsed() < Duration::from_secs(10), "returned promptly");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "returned promptly"
+        );
         let err = outcome.unwrap_err();
         assert!(err.contains("timed out"), "{err}");
-        let pid = fs::read_to_string(&pid_file).expect("the command started").trim().to_string();
+        let pid = fs::read_to_string(&pid_file)
+            .expect("the command started")
+            .trim()
+            .to_string();
         let alive = || {
-            let out = std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid]).output().unwrap();
+            let out = std::process::Command::new("ps")
+                .args(["-o", "stat=", "-p", &pid])
+                .output()
+                .unwrap();
             let stat = String::from_utf8_lossy(&out.stdout).trim().to_string();
             !stat.is_empty() && !stat.starts_with('Z')
         };
@@ -890,8 +1167,14 @@ mod tests {
     fn a_command_inside_its_limit_returns_its_output() {
         let mut cmd = Command::new("sh");
         cmd.arg("-c").arg("echo hello");
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let out = rt.block_on(output_with_limit(cmd, Duration::from_secs(30))).unwrap().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let out = rt
+            .block_on(output_with_limit(cmd, Duration::from_secs(30)))
+            .unwrap()
+            .unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "hello");
     }
 
@@ -918,7 +1201,10 @@ mod tests {
         assert_eq!(parsed[0].params[0].max, Some(5000.0));
         assert!(parsed[0].params[1].default.is_null() && parsed[0].params[1].min.is_none());
         let wire = serde_json::to_value(&parsed).unwrap();
-        assert_eq!(wire[0]["params"][0]["type"], "int", "the field is called `type` on the wire");
+        assert_eq!(
+            wire[0]["params"][0]["type"], "int",
+            "the field is called `type` on the wire"
+        );
         assert!(wire[0]["params"][1].get("min").is_none());
     }
 
@@ -932,16 +1218,31 @@ mod tests {
             let l = open(&root);
             let work = root.0.as_path();
             let (dto, v1) = write_file_audited(&l, work, "mine.py", GOOD, "user").unwrap();
-            assert_eq!((dto.path.as_str(), v1.version, v1.action.as_str()), ("estimators/mine.py", 1, "create"));
+            assert_eq!(
+                (dto.path.as_str(), v1.version, v1.action.as_str()),
+                ("estimators/mine.py", 1, "create")
+            );
             let edited = format!("# v2\n{GOOD}");
             let (_, v2) = write_file_audited(&l, work, "mine.py", &edited, "copilot").unwrap();
-            assert_eq!((v2.version, v2.actor.as_str(), v2.summary.as_str()), (2, "copilot", "Saved mine.py (+1 lines)"));
+            assert_eq!(
+                (v2.version, v2.actor.as_str(), v2.summary.as_str()),
+                (2, "copilot", "Saved mine.py (+1 lines)")
+            );
             let (_, same) = write_file_audited(&l, work, "mine.py", &edited, "user").unwrap();
             assert_eq!(same, v2, "identical content adds no version");
-            assert_eq!(fs::read_to_string(work.join("estimators/mine.py")).unwrap(), edited);
+            assert_eq!(
+                fs::read_to_string(work.join("estimators/mine.py")).unwrap(),
+                edited
+            );
 
             let (version, hash) = estimator_head(&l, "mine.py").unwrap();
-            assert_eq!((version, hash.as_str()), (2, crate::ledger::Ledger::sha256_hex(edited.as_bytes()).as_str()));
+            assert_eq!(
+                (version, hash.as_str()),
+                (
+                    2,
+                    crate::ledger::Ledger::sha256_hex(edited.as_bytes()).as_str()
+                )
+            );
             // An unsaved edit made in an editor is pinned as a version before training.
             std::thread::sleep(Duration::from_millis(30));
             fs::write(work.join("estimators/mine.py"), format!("# editor\n{GOOD}")).unwrap();
@@ -949,13 +1250,19 @@ mod tests {
 
             assert!(remove_file_audited(&l, work, "mine.py", "user").unwrap());
             assert!(!remove_file_audited(&l, work, "mine.py", "user").unwrap());
-            assert!(estimator_head(&l, "mine.py").is_none(), "a deleted estimator has no head");
+            assert!(
+                estimator_head(&l, "mine.py").is_none(),
+                "a deleted estimator has no head"
+            );
             assert_eq!(l.history(Kind::Estimator, "mine.py").len(), 4);
             let (_, back) = write_file_audited(&l, work, "mine.py", GOOD, "user").unwrap();
             assert_eq!(back.version, 5, "re-creating continues the same object");
             let restored = restore_estimator(&l, work, "mine.py", 2, "user").unwrap();
             assert_eq!((restored.version, restored.action.as_str()), (6, "restore"));
-            assert_eq!(fs::read_to_string(work.join("estimators/mine.py")).unwrap(), edited);
+            assert_eq!(
+                fs::read_to_string(work.join("estimators/mine.py")).unwrap(),
+                edited
+            );
             assert_eq!(versions(&l, Kind::Estimator, "mine.py").len(), 6);
         }
 
@@ -964,11 +1271,22 @@ mod tests {
             let root = tmp("est-bad");
             let l = open(&root);
             for bad in ["../x.py", "a/b.py", "Bad Name.py", "x.txt", ""] {
-                assert!(write_file_audited(&l, &root.0, bad, GOOD, "user").is_err(), "{bad:?}");
-                assert!(remove_file_audited(&l, &root.0, bad, "user").is_err(), "{bad:?}");
-                assert!(restore_estimator(&l, &root.0, bad, 1, "user").is_err(), "{bad:?}");
+                assert!(
+                    write_file_audited(&l, &root.0, bad, GOOD, "user").is_err(),
+                    "{bad:?}"
+                );
+                assert!(
+                    remove_file_audited(&l, &root.0, bad, "user").is_err(),
+                    "{bad:?}"
+                );
+                assert!(
+                    restore_estimator(&l, &root.0, bad, 1, "user").is_err(),
+                    "{bad:?}"
+                );
             }
-            assert!(write_file_audited(&l, &root.0, "x.py", "garbage", "user").unwrap_err().contains("make_estimator"));
+            assert!(write_file_audited(&l, &root.0, "x.py", "garbage", "user")
+                .unwrap_err()
+                .contains("make_estimator"));
             assert!(l.objects(Kind::Estimator, true).is_empty());
         }
 
@@ -979,11 +1297,18 @@ mod tests {
             let l = open(&root);
             fs::create_dir_all(root.0.join("estimators")).unwrap();
             fs::write(root.0.join("secret.py"), "def make_estimator(p): pass\n").unwrap();
-            std::os::unix::fs::symlink(root.0.join("secret.py"), root.0.join("estimators/linked.py")).unwrap();
+            std::os::unix::fs::symlink(
+                root.0.join("secret.py"),
+                root.0.join("estimators/linked.py"),
+            )
+            .unwrap();
             assert!(write_file_audited(&l, &root.0, "linked.py", GOOD, "user").is_err());
             assert!(remove_file_audited(&l, &root.0, "linked.py", "user").is_err());
             assert!(root.0.join("estimators/linked.py").exists());
-            assert!(l.objects(Kind::Estimator, true).is_empty(), "the target of a link is never read into the ledger");
+            assert!(
+                l.objects(Kind::Estimator, true).is_empty(),
+                "the target of a link is never read into the ledger"
+            );
         }
     }
 }

@@ -7,15 +7,15 @@ use tauri::State;
 use tokio::process::Command;
 use uuid::Uuid;
 
-use crate::commands::versioned_files;
-use crate::ledger::{Kind, Ledger, VersionRecord};
 use crate::commands::python_runtime::{
     build_python_path, enrich_python_error, resolve_python_executable, RuntimePaths,
 };
+use crate::commands::versioned_files;
 use crate::dto::{
     NotebookCellDto, NotebookCellExecutionDto, NotebookDocumentDto, NotebookRunRequestDto,
     NotebookSummaryDto,
 };
+use crate::ledger::{Kind, Ledger, VersionRecord};
 
 const DEFAULT_NOTEBOOK_TITLE: &str = "Research Notebook";
 
@@ -115,7 +115,13 @@ pub async fn create_notebook(
         updated_at: Utc::now().to_rfc3339(),
     };
 
-    save_notebook_to_path(versioned_files::ledger()?, &notebook_path, &notebook, runtime_paths.work_root(), "user")?;
+    save_notebook_to_path(
+        versioned_files::ledger()?,
+        &notebook_path,
+        &notebook,
+        runtime_paths.work_root(),
+        "user",
+    )?;
     read_notebook(&notebook_path, runtime_paths.work_root())
 }
 
@@ -125,7 +131,13 @@ pub async fn save_notebook(
     runtime_paths: State<'_, RuntimePaths>,
 ) -> Result<NotebookDocumentDto, String> {
     let notebook_path = resolve_notebook_path(&runtime_paths, &notebook.path)?;
-    save_notebook_to_path(versioned_files::ledger()?, &notebook_path, &notebook, runtime_paths.work_root(), "user")?;
+    save_notebook_to_path(
+        versioned_files::ledger()?,
+        &notebook_path,
+        &notebook,
+        runtime_paths.work_root(),
+        "user",
+    )?;
     read_notebook(&notebook_path, runtime_paths.work_root())
 }
 
@@ -284,7 +296,10 @@ fn read_notebook(path: &Path, work_root: &Path) -> Result<NotebookDocumentDto, S
 
 /// The ledger object id of a notebook: its path relative to the work root (`notebooks/x.apexnb.json`).
 fn notebook_id(path: &Path, work_root: &Path) -> String {
-    path.strip_prefix(work_root).unwrap_or(path).to_string_lossy().replace('\\', "/")
+    path.strip_prefix(work_root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
 }
 
 /// Save a notebook as the next version of its path in the audit ledger and mirror it to the file.
@@ -322,16 +337,36 @@ fn save_notebook_to_path(
 
     let json = serde_json::to_string_pretty(&normalized)
         .map_err(|error| format!("Failed to serialize notebook {}: {error}", path.display()))?;
-    versioned_files::save(ledger, Kind::Notebook, &notebook_id(path, work_root), path, json.as_bytes(), actor)
-        .map(|_| ())
-        .map_err(|error| format!("Failed to save notebook {}: {error}", path.display()))
+    versioned_files::save(
+        ledger,
+        Kind::Notebook,
+        &notebook_id(path, work_root),
+        path,
+        json.as_bytes(),
+        actor,
+    )
+    .map(|_| ())
+    .map_err(|error| format!("Failed to save notebook {}: {error}", path.display()))
 }
 
 /// Restore an older version of a notebook as a new version and rewrite the file.
 #[allow(dead_code)]
-pub(crate) fn restore_notebook(ledger: &Ledger, runtime_paths: &RuntimePaths, id: &str, version: u32, actor: &str) -> Result<VersionRecord, String> {
+pub(crate) fn restore_notebook(
+    ledger: &Ledger,
+    runtime_paths: &RuntimePaths,
+    id: &str,
+    version: u32,
+    actor: &str,
+) -> Result<VersionRecord, String> {
     let path = resolve_notebook_path(runtime_paths, id)?;
-    versioned_files::restore(ledger, Kind::Notebook, &notebook_id(&path, runtime_paths.work_root()), &path, version, actor)
+    versioned_files::restore(
+        ledger,
+        Kind::Notebook,
+        &notebook_id(&path, runtime_paths.work_root()),
+        &path,
+        version,
+        actor,
+    )
 }
 
 fn is_notebook_path(path: &Path) -> bool {
@@ -385,7 +420,10 @@ mod tests {
         let paths = RuntimePaths::for_test(&root);
 
         let nested = resolve_notebook_path(&paths, "notebooks/ideas/a.apexnb.json").unwrap();
-        assert_eq!(nested, root.join("notebooks").join("ideas").join("a.apexnb.json"));
+        assert_eq!(
+            nested,
+            root.join("notebooks").join("ideas").join("a.apexnb.json")
+        );
         assert!(resolve_notebook_path(&paths, "../escape.apexnb.json").is_err());
         assert!(resolve_notebook_path(&paths, "notebooks/../escape.apexnb.json").is_err());
         assert!(resolve_notebook_path(&paths, "/etc/x.apexnb.json").is_err());
@@ -403,7 +441,14 @@ mod tests {
             cells: vec![],
             updated_at: Utc::now().to_rfc3339(),
         };
-        save_notebook_to_path(versioned_files::ledger().unwrap(), &file, &doc, paths.work_root(), "user").unwrap();
+        save_notebook_to_path(
+            versioned_files::ledger().unwrap(),
+            &file,
+            &doc,
+            paths.work_root(),
+            "user",
+        )
+        .unwrap();
 
         let listed = read_notebook(&file, paths.work_root()).unwrap().path;
         assert_eq!(listed, "notebooks/research.apexnb.json");
@@ -420,21 +465,41 @@ mod tests {
         let l = open(&root);
         let file = resolve_notebook_path(&paths, "ideas/a.apexnb.json").unwrap();
         let id = "notebooks/ideas/a.apexnb.json";
-        let cell = |text: &str| NotebookCellDto { id: "c1".into(), kind: "code".into(), content: text.into(), output: None };
-        let doc = |text: &str| NotebookDocumentDto { title: "a".into(), path: String::new(), cells: vec![cell(text)], updated_at: Utc::now().to_rfc3339() };
+        let cell = |text: &str| NotebookCellDto {
+            id: "c1".into(),
+            kind: "code".into(),
+            content: text.into(),
+            output: None,
+        };
+        let doc = |text: &str| NotebookDocumentDto {
+            title: "a".into(),
+            path: String::new(),
+            cells: vec![cell(text)],
+            updated_at: Utc::now().to_rfc3339(),
+        };
 
         save_notebook_to_path(&l, &file, &doc("print(1)"), paths.work_root(), "user").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(5));
         save_notebook_to_path(&l, &file, &doc("print(1)"), paths.work_root(), "user").unwrap();
-        assert_eq!(l.history(Kind::Notebook, id).len(), 1, "only the timestamp differed");
+        assert_eq!(
+            l.history(Kind::Notebook, id).len(),
+            1,
+            "only the timestamp differed"
+        );
         save_notebook_to_path(&l, &file, &doc("print(2)"), paths.work_root(), "user").unwrap();
         assert_eq!(versions(&l, Kind::Notebook, id).len(), 2);
-        assert_eq!(read_notebook(&file, paths.work_root()).unwrap().cells[0].content, "print(2)");
+        assert_eq!(
+            read_notebook(&file, paths.work_root()).unwrap().cells[0].content,
+            "print(2)"
+        );
         assert_eq!(read_notebook(&file, paths.work_root()).unwrap().path, id);
 
         let restored = restore_notebook(&l, &paths, id, 1, "user").unwrap();
         assert_eq!((restored.version, restored.restored_from), (3, Some(1)));
-        assert_eq!(read_notebook(&file, paths.work_root()).unwrap().cells[0].content, "print(1)");
+        assert_eq!(
+            read_notebook(&file, paths.work_root()).unwrap().cells[0].content,
+            "print(1)"
+        );
         assert!(restore_notebook(&l, &paths, "../x.apexnb.json", 1, "user").is_err());
     }
 }

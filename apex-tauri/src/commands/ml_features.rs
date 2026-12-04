@@ -29,21 +29,111 @@ struct Spec {
 }
 
 const CATALOG: &[Spec] = &[
-    Spec { id: "ret_1", label: "1-bar return", group: "Price", description: "Close-to-close return over 1 bar.", warmup: 1 },
-    Spec { id: "ret_5", label: "5-bar return", group: "Price", description: "Return over 5 bars.", warmup: 5 },
-    Spec { id: "ret_10", label: "10-bar return", group: "Price", description: "Return over 10 bars.", warmup: 10 },
-    Spec { id: "range_pct", label: "Bar range %", group: "Price", description: "(high - low) / close.", warmup: 0 },
-    Spec { id: "sma_ratio_20", label: "Close / SMA 20", group: "Trend", description: "Close divided by its 20-bar average.", warmup: 19 },
-    Spec { id: "sma_ratio_50", label: "Close / SMA 50", group: "Trend", description: "Close divided by its 50-bar average.", warmup: 49 },
-    Spec { id: "ema_ratio_12", label: "Close / EMA 12", group: "Trend", description: "Close divided by its 12-bar EMA.", warmup: 11 },
-    Spec { id: "macd_hist", label: "MACD histogram", group: "Momentum", description: "MACD line minus signal line, scaled by close.", warmup: 33 },
-    Spec { id: "rsi_14", label: "RSI 14", group: "Momentum", description: "Relative strength index, 0-100.", warmup: 14 },
-    Spec { id: "roc_10", label: "Rate of change 10", group: "Momentum", description: "Percent change over 10 bars.", warmup: 10 },
-    Spec { id: "vol_10", label: "Volatility 10", group: "Volatility", description: "Std-dev of 1-bar returns over 10 bars.", warmup: 10 },
-    Spec { id: "vol_20", label: "Volatility 20", group: "Volatility", description: "Std-dev of 1-bar returns over 20 bars.", warmup: 20 },
-    Spec { id: "atr_pct_14", label: "ATR 14 %", group: "Volatility", description: "Average true range as a share of close.", warmup: 14 },
-    Spec { id: "bb_pos_20", label: "Bollinger position", group: "Volatility", description: "Where close sits between the 20-bar bands (0-1).", warmup: 19 },
-    Spec { id: "vol_ratio_20", label: "Volume / avg 20", group: "Volume", description: "Volume divided by its 20-bar average.", warmup: 19 },
+    Spec {
+        id: "ret_1",
+        label: "1-bar return",
+        group: "Price",
+        description: "Close-to-close return over 1 bar.",
+        warmup: 1,
+    },
+    Spec {
+        id: "ret_5",
+        label: "5-bar return",
+        group: "Price",
+        description: "Return over 5 bars.",
+        warmup: 5,
+    },
+    Spec {
+        id: "ret_10",
+        label: "10-bar return",
+        group: "Price",
+        description: "Return over 10 bars.",
+        warmup: 10,
+    },
+    Spec {
+        id: "range_pct",
+        label: "Bar range %",
+        group: "Price",
+        description: "(high - low) / close.",
+        warmup: 0,
+    },
+    Spec {
+        id: "sma_ratio_20",
+        label: "Close / SMA 20",
+        group: "Trend",
+        description: "Close divided by its 20-bar average.",
+        warmup: 19,
+    },
+    Spec {
+        id: "sma_ratio_50",
+        label: "Close / SMA 50",
+        group: "Trend",
+        description: "Close divided by its 50-bar average.",
+        warmup: 49,
+    },
+    Spec {
+        id: "ema_ratio_12",
+        label: "Close / EMA 12",
+        group: "Trend",
+        description: "Close divided by its 12-bar EMA.",
+        warmup: 11,
+    },
+    Spec {
+        id: "macd_hist",
+        label: "MACD histogram",
+        group: "Momentum",
+        description: "MACD line minus signal line, scaled by close.",
+        warmup: 33,
+    },
+    Spec {
+        id: "rsi_14",
+        label: "RSI 14",
+        group: "Momentum",
+        description: "Relative strength index, 0-100.",
+        warmup: 14,
+    },
+    Spec {
+        id: "roc_10",
+        label: "Rate of change 10",
+        group: "Momentum",
+        description: "Percent change over 10 bars.",
+        warmup: 10,
+    },
+    Spec {
+        id: "vol_10",
+        label: "Volatility 10",
+        group: "Volatility",
+        description: "Std-dev of 1-bar returns over 10 bars.",
+        warmup: 10,
+    },
+    Spec {
+        id: "vol_20",
+        label: "Volatility 20",
+        group: "Volatility",
+        description: "Std-dev of 1-bar returns over 20 bars.",
+        warmup: 20,
+    },
+    Spec {
+        id: "atr_pct_14",
+        label: "ATR 14 %",
+        group: "Volatility",
+        description: "Average true range as a share of close.",
+        warmup: 14,
+    },
+    Spec {
+        id: "bb_pos_20",
+        label: "Bollinger position",
+        group: "Volatility",
+        description: "Where close sits between the 20-bar bands (0-1).",
+        warmup: 19,
+    },
+    Spec {
+        id: "vol_ratio_20",
+        label: "Volume / avg 20",
+        group: "Volume",
+        description: "Volume divided by its 20-bar average.",
+        warmup: 19,
+    },
 ];
 
 /// The feature catalog, in display order.
@@ -120,7 +210,10 @@ struct Series {
 impl Series {
     fn from_bars(bars: &[OHLCV]) -> Result<Self, String> {
         for (i, b) in bars.iter().enumerate() {
-            let ok = [b.open, b.high, b.low, b.close].iter().all(|v| v.is_finite()) && b.close > 0.0;
+            let ok = [b.open, b.high, b.low, b.close]
+                .iter()
+                .all(|v| v.is_finite())
+                && b.close > 0.0;
             if !ok {
                 return Err(format!(
                     "bad price data at bar {i} ({}): open/high/low/close must be finite and close must be > 0",
@@ -163,7 +256,13 @@ fn ratio(a: f64, b: f64) -> f64 {
 
 fn returns_over(close: &[f64], n: usize) -> Vec<f64> {
     (0..close.len())
-        .map(|i| if i >= n { ratio(close[i], close[i - n]) - 1.0 } else { f64::NAN })
+        .map(|i| {
+            if i >= n {
+                ratio(close[i], close[i - n]) - 1.0
+            } else {
+                f64::NAN
+            }
+        })
         .collect()
 }
 
@@ -195,7 +294,9 @@ fn catalog_column(id: &str, s: &Series) -> Option<Vec<f64>> {
             (0..n).map(|i| ratio(c[i], m[i])).collect()
         }
         "macd_hist" => {
-            let h = ind::macd(c, 12, 26, 9).map(|r| r.histogram).unwrap_or_default();
+            let h = ind::macd(c, 12, 26, 9)
+                .map(|r| r.histogram)
+                .unwrap_or_default();
             let h = place(n, 33, &h);
             (0..n).map(|i| ratio(h[i], c[i])).collect()
         }
@@ -270,7 +371,9 @@ fn legacy_column(name: &str, s: &Series) -> Option<Vec<f64>> {
         "high" => s.high.clone(),
         "low" => s.low.clone(),
         "volume" => s.volume.clone(),
-        "volume_lag_1" => (0..n).map(|i| if i >= 1 { s.volume[i - 1] } else { f64::NAN }).collect(),
+        "volume_lag_1" => (0..n)
+            .map(|i| if i >= 1 { s.volume[i - 1] } else { f64::NAN })
+            .collect(),
         "sma_5" => place(n, 4, &ind::sma(c, 5).unwrap_or_default()),
         "sma_20" => place(n, 19, &ind::sma(c, 20).unwrap_or_default()),
         "sma_50" => place(n, 49, &ind::sma(c, 50).unwrap_or_default()),
@@ -281,7 +384,9 @@ fn legacy_column(name: &str, s: &Series) -> Option<Vec<f64>> {
         "atr_14" => place(n, 14, &ind::atr(&s.high, &s.low, c, 14).unwrap_or_default()),
         "stddev_20" => place(n, 19, &ind::std_dev(c, 20).unwrap_or_default()),
         "macd_signal" => {
-            let sig = ind::macd(c, 12, 26, 9).map(|r| r.signal_line).unwrap_or_default();
+            let sig = ind::macd(c, 12, 26, 9)
+                .map(|r| r.signal_line)
+                .unwrap_or_default();
             place(n, 33, &sig)
         }
         "bb_upper" | "bb_middle" | "bb_lower" => {
@@ -305,9 +410,15 @@ enum Resolved {
     Catalog(String),
     Legacy(String),
     /// A user formula; `warmup` is its static warmup.
-    Custom { name: String, warmup: usize },
+    Custom {
+        name: String,
+        warmup: usize,
+    },
     /// `base` shifted back by `lag` bars.
-    Lag { base: Box<Resolved>, lag: usize },
+    Lag {
+        base: Box<Resolved>,
+        lag: usize,
+    },
 }
 
 impl Resolved {
@@ -340,12 +451,19 @@ fn resolve(name: &str, customs: &Customs) -> Result<Resolved, String> {
     if let Some(pos) = name.rfind("_lag") {
         let (base, digits) = (&name[..pos], &name[pos + 4..]);
         if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) {
-            let lag: usize = digits.parse().map_err(|_| format!("feature `{name}`: lag is too large"))?;
+            let lag: usize = digits
+                .parse()
+                .map_err(|_| format!("feature `{name}`: lag is too large"))?;
             if lag == 0 || lag > MAX_LAG {
-                return Err(format!("feature `{name}`: lag must be between 1 and {MAX_LAG}"));
+                return Err(format!(
+                    "feature `{name}`: lag must be between 1 and {MAX_LAG}"
+                ));
             }
             let inner = resolve_base(base, customs).ok_or_else(|| unknown_feature(name))?;
-            return Ok(Resolved::Lag { base: Box::new(inner), lag });
+            return Ok(Resolved::Lag {
+                base: Box::new(inner),
+                lag,
+            });
         }
     }
     Err(unknown_feature(name))
@@ -358,9 +476,10 @@ fn resolve_base(name: &str, customs: &Customs) -> Option<Resolved> {
     if legacy_warmup(name).is_some() {
         return Some(Resolved::Legacy(name.to_string()));
     }
-    customs
-        .get(name)
-        .map(|c| Resolved::Custom { name: name.to_string(), warmup: c.compiled.warmup })
+    customs.get(name).map(|c| Resolved::Custom {
+        name: name.to_string(),
+        warmup: c.compiled.warmup,
+    })
 }
 
 fn unknown_feature(name: &str) -> String {
@@ -394,10 +513,14 @@ pub fn validate_custom_name(name: &str) -> Result<(), String> {
         ));
     }
     if is_catalog_feature(name) {
-        return Err(format!("custom feature name `{name}` is already a catalog feature; choose another name"));
+        return Err(format!(
+            "custom feature name `{name}` is already a catalog feature; choose another name"
+        ));
     }
     if legacy_warmup(name).is_some() || RESERVED_NAMES.contains(&name) {
-        return Err(format!("custom feature name `{name}` is reserved; choose another name"));
+        return Err(format!(
+            "custom feature name `{name}` is reserved; choose another name"
+        ));
     }
     if let Some(pos) = name.rfind("_lag") {
         let digits = &name[pos + 4..];
@@ -425,7 +548,10 @@ impl Customs {
     /// formula errors, the character position.
     pub fn new(custom: &[CustomFeatureDto]) -> Result<Customs, String> {
         if custom.len() > MAX_CUSTOM_FEATURES {
-            return Err(format!("too many custom features ({}); the limit is {MAX_CUSTOM_FEATURES}", custom.len()));
+            return Err(format!(
+                "too many custom features ({}); the limit is {MAX_CUSTOM_FEATURES}",
+                custom.len()
+            ));
         }
         let mut items: Vec<(String, Custom)> = Vec::new();
         for c in custom {
@@ -433,8 +559,8 @@ impl Customs {
             if items.iter().any(|(n, _)| *n == c.name) {
                 return Err(format!("custom feature `{}` is defined twice", c.name));
             }
-            let compiled =
-                ml_expr::compile(&c.expr).map_err(|e| format!("custom feature `{}`: {e}", c.name))?;
+            let compiled = ml_expr::compile(&c.expr)
+                .map_err(|e| format!("custom feature `{}`: {e}", c.name))?;
             items.push((c.name.clone(), Custom { compiled }));
         }
         Ok(Customs { items })
@@ -464,7 +590,9 @@ impl Customs {
 
 /// Custom features and context symbols recorded in a model's metadata JSON (`custom_features`:
 /// `[{name, expr}]`, `context_symbols`: `["SPY"]`). Both are optional; older models have neither.
-pub fn custom_spec_from_metadata(raw: &serde_json::Value) -> Result<(Vec<CustomFeatureDto>, Vec<String>), String> {
+pub fn custom_spec_from_metadata(
+    raw: &serde_json::Value,
+) -> Result<(Vec<CustomFeatureDto>, Vec<String>), String> {
     let custom = match raw.get("custom_features") {
         None | Some(serde_json::Value::Null) => Vec::new(),
         Some(v) => serde_json::from_value(v.clone())
@@ -494,7 +622,10 @@ pub fn normalize_symbols(symbols: &[String]) -> Result<Vec<String>, String> {
         }
     }
     if out.len() > MAX_CONTEXT_SYMBOLS {
-        return Err(format!("too many context symbols ({}); the limit is {MAX_CONTEXT_SYMBOLS}", out.len()));
+        return Err(format!(
+            "too many context symbols ({}); the limit is {MAX_CONTEXT_SYMBOLS}",
+            out.len()
+        ));
     }
     Ok(out)
 }
@@ -542,7 +673,10 @@ pub fn model_matrix_compiled(
     customs: &Customs,
     context: &Context,
 ) -> Result<Vec<Vec<f64>>, String> {
-    let resolved: Vec<Resolved> = names.iter().map(|n| resolve(n, customs)).collect::<Result<_, _>>()?;
+    let resolved: Vec<Resolved> = names
+        .iter()
+        .map(|n| resolve(n, customs))
+        .collect::<Result<_, _>>()?;
     let series = Series::from_bars(bars)?;
     let n = series.len();
 
@@ -561,7 +695,10 @@ pub fn model_matrix_compiled(
             Resolved::Legacy(name) => legacy_column(name, &series),
             Resolved::Custom { name, .. } => {
                 let c = customs.get(name).ok_or_else(|| unknown_feature(name))?;
-                Some(ml_expr::evaluate(&c.compiled, bars, context).map_err(|e| format!("custom feature `{name}`: {e}"))?)
+                Some(
+                    ml_expr::evaluate(&c.compiled, bars, context)
+                        .map_err(|e| format!("custom feature `{name}`: {e}"))?,
+                )
             }
             Resolved::Lag { .. } => None,
         }
@@ -572,7 +709,11 @@ pub fn model_matrix_compiled(
     let mut rows = vec![vec![f64::NAN; names.len()]; n];
     for (j, r) in resolved.iter().enumerate() {
         let col = &bases[&r.base_key()];
-        let lag = if let Resolved::Lag { lag, .. } = r { *lag } else { 0 };
+        let lag = if let Resolved::Lag { lag, .. } = r {
+            *lag
+        } else {
+            0
+        };
         for i in lag..n {
             rows[i][j] = col[i - lag];
         }
@@ -592,7 +733,11 @@ pub fn compute_matrix(bars: &[OHLCV], feature_ids: &[String]) -> Result<Vec<Vec<
 }
 
 /// Feature values of the newest bar as name -> value, failing when any is not yet defined.
-pub fn latest_features(bars: &[OHLCV], names: &[String], symbol: &str) -> Result<HashMap<String, f64>, String> {
+pub fn latest_features(
+    bars: &[OHLCV],
+    names: &[String],
+    symbol: &str,
+) -> Result<HashMap<String, f64>, String> {
     latest_features_with(bars, names, &[], &Context::new(), symbol)
 }
 
@@ -630,7 +775,10 @@ pub fn latest_features_with(
 
 /// The symbols to load for scoring: the model's recorded context symbols plus anything a formula
 /// reads, so a model whose metadata lost a context symbol still gets its data.
-pub fn context_symbols_needed(custom: &[CustomFeatureDto], recorded: &[String]) -> Result<Vec<String>, String> {
+pub fn context_symbols_needed(
+    custom: &[CustomFeatureDto],
+    recorded: &[String],
+) -> Result<Vec<String>, String> {
     let mut out = normalize_symbols(recorded)?;
     for s in referenced_symbols(custom)? {
         if !out.contains(&s) {
@@ -764,8 +912,21 @@ pub(crate) mod tests {
     fn catalog_has_the_fifteen_contract_ids() {
         let got: Vec<String> = catalog().into_iter().map(|f| f.id).collect();
         let want = [
-            "ret_1", "ret_5", "ret_10", "range_pct", "sma_ratio_20", "sma_ratio_50", "ema_ratio_12",
-            "macd_hist", "rsi_14", "roc_10", "vol_10", "vol_20", "atr_pct_14", "bb_pos_20", "vol_ratio_20",
+            "ret_1",
+            "ret_5",
+            "ret_10",
+            "range_pct",
+            "sma_ratio_20",
+            "sma_ratio_50",
+            "ema_ratio_12",
+            "macd_hist",
+            "rsi_14",
+            "roc_10",
+            "vol_10",
+            "vol_20",
+            "atr_pct_14",
+            "bb_pos_20",
+            "vol_ratio_20",
         ];
         assert_eq!(got, want);
     }
@@ -777,7 +938,11 @@ pub(crate) mod tests {
         for (j, def) in catalog().iter().enumerate() {
             let nan_count = m.iter().take_while(|r| r[j].is_nan()).count();
             assert_eq!(nan_count, def.warmup_bars, "leading NaNs of {}", def.id);
-            assert!(m.iter().skip(def.warmup_bars).all(|r| r[j].is_finite()), "{} has a NaN after warmup", def.id);
+            assert!(
+                m.iter().skip(def.warmup_bars).all(|r| r[j].is_finite()),
+                "{} has a NaN after warmup",
+                def.id
+            );
         }
     }
 
@@ -786,8 +951,18 @@ pub(crate) mod tests {
         // Close 100, 101, ..., 129 (30 bars): every simple quantity can be computed by hand.
         let closes: Vec<f64> = (0..30).map(|i| 100.0 + i as f64).collect();
         let bars = bars_from_closes(&closes);
-        let names: Vec<String> = ["ret_1", "ret_5", "range_pct", "sma_ratio_20", "roc_10", "rsi_14", "bb_pos_20"]
-            .iter().map(|s| s.to_string()).collect();
+        let names: Vec<String> = [
+            "ret_1",
+            "ret_5",
+            "range_pct",
+            "sma_ratio_20",
+            "roc_10",
+            "rsi_14",
+            "bb_pos_20",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         let m = compute_matrix(&bars, &names).unwrap();
         let last = m.last().unwrap();
         assert!((last[0] - 129.0 / 128.0 + 1.0).abs() < 1e-12, "ret_1");
@@ -795,8 +970,15 @@ pub(crate) mod tests {
         assert!((last[2] - 2.0 / 129.0).abs() < 1e-12, "range_pct");
         let sma20: f64 = (110..=129).map(|v| v as f64).sum::<f64>() / 20.0;
         assert!((last[3] - 129.0 / sma20).abs() < 1e-12, "sma_ratio_20");
-        assert!((last[4] - (129.0 - 119.0) / 119.0 * 100.0).abs() < 1e-9, "roc_10");
-        assert!(last[5] > 99.0, "rsi of a monotone rise is saturated, got {}", last[5]);
+        assert!(
+            (last[4] - (129.0 - 119.0) / 119.0 * 100.0).abs() < 1e-9,
+            "roc_10"
+        );
+        assert!(
+            last[5] > 99.0,
+            "rsi of a monotone rise is saturated, got {}",
+            last[5]
+        );
         // Close above the upper half of its own band on a straight line.
         assert!(last[6] > 0.5 && last[6] < 1.0, "bb_pos_20 = {}", last[6]);
     }
@@ -806,7 +988,9 @@ pub(crate) mod tests {
         let bars = synthetic_bars(40);
         let m = compute_matrix(&bars, &["vol_10".to_string()]).unwrap();
         let i = 30;
-        let r: Vec<f64> = (i - 9..=i).map(|k| bars[k].close / bars[k - 1].close - 1.0).collect();
+        let r: Vec<f64> = (i - 9..=i)
+            .map(|k| bars[k].close / bars[k - 1].close - 1.0)
+            .collect();
         let mean = r.iter().sum::<f64>() / 10.0;
         let sd = (r.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / 10.0).sqrt();
         assert!((m[i][0] - sd).abs() < 1e-12);
@@ -842,12 +1026,18 @@ pub(crate) mod tests {
     #[test]
     fn lag_features_take_the_value_n_bars_back() {
         let bars = synthetic_bars(120);
-        let names: Vec<String> = ["ret_5", "ret_5_lag3"].iter().map(|s| s.to_string()).collect();
+        let names: Vec<String> = ["ret_5", "ret_5_lag3"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         let m = model_matrix(&bars, &names).unwrap();
         for i in 8..120 {
             assert_eq!(m[i][1], m[i - 3][0]);
         }
-        assert!(m[7][1].is_nan(), "ret_5 first exists at bar 5, so its lag 3 first exists at bar 8");
+        assert!(
+            m[7][1].is_nan(),
+            "ret_5 first exists at bar 5, so its lag 3 first exists at bar 8"
+        );
         assert_eq!(required_bars(&names).unwrap(), 9);
     }
 
@@ -855,16 +1045,40 @@ pub(crate) mod tests {
     fn legacy_names_keep_working() {
         let bars = synthetic_bars(120);
         let names: Vec<String> = [
-            "sma_20", "sma_50", "ema_12", "ema_26", "rsi_14", "macd_signal", "bb_upper", "bb_lower", "atr_14",
-            "volume_lag_1", "close", "open", "high", "low", "volume", "volume_lag1",
+            "sma_20",
+            "sma_50",
+            "ema_12",
+            "ema_26",
+            "rsi_14",
+            "macd_signal",
+            "bb_upper",
+            "bb_lower",
+            "atr_14",
+            "volume_lag_1",
+            "close",
+            "open",
+            "high",
+            "low",
+            "volume",
+            "volume_lag1",
         ]
-        .iter().map(|s| s.to_string()).collect();
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         let m = model_matrix(&bars, &names).unwrap();
         let last = m.last().unwrap();
         assert!(last.iter().all(|v| v.is_finite()));
         let i = 119;
-        assert_eq!(last[9], bars[i - 1].volume as f64, "volume_lag_1 is the previous bar's volume");
-        assert_eq!(last[15], bars[i - 1].volume as f64, "volume_lag1 is a lag of volume");
+        assert_eq!(
+            last[9],
+            bars[i - 1].volume as f64,
+            "volume_lag_1 is the previous bar's volume"
+        );
+        assert_eq!(
+            last[15],
+            bars[i - 1].volume as f64,
+            "volume_lag1 is a lag of volume"
+        );
         assert_eq!(last[10], bars[i].close);
         let sma20 = bars[i - 19..=i].iter().map(|b| b.close).sum::<f64>() / 20.0;
         assert!((last[0] - sma20).abs() < 1e-9);
@@ -886,7 +1100,10 @@ pub(crate) mod tests {
     fn latest_features_names_the_feature_that_is_not_ready() {
         let bars = synthetic_bars(30);
         let err = latest_features(&bars, &["sma_ratio_50".to_string()], "TEST").unwrap_err();
-        assert!(err.contains("sma_ratio_50") && err.contains("TEST"), "{err}");
+        assert!(
+            err.contains("sma_ratio_50") && err.contains("TEST"),
+            "{err}"
+        );
         assert!(latest_features(&bars, &["sma_ratio_20".to_string()], "TEST").is_ok());
     }
 
@@ -909,7 +1126,13 @@ pub(crate) mod tests {
     // ── Custom features ──────────────────────────────────────────────
 
     fn custom(items: &[(&str, &str)]) -> Vec<CustomFeatureDto> {
-        items.iter().map(|(n, e)| CustomFeatureDto { name: n.to_string(), expr: e.to_string() }).collect()
+        items
+            .iter()
+            .map(|(n, e)| CustomFeatureDto {
+                name: n.to_string(),
+                expr: e.to_string(),
+            })
+            .collect()
     }
 
     fn names(items: &[&str]) -> Vec<String> {
@@ -937,11 +1160,24 @@ pub(crate) mod tests {
     #[test]
     fn custom_columns_use_the_exact_name_and_equal_a_direct_evaluation() {
         let bars = synthetic_bars(150);
-        let cf = custom(&[("mom5", "close / shift(close, 5) - 1"), ("trend", "close > sma(close, 20)")]);
+        let cf = custom(&[
+            ("mom5", "close / shift(close, 5) - 1"),
+            ("trend", "close > sma(close, 20)"),
+        ]);
         let wanted = names(&["ret_1", "mom5", "trend", "mom5_lag3"]);
         let m = model_matrix_with(&bars, &wanted, &cf, &Context::new()).unwrap();
-        let direct = ml_expr::evaluate(&ml_expr::compile(&cf[0].expr).unwrap(), &bars, &Context::new()).unwrap();
-        let trend = ml_expr::evaluate(&ml_expr::compile(&cf[1].expr).unwrap(), &bars, &Context::new()).unwrap();
+        let direct = ml_expr::evaluate(
+            &ml_expr::compile(&cf[0].expr).unwrap(),
+            &bars,
+            &Context::new(),
+        )
+        .unwrap();
+        let trend = ml_expr::evaluate(
+            &ml_expr::compile(&cf[1].expr).unwrap(),
+            &bars,
+            &Context::new(),
+        )
+        .unwrap();
         for i in 0..bars.len() {
             let eq = |a: f64, b: f64| (a.is_nan() && b.is_nan()) || a == b;
             assert!(eq(m[i][1], direct[i]), "mom5 at {i}");
@@ -950,14 +1186,25 @@ pub(crate) mod tests {
                 assert!(eq(m[i][3], direct[i - 3]), "mom5_lag3 at {i}");
             }
         }
-        assert!(m[7][3].is_nan() && m[8][3].is_finite(), "lag 3 of a warmup-5 feature first exists at bar 8");
+        assert!(
+            m[7][3].is_nan() && m[8][3].is_finite(),
+            "lag 3 of a warmup-5 feature first exists at bar 8"
+        );
         // The catalog column is unchanged by the presence of custom ones.
         let plain = model_matrix(&bars, &names(&["ret_1"])).unwrap();
         for i in 0..bars.len() {
             assert!((plain[i][0].is_nan() && m[i][0].is_nan()) || plain[i][0] == m[i][0]);
         }
-        assert_eq!(required_bars_with(&names(&["mom5", "mom5_lag3"]), &cf).unwrap(), 5 + 3 + 1, "mom5_lag3 is the deepest");
-        assert_eq!(required_bars_with(&wanted, &cf).unwrap(), 20, "trend needs the 20-bar average");
+        assert_eq!(
+            required_bars_with(&names(&["mom5", "mom5_lag3"]), &cf).unwrap(),
+            5 + 3 + 1,
+            "mom5_lag3 is the deepest"
+        );
+        assert_eq!(
+            required_bars_with(&wanted, &cf).unwrap(),
+            20,
+            "trend needs the 20-bar average"
+        );
         assert_eq!(required_bars_with(&names(&["trend"]), &cf).unwrap(), 20);
     }
 
@@ -971,9 +1218,14 @@ pub(crate) mod tests {
         // Bar 5: SPY has bars 0,1,3,4,5 (2 is missing); bar 5 exists. Bar 8 is missing, so the
         // value of bar 7 is used.
         let spy = &ctx["SPY"];
-        let at = |t: chrono::DateTime<chrono::Utc>| spy.iter().filter(|b| b.time <= t).last().unwrap().close;
+        let at = |t: chrono::DateTime<chrono::Utc>| {
+            spy.iter().filter(|b| b.time <= t).last().unwrap().close
+        };
         assert!((m[5][0] - bars[5].close / at(bars[5].time)).abs() < 1e-12);
-        assert!((m[8][0] - bars[8].close / at(bars[7].time)).abs() < 1e-12, "forward-filled from bar 7");
+        assert!(
+            (m[8][0] - bars[8].close / at(bars[7].time)).abs() < 1e-12,
+            "forward-filled from bar 7"
+        );
     }
 
     #[test]
@@ -982,7 +1234,8 @@ pub(crate) mod tests {
         let cf = custom(&[("rel", "close / other(\"QQQ\", \"close\")")]);
         let err = model_matrix_with(&bars, &names(&["rel"]), &cf, &Context::new()).unwrap_err();
         assert!(err.contains("`rel`") && err.contains("QQQ"), "{err}");
-        let err = latest_features_with(&bars, &names(&["rel"]), &cf, &Context::new(), "AAA").unwrap_err();
+        let err =
+            latest_features_with(&bars, &names(&["rel"]), &cf, &Context::new(), "AAA").unwrap_err();
         assert!(err.contains("QQQ"), "{err}");
     }
 
@@ -992,30 +1245,50 @@ pub(crate) mod tests {
             assert!(validate_custom_name(ok).is_ok(), "{ok}");
         }
         for bad in [
-            "", "Mom", "1abc", "_x", "a-b", "a b", "naïve", &format!("a{}", "b".repeat(41)),
-            "ret_1",        // catalog id
-            "rsi_14",       // catalog id and legacy
-            "close",        // legacy column
-            "sma_20",       // legacy column
-            "fwd_ret", "target", "time", "symbol", // dataset columns
-            "x_lag3",       // looks like a lag
+            "",
+            "Mom",
+            "1abc",
+            "_x",
+            "a-b",
+            "a b",
+            "naïve",
+            &format!("a{}", "b".repeat(41)),
+            "ret_1",  // catalog id
+            "rsi_14", // catalog id and legacy
+            "close",  // legacy column
+            "sma_20", // legacy column
+            "fwd_ret",
+            "target",
+            "time",
+            "symbol", // dataset columns
+            "x_lag3", // looks like a lag
             "ret_1_lag2",
         ] {
             assert!(validate_custom_name(bad).is_err(), "{bad}");
         }
-        assert!(validate_custom_name("x_lagged").is_ok(), "only _lag<digits> is reserved");
+        assert!(
+            validate_custom_name("x_lagged").is_ok(),
+            "only _lag<digits> is reserved"
+        );
     }
 
     #[test]
     fn custom_set_validation_reports_the_feature_and_position() {
-        let e = Customs::new(&custom(&[("a", "close"), ("a", "open")])).err().unwrap();
+        let e = Customs::new(&custom(&[("a", "close"), ("a", "open")]))
+            .err()
+            .unwrap();
         assert!(e.contains("`a`") && e.contains("twice"), "{e}");
-        let e = Customs::new(&custom(&[("good", "close"), ("bad", "close +")])).err().unwrap();
+        let e = Customs::new(&custom(&[("good", "close"), ("bad", "close +")]))
+            .err()
+            .unwrap();
         assert!(e.contains("`bad`") && e.contains("character 8"), "{e}");
         let e = Customs::new(&custom(&[("ret_5", "close")])).err().unwrap();
         assert!(e.contains("catalog"), "{e}");
         let many: Vec<CustomFeatureDto> = (0..=MAX_CUSTOM_FEATURES)
-            .map(|i| CustomFeatureDto { name: format!("f{i}"), expr: "close".into() })
+            .map(|i| CustomFeatureDto {
+                name: format!("f{i}"),
+                expr: "close".into(),
+            })
             .collect();
         assert!(Customs::new(&many).err().unwrap().contains("too many"));
         assert!(Customs::new(&many[..MAX_CUSTOM_FEATURES]).is_ok());
@@ -1025,18 +1298,25 @@ pub(crate) mod tests {
     fn a_lag_of_an_unknown_name_is_still_unknown() {
         let bars = synthetic_bars(60);
         let cf = custom(&[("mom", "ret(close, 3)")]);
-        let err = model_matrix_with(&bars, &names(&["nope_lag2"]), &cf, &Context::new()).unwrap_err();
+        let err =
+            model_matrix_with(&bars, &names(&["nope_lag2"]), &cf, &Context::new()).unwrap_err();
         assert!(err.contains("`nope_lag2`"), "{err}");
         // Without the custom definition the same name is unknown, with a message that says so.
         let err = model_matrix(&bars, &names(&["mom"])).unwrap_err();
-        assert!(err.contains("`mom`") && err.contains("custom feature"), "{err}");
+        assert!(
+            err.contains("`mom`") && err.contains("custom feature"),
+            "{err}"
+        );
     }
 
     #[test]
     fn latest_features_with_custom_and_context_matches_the_matrix_row() {
         let bars = synthetic_bars(160);
         let ctx = spy_context(160);
-        let cf = custom(&[("rel", "ret(close, 3) - ret(other('SPY', 'close'), 3)"), ("z", "zscore(close, 30)")]);
+        let cf = custom(&[
+            ("rel", "ret(close, 3) - ret(other('SPY', 'close'), 3)"),
+            ("z", "zscore(close, 30)"),
+        ]);
         let wanted = names(&["rel", "z", "rel_lag2", "rsi_14"]);
         let latest = latest_features_with(&bars, &wanted, &cf, &ctx, "AAA").unwrap();
         let m = model_matrix_with(&bars, &wanted, &cf, &ctx).unwrap();
@@ -1049,7 +1329,10 @@ pub(crate) mod tests {
 
     #[test]
     fn context_symbols_needed_merges_recorded_and_referenced() {
-        let cf = custom(&[("a", "other('qqq', 'close')"), ("b", "other('SPY', 'open')")]);
+        let cf = custom(&[
+            ("a", "other('qqq', 'close')"),
+            ("b", "other('SPY', 'open')"),
+        ]);
         let got = context_symbols_needed(&cf, &names(&["spy", "IWM"])).unwrap();
         assert_eq!(got, vec!["SPY", "IWM", "QQQ"]);
         assert!(context_symbols_needed(&[], &[]).unwrap().is_empty());
@@ -1063,7 +1346,11 @@ pub(crate) mod tests {
         let main_last = synthetic_bars(100).last().unwrap().time;
         let mut ctx = spy_context(100);
         assert!(check_context_fresh(&ctx, main_last, Duration::days(6)).is_ok());
-        let stale: Vec<OHLCV> = ctx["SPY"].iter().filter(|b| b.time < main_last - Duration::days(30)).cloned().collect();
+        let stale: Vec<OHLCV> = ctx["SPY"]
+            .iter()
+            .filter(|b| b.time < main_last - Duration::days(30))
+            .cloned()
+            .collect();
         ctx.insert("SPY".into(), stale);
         let err = check_context_fresh(&ctx, main_last, Duration::days(6)).unwrap_err();
         assert!(err.contains("SPY") && err.contains("stale"), "{err}");
@@ -1075,7 +1362,10 @@ pub(crate) mod tests {
     fn custom_features_have_no_lookahead() {
         let bars = synthetic_bars(160);
         let ctx = spy_context(160);
-        let cf = custom(&[("a", "ema(close, 8) / sma(close, 30) - 1"), ("b", "ret(other('SPY', 'close'), 2)")]);
+        let cf = custom(&[
+            ("a", "ema(close, 8) / sma(close, 30) - 1"),
+            ("b", "ret(other('SPY', 'close'), 2)"),
+        ]);
         let wanted = names(&["a", "b", "a_lag4"]);
         let base = model_matrix_with(&bars, &wanted, &cf, &ctx).unwrap();
         let cut = 90;
@@ -1086,13 +1376,21 @@ pub(crate) mod tests {
             b.high = b.close * 1.1;
             b.low = b.close * 0.9;
         }
-        for b in p_ctx.get_mut("SPY").unwrap().iter_mut().filter(|b| b.time > bars[cut].time) {
+        for b in p_ctx
+            .get_mut("SPY")
+            .unwrap()
+            .iter_mut()
+            .filter(|b| b.time > bars[cut].time)
+        {
             b.close *= 0.4;
         }
         let other = model_matrix_with(&p, &wanted, &cf, &p_ctx).unwrap();
         for i in 0..=cut {
             for j in 0..3 {
-                assert!((base[i][j].is_nan() && other[i][j].is_nan()) || base[i][j] == other[i][j], "col {j} bar {i}");
+                assert!(
+                    (base[i][j].is_nan() && other[i][j].is_nan()) || base[i][j] == other[i][j],
+                    "col {j} bar {i}"
+                );
             }
         }
     }
@@ -1109,8 +1407,16 @@ pub(crate) mod tests {
         assert_eq!(c, custom(&[("m", "ret(close, 3)")]));
         assert_eq!(s, vec!["SPY"]);
         let bad = serde_json::json!({"custom_features": "nope"});
-        assert!(custom_spec_from_metadata(&bad).unwrap_err().contains("custom_features"));
-        assert_eq!(custom_spec_from_metadata(&serde_json::json!({"custom_features": null})).unwrap().0.len(), 0);
+        assert!(custom_spec_from_metadata(&bad)
+            .unwrap_err()
+            .contains("custom_features"));
+        assert_eq!(
+            custom_spec_from_metadata(&serde_json::json!({"custom_features": null}))
+                .unwrap()
+                .0
+                .len(),
+            0
+        );
     }
 }
 
@@ -1119,23 +1425,38 @@ mod narrow_tests {
     use super::*;
 
     fn cf(name: &str, expr: &str) -> CustomFeatureDto {
-        CustomFeatureDto { name: name.into(), expr: expr.into() }
+        CustomFeatureDto {
+            name: name.into(),
+            expr: expr.into(),
+        }
     }
 
     #[test]
     fn unused_formulas_and_their_context_symbols_are_dropped() {
-        let custom = vec![cf("rel_qqq", "close / other(\"QQQ\", \"close\")"), cf("mom", "ret(close, 5)")];
+        let custom = vec![
+            cf("rel_qqq", "close / other(\"QQQ\", \"close\")"),
+            cf("mom", "ret(close, 5)"),
+        ];
         let recorded = vec!["QQQ".to_string(), "SPY".to_string()];
         // The model was trained on a subset that excludes rel_qqq.
         let names = vec!["ret_1".to_string(), "mom".to_string()];
         let (used, symbols) = narrow_to_used(&custom, &recorded, &names).unwrap();
-        assert_eq!(used.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["mom"]);
-        assert!(symbols.is_empty(), "no used formula reads another symbol: {symbols:?}");
+        assert_eq!(
+            used.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["mom"]
+        );
+        assert!(
+            symbols.is_empty(),
+            "no used formula reads another symbol: {symbols:?}"
+        );
     }
 
     #[test]
     fn a_used_formula_keeps_exactly_the_symbols_it_reads() {
-        let custom = vec![cf("rel_qqq", "close / other(\"QQQ\", \"close\")"), cf("mom", "ret(close, 5)")];
+        let custom = vec![
+            cf("rel_qqq", "close / other(\"QQQ\", \"close\")"),
+            cf("mom", "ret(close, 5)"),
+        ];
         let names = vec!["rel_qqq".to_string()];
         let (used, symbols) = narrow_to_used(&custom, &["SPY".to_string()], &names).unwrap();
         assert_eq!(used.len(), 1);
@@ -1147,8 +1468,12 @@ mod narrow_tests {
         let custom = vec![cf("mom", "ret(close, 5)"), cf("mom2", "ret(close, 9)")];
         let names = vec!["mom_lag3".to_string()];
         let (used, _) = narrow_to_used(&custom, &[], &names).unwrap();
-        assert_eq!(used.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["mom"]);
-        let (none, _) = narrow_to_used(&custom, &[], &["mom_lagx".to_string(), "mom20".to_string()]).unwrap();
+        assert_eq!(
+            used.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["mom"]
+        );
+        let (none, _) =
+            narrow_to_used(&custom, &[], &["mom_lagx".to_string(), "mom20".to_string()]).unwrap();
         assert!(none.is_empty());
     }
 }

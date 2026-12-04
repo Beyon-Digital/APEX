@@ -248,7 +248,16 @@ pub async fn delete_automation(id: String, state: State<'_, AppState>) -> Result
     let removed = with_actor("user", || state.automations.remove_rule(&id));
     // Deleting a rule that was already gone changed nothing, so it is not logged.
     if removed {
-        crate::activity::record(&state, "user", "automation.delete", "automation", &id, &format!("Deleted automation {label}"), true, None);
+        crate::activity::record(
+            &state,
+            "user",
+            "automation.delete",
+            "automation",
+            &id,
+            &format!("Deleted automation {label}"),
+            true,
+            None,
+        );
     }
     Ok(removed)
 }
@@ -264,7 +273,16 @@ pub async fn set_automation_enabled(
     let changed = with_actor("user", || state.automations.set_enabled(&id, enabled));
     if changed {
         let verb = if enabled { "Enabled" } else { "Disabled" };
-        crate::activity::record(&state, "user", "automation.toggle", "automation", &id, &format!("{verb} automation {label}"), true, None);
+        crate::activity::record(
+            &state,
+            "user",
+            "automation.toggle",
+            "automation",
+            &id,
+            &format!("{verb} automation {label}"),
+            true,
+            None,
+        );
     }
     Ok(changed)
 }
@@ -404,7 +422,11 @@ fn plan_rule_order(
 }
 
 /// The order a rule sends for a planned intent.
-fn rule_order_request(rule: &AutomationRule, intent: signal_policy::Intent, quantity: f64) -> NewOrderRequest {
+fn rule_order_request(
+    rule: &AutomationRule,
+    intent: signal_policy::Intent,
+    quantity: f64,
+) -> NewOrderRequest {
     NewOrderRequest {
         symbol: Symbol(rule.symbol.clone()),
         side: intent.side(),
@@ -567,14 +589,22 @@ async fn run_rule_inner(
     // The rule's current ledger version and hash, and its model, travel with the order.
     let source = crate::order_audit::automation_source(None, &rule.id, &rule.model_id);
     match state
-        .guarded_submit_with(order, &rule.broker_id, crate::state::LiveAuth::Unattended, Some(source))
+        .guarded_submit_with(
+            order,
+            &rule.broker_id,
+            crate::state::LiveAuth::Unattended,
+            Some(source),
+        )
         .await
     {
         Ok(id) => {
             state.automations.record_order(&rule.id);
             *attempt = Some(OrderAttempt {
                 ok: true,
-                summary: format!("{side_label} {quantity} {} {} via {} (order {})", rule.symbol, rule.broker_id, rule.name, id.0),
+                summary: format!(
+                    "{side_label} {quantity} {} {} via {} (order {})",
+                    rule.symbol, rule.broker_id, rule.name, id.0
+                ),
                 details: None,
             });
             format!(
@@ -590,7 +620,10 @@ async fn run_rule_inner(
         Err(e) => {
             *attempt = Some(OrderAttempt {
                 ok: false,
-                summary: format!("Order rejected: {side_label} {quantity} {} {} via {}", rule.symbol, rule.broker_id, rule.name),
+                summary: format!(
+                    "Order rejected: {side_label} {quantity} {} {} via {}",
+                    rule.symbol, rule.broker_id, rule.name
+                ),
                 details: Some(e.to_string()),
             });
             format!("order rejected: {e}")
@@ -663,7 +696,10 @@ pub fn new_engine(data_dir: &std::path::Path) -> Arc<AutomationEngine> {
     new_engine_with(data_dir, crate::ledger::global().cloned())
 }
 
-pub(crate) fn new_engine_with(data_dir: &std::path::Path, ledger: Option<Ledger>) -> Arc<AutomationEngine> {
+pub(crate) fn new_engine_with(
+    data_dir: &std::path::Path,
+    ledger: Option<Ledger>,
+) -> Arc<AutomationEngine> {
     let engine = Arc::new(AutomationEngine::new(data_dir.join("automations.json")));
     match ledger {
         Some(ledger) => {
@@ -673,7 +709,9 @@ pub(crate) fn new_engine_with(data_dir: &std::path::Path, ledger: Option<Ledger>
             }
             engine.set_version_hook(Arc::new(LedgerRuleHook { ledger }));
         }
-        None => tracing::error!("the audit ledger is not open; automation changes will not be versioned"),
+        None => tracing::error!(
+            "the audit ledger is not open; automation changes will not be versioned"
+        ),
     }
     engine
 }
@@ -693,10 +731,17 @@ impl LedgerRuleHook {
 fn change_summary(change: &RuleChange<'_>) -> String {
     let rule = change.rule;
     match change.action {
-        "create" => format!("Created automation {}: model {} on {} ({})", rule.name, rule.model_id, rule.symbol, rule.broker_id),
+        "create" => format!(
+            "Created automation {}: model {} on {} ({})",
+            rule.name, rule.model_id, rule.symbol, rule.broker_id
+        ),
         "enable" => format!("Enabled automation {}", rule.name),
         "disable" => format!("Disabled automation {}", rule.name),
-        "allow_short" => format!("Set shorting {} for automation {}", if rule.allow_short { "on" } else { "off" }, rule.name),
+        "allow_short" => format!(
+            "Set shorting {} for automation {}",
+            if rule.allow_short { "on" } else { "off" },
+            rule.name
+        ),
         "delete" => format!("Deleted automation {}", rule.name),
         "restore" => format!("Restored automation {}", rule.name),
         other => format!("Changed automation {} ({other})", rule.name),
@@ -711,11 +756,28 @@ impl RuleVersionHook for LedgerRuleHook {
         if change.deleted {
             // A rule that never reached the ledger still gets its history before the delete marker.
             if self.ledger.head(Kind::Automation, id).is_none() {
-                self.ledger.put(Kind::Automation, id, content.as_bytes(), "system", "Recorded before deletion")?;
+                self.ledger.put(
+                    Kind::Automation,
+                    id,
+                    content.as_bytes(),
+                    "system",
+                    "Recorded before deletion",
+                )?;
             }
-            return self.ledger.tombstone(Kind::Automation, id, &change.actor, &summary).map(|_| ());
+            return self
+                .ledger
+                .tombstone(Kind::Automation, id, &change.actor, &summary)
+                .map(|_| ());
         }
-        self.ledger.put(Kind::Automation, id, content.as_bytes(), &change.actor, &summary).map(|_| ())
+        self.ledger
+            .put(
+                Kind::Automation,
+                id,
+                content.as_bytes(),
+                &change.actor,
+                &summary,
+            )
+            .map(|_| ())
     }
 }
 
@@ -732,9 +794,19 @@ pub fn register_existing_rules(engine: &AutomationEngine, ledger: &Ledger) -> us
         let hash = Ledger::sha256_hex(content.as_bytes());
         let result = match ledger.head(Kind::Automation, &rule.id) {
             None => ledger
-                .put(Kind::Automation, &rule.id, content.as_bytes(), "system", "Registered an existing automation")
+                .put(
+                    Kind::Automation,
+                    &rule.id,
+                    content.as_bytes(),
+                    "system",
+                    "Registered an existing automation",
+                )
                 .map(|_| true),
-            Some(head) if !head.is_tombstone() && head.content_hash.as_deref() == Some(hash.as_str()) => Ok(false),
+            Some(head)
+                if !head.is_tombstone() && head.content_hash.as_deref() == Some(hash.as_str()) =>
+            {
+                Ok(false)
+            }
             Some(_) => ledger
                 .put_as(
                     Kind::Automation,
@@ -749,7 +821,9 @@ pub fn register_existing_rules(engine: &AutomationEngine, ledger: &Ledger) -> us
         match result {
             Ok(true) => appended += 1,
             Ok(false) => {}
-            Err(error) => tracing::error!(rule = %rule.id, %error, "could not record an automation in the audit ledger"),
+            Err(error) => {
+                tracing::error!(rule = %rule.id, %error, "could not record an automation in the audit ledger")
+            }
         }
     }
     appended
@@ -770,16 +844,24 @@ pub fn restore_automation_with(
     let restored: AutomationRule = serde_json::from_slice(&bytes)
         .map_err(|e| format!("version {version} of automation {id} could not be read: {e}"))?;
     if restored.id != id {
-        return Err(format!("version {version} of automation {id} belongs to a different rule"));
+        return Err(format!(
+            "version {version} of automation {id} belongs to a different rule"
+        ));
     }
     Ok(with_actor(actor, || engine.apply_restored(restored)))
 }
 
 /// [`restore_automation_with`] on the running app's engine and ledger, logged in the activity log.
 #[allow(dead_code)] // called by the history panel's restore command
-pub fn restore_automation(state: &AppState, id: &str, version: u32, actor: &str) -> Result<AutomationDto, String> {
+pub fn restore_automation(
+    state: &AppState,
+    id: &str,
+    version: u32,
+    actor: &str,
+) -> Result<AutomationDto, String> {
     validation::validate_string_length(id, "automation id")?;
-    let ledger = crate::ledger::global().ok_or_else(|| "The audit ledger is not open.".to_string())?;
+    let ledger =
+        crate::ledger::global().ok_or_else(|| "The audit ledger is not open.".to_string())?;
     let label = automation_label(state, id);
     match restore_automation_with(&state.automations, ledger, id, version, actor) {
         Ok(rule) => {
@@ -834,7 +916,10 @@ mod tests {
         assert_eq!(signed_position(Some(&position(OrderSide::Buy, 7.0))), 7.0);
         assert_eq!(signed_position(Some(&position(OrderSide::Sell, 7.0))), -7.0);
         assert_eq!(signed_position(Some(&position(OrderSide::Sell, 0.0))), 0.0);
-        assert_eq!(signed_position(Some(&position(OrderSide::Buy, f64::NAN))), 0.0);
+        assert_eq!(
+            signed_position(Some(&position(OrderSide::Buy, f64::NAN))),
+            0.0
+        );
     }
 
     #[test]
@@ -855,7 +940,9 @@ mod tests {
     #[test]
     fn automation_dto_reports_allow_short() {
         let engine = AutomationEngine::new(
-            std::env::temp_dir().join(format!("apex-auto-dto-{}", uuid::Uuid::new_v4())).join("a.json"),
+            std::env::temp_dir()
+                .join(format!("apex-auto-dto-{}", uuid::Uuid::new_v4()))
+                .join("a.json"),
         );
         let rule = engine.add_rule(
             "r".into(),
@@ -877,12 +964,14 @@ mod tests {
         assert!(!crate::config::AutomationsConfig::default().allow_live_shorting);
         // An [automations] table written before the key existed.
         let old: crate::config::AutomationsConfig =
-            toml::from_str("enabled = true\nallow_live_trading = true\nmax_orders_per_day = 5\n").unwrap();
+            toml::from_str("enabled = true\nallow_live_trading = true\nmax_orders_per_day = 5\n")
+                .unwrap();
         assert!(old.allow_live_trading);
         assert!(!old.allow_live_shorting);
         let empty: crate::config::AutomationsConfig = toml::from_str("").unwrap();
         assert!(!empty.allow_live_shorting && !empty.allow_live_trading);
-        let on: crate::config::AutomationsConfig = toml::from_str("allow_live_shorting = true").unwrap();
+        let on: crate::config::AutomationsConfig =
+            toml::from_str("allow_live_shorting = true").unwrap();
         assert!(on.allow_live_shorting);
     }
 
@@ -894,7 +983,9 @@ mod tests {
 
     fn rule(broker: &str, allow_short: bool) -> AutomationRule {
         AutomationEngine::new(
-            std::env::temp_dir().join(format!("apex-auto-glue-{}", uuid::Uuid::new_v4())).join("a.json"),
+            std::env::temp_dir()
+                .join(format!("apex-auto-glue-{}", uuid::Uuid::new_v4()))
+                .join("a.json"),
         )
         .add_rule(
             "r".into(),
@@ -929,16 +1020,23 @@ mod tests {
 
     impl Scripted {
         fn new(positions: Vec<Position>) -> Arc<Self> {
-            Arc::new(Self { positions: Mutex::new(Ok(positions)), holdings: Mutex::new(Ok(Vec::new())) })
+            Arc::new(Self {
+                positions: Mutex::new(Ok(positions)),
+                holdings: Mutex::new(Ok(Vec::new())),
+            })
         }
     }
 
     // `async_trait` is not a dependency of this crate, so the trait's boxed-future methods are
     // written out by hand.
-    type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<T>> + Send + 'a>>;
+    type Fut<'a, T> =
+        std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<T>> + Send + 'a>>;
 
     impl apex_core::ports::execution::ExecutionPort for Scripted {
-        fn place_order<'a, 'b, 'c>(&'a self, _: &'b NewOrderRequest) -> Fut<'c, apex_core::domain::models::OrderId>
+        fn place_order<'a, 'b, 'c>(
+            &'a self,
+            _: &'b NewOrderRequest,
+        ) -> Fut<'c, apex_core::domain::models::OrderId>
         where
             'a: 'c,
             'b: 'c,
@@ -946,7 +1044,10 @@ mod tests {
         {
             unreachable!()
         }
-        fn cancel_order<'a, 'b, 'c>(&'a self, _: &'b apex_core::domain::models::OrderId) -> Fut<'c, ()>
+        fn cancel_order<'a, 'b, 'c>(
+            &'a self,
+            _: &'b apex_core::domain::models::OrderId,
+        ) -> Fut<'c, ()>
         where
             'a: 'c,
             'b: 'c,
@@ -983,7 +1084,12 @@ mod tests {
             'a: 'b,
             Self: 'b,
         {
-            let result = self.positions.lock().unwrap().clone().map_err(|e| anyhow::anyhow!(e));
+            let result = self
+                .positions
+                .lock()
+                .unwrap()
+                .clone()
+                .map_err(|e| anyhow::anyhow!(e));
             Box::pin(async move { result })
         }
         fn get_holdings<'a, 'b>(&'a self) -> Fut<'b, Vec<Position>>
@@ -991,10 +1097,17 @@ mod tests {
             'a: 'b,
             Self: 'b,
         {
-            let result = self.holdings.lock().unwrap().clone().map_err(|e| anyhow::anyhow!(e));
+            let result = self
+                .holdings
+                .lock()
+                .unwrap()
+                .clone()
+                .map_err(|e| anyhow::anyhow!(e));
             Box::pin(async move { result })
         }
-        fn get_account_balance<'a, 'b>(&'a self) -> Fut<'b, apex_core::domain::models::AccountBalance>
+        fn get_account_balance<'a, 'b>(
+            &'a self,
+        ) -> Fut<'b, apex_core::domain::models::AccountBalance>
         where
             'a: 'b,
             Self: 'b,
@@ -1014,7 +1127,9 @@ mod tests {
 
     fn otm_with(broker_id: &str, broker: Arc<Scripted>) -> OrderTradeManager {
         let bus = Arc::new(apex_core::bus::message_bus::MessageBus::new());
-        let risk = Arc::new(apex_core::application::risk_engine::RiskEngine::new(Default::default()));
+        let risk = Arc::new(apex_core::application::risk_engine::RiskEngine::new(
+            Default::default(),
+        ));
         let otm = OrderTradeManager::new(risk, bus);
         otm.register_execution(broker_id.into(), broker);
         otm
@@ -1027,11 +1142,16 @@ mod tests {
         // The fill that closed the short is stored, but the position refresh has not landed:
         // the cache still says short 10.
         otm.reconcile_positions("zerodha").await.unwrap();
-        assert_eq!(signed_position(otm.position("zerodha", "RELIANCE.NS").as_ref()), -10.0);
+        assert_eq!(
+            signed_position(otm.position("zerodha", "RELIANCE.NS").as_ref()),
+            -10.0
+        );
         // The broker is in fact flat now.
         *broker.positions.lock().unwrap() = Ok(Vec::new());
 
-        let held = current_signed_position(&otm, "zerodha", "RELIANCE.NS").await.unwrap();
+        let held = current_signed_position(&otm, "zerodha", "RELIANCE.NS")
+            .await
+            .unwrap();
         assert_eq!(held, 0.0);
         // Flat and bearish: nothing to close. Planned from the stale cache this was a 10-share
         // cover BUY that would open a long.
@@ -1046,8 +1166,13 @@ mod tests {
         otm.reconcile_positions("zerodha").await.unwrap();
         *broker.positions.lock().unwrap() = Err("network down".into());
 
-        let message = current_signed_position(&otm, "zerodha", "RELIANCE.NS").await.unwrap_err();
-        assert!(message.starts_with("blocked:") && message.contains("network down"), "{message}");
+        let message = current_signed_position(&otm, "zerodha", "RELIANCE.NS")
+            .await
+            .unwrap_err();
+        assert!(
+            message.starts_with("blocked:") && message.contains("network down"),
+            "{message}"
+        );
     }
 
     #[tokio::test]
@@ -1056,7 +1181,12 @@ mod tests {
         let broker = Scripted::new(Vec::new());
         *broker.positions.lock().unwrap() = Err("must not be called".into());
         let otm = otm_with("paper", broker);
-        assert_eq!(current_signed_position(&otm, "paper", "RELIANCE.NS").await.unwrap(), 0.0);
+        assert_eq!(
+            current_signed_position(&otm, "paper", "RELIANCE.NS")
+                .await
+                .unwrap(),
+            0.0
+        );
     }
 
     #[tokio::test]
@@ -1064,19 +1194,35 @@ mod tests {
         let broker = Scripted::new(Vec::new());
         let mut other = pos(OrderSide::Buy, 99.0);
         other.symbol = Symbol("TCS.NS".into());
-        *broker.holdings.lock().unwrap() = Ok(vec![pos(OrderSide::Buy, 4.0), pos(OrderSide::Buy, 3.0), other]);
+        *broker.holdings.lock().unwrap() = Ok(vec![
+            pos(OrderSide::Buy, 4.0),
+            pos(OrderSide::Buy, 3.0),
+            other,
+        ]);
         let otm = otm_with("zerodha", broker.clone());
-        assert_eq!(delivery_holdings(&otm, "zerodha", "RELIANCE.NS").await.unwrap(), 7.0);
-        assert_eq!(delivery_holdings(&otm, "zerodha", "INFY.NS").await.unwrap(), 0.0);
+        assert_eq!(
+            delivery_holdings(&otm, "zerodha", "RELIANCE.NS")
+                .await
+                .unwrap(),
+            7.0
+        );
+        assert_eq!(
+            delivery_holdings(&otm, "zerodha", "INFY.NS").await.unwrap(),
+            0.0
+        );
 
         *broker.holdings.lock().unwrap() = Err("down".into());
-        let message = delivery_holdings(&otm, "zerodha", "RELIANCE.NS").await.unwrap_err();
+        let message = delivery_holdings(&otm, "zerodha", "RELIANCE.NS")
+            .await
+            .unwrap_err();
         assert!(message.starts_with("blocked:"), "{message}");
     }
 
     #[test]
     fn a_short_over_delivery_shares_is_blocked() {
-        assert!(short_over_holdings_message("RELIANCE.NS", 7.0).unwrap().starts_with("blocked:"));
+        assert!(short_over_holdings_message("RELIANCE.NS", 7.0)
+            .unwrap()
+            .starts_with("blocked:"));
         assert!(short_over_holdings_message("RELIANCE.NS", 0.0).is_none());
     }
 
@@ -1085,27 +1231,42 @@ mod tests {
         let off = plan_rule_order(&rule("paper", false), Target::Short, 0.0, false, false);
         assert!(matches!(off, Plan::NoOp(_)), "{off:?}");
         let on = plan_rule_order(&rule("paper", true), Target::Short, 0.0, false, false);
-        assert!(matches!(on, Plan::Order { intent: Intent::Short, quantity } if quantity == 10.0), "{on:?}");
+        assert!(
+            matches!(on, Plan::Order { intent: Intent::Short, quantity } if quantity == 10.0),
+            "{on:?}"
+        );
     }
 
     #[test]
     fn live_shorting_needs_the_config_flag_and_a_capable_broker() {
         let r = rule("zerodha", true);
-        assert!(matches!(plan_rule_order(&r, Target::Short, 0.0, false, false), Plan::Blocked(_)));
+        assert!(matches!(
+            plan_rule_order(&r, Target::Short, 0.0, false, false),
+            Plan::Blocked(_)
+        ));
         assert!(matches!(
             plan_rule_order(&r, Target::Short, 0.0, false, true),
-            Plan::Order { intent: Intent::Short, .. }
+            Plan::Order {
+                intent: Intent::Short,
+                ..
+            }
         ));
         // A broker that cannot short stays blocked even with the flag on.
         let angel = rule("angel_one", true);
-        assert!(matches!(plan_rule_order(&angel, Target::Short, 0.0, false, true), Plan::Blocked(_)));
+        assert!(matches!(
+            plan_rule_order(&angel, Target::Short, 0.0, false, true),
+            Plan::Blocked(_)
+        ));
     }
 
     #[test]
     fn a_cover_is_sized_to_the_short_and_never_exceeds_it() {
         let r = rule("paper", true);
         let plan = plan_rule_order(&r, Target::Flat, -4.0, false, false);
-        assert!(matches!(plan, Plan::Order { intent: Intent::Cover, quantity } if quantity == 4.0), "{plan:?}");
+        assert!(
+            matches!(plan, Plan::Order { intent: Intent::Cover, quantity } if quantity == 4.0),
+            "{plan:?}"
+        );
     }
 
     #[test]
@@ -1116,13 +1277,28 @@ mod tests {
             let params = order.broker_params.expect("MIS needed");
             assert_eq!(params.product.as_deref(), Some("MIS"));
             assert_eq!(order.quantity, 3.0);
-            assert_eq!(order.tag.as_deref(), Some(format!("automation:{}", r.id).as_str()));
+            assert_eq!(
+                order.tag.as_deref(),
+                Some(format!("automation:{}", r.id).as_str())
+            );
         }
-        assert_eq!(rule_order_request(&r, Intent::Short, 1.0).side, OrderSide::Sell);
-        assert_eq!(rule_order_request(&r, Intent::Cover, 1.0).side, OrderSide::Buy);
-        assert!(rule_order_request(&r, Intent::Buy, 1.0).broker_params.is_none());
-        assert!(rule_order_request(&r, Intent::Sell, 1.0).broker_params.is_none());
-        assert!(rule_order_request(&rule("paper", true), Intent::Short, 1.0).broker_params.is_none());
+        assert_eq!(
+            rule_order_request(&r, Intent::Short, 1.0).side,
+            OrderSide::Sell
+        );
+        assert_eq!(
+            rule_order_request(&r, Intent::Cover, 1.0).side,
+            OrderSide::Buy
+        );
+        assert!(rule_order_request(&r, Intent::Buy, 1.0)
+            .broker_params
+            .is_none());
+        assert!(rule_order_request(&r, Intent::Sell, 1.0)
+            .broker_params
+            .is_none());
+        assert!(rule_order_request(&rule("paper", true), Intent::Short, 1.0)
+            .broker_params
+            .is_none());
     }
 
     // ── audit versions of the rules ──
@@ -1179,11 +1355,18 @@ mod tests {
             ]
         );
         // The delete is a marker: every earlier version is still readable.
-        let first: serde_json::Value = serde_json::from_slice(&ledger.content(Kind::Automation, &rule.id, 1).unwrap()).unwrap();
+        let first: serde_json::Value =
+            serde_json::from_slice(&ledger.content(Kind::Automation, &rule.id, 1).unwrap())
+                .unwrap();
         assert_eq!(first["enabled"], true);
-        let second: serde_json::Value = serde_json::from_slice(&ledger.content(Kind::Automation, &rule.id, 2).unwrap()).unwrap();
+        let second: serde_json::Value =
+            serde_json::from_slice(&ledger.content(Kind::Automation, &rule.id, 2).unwrap())
+                .unwrap();
         assert_eq!(second["enabled"], false);
-        assert!(ledger.head(Kind::Automation, &rule.id).unwrap().is_tombstone());
+        assert!(ledger
+            .head(Kind::Automation, &rule.id)
+            .unwrap()
+            .is_tombstone());
         assert!(ledger.verify().ok);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1201,9 +1384,14 @@ mod tests {
         assert_eq!(before.version, after.version);
         assert_eq!(ledger.history(Kind::Automation, &rule.id).len(), 1);
         // The stored content has none of the volatile fields.
-        let stored: serde_json::Value = serde_json::from_slice(&ledger.content(Kind::Automation, &rule.id, 1).unwrap()).unwrap();
+        let stored: serde_json::Value =
+            serde_json::from_slice(&ledger.content(Kind::Automation, &rule.id, 1).unwrap())
+                .unwrap();
         for volatile in ["orders_today", "orders_day", "last_run_at", "last_result"] {
-            assert!(stored.get(volatile).is_none(), "{volatile} must not be versioned");
+            assert!(
+                stored.get(volatile).is_none(),
+                "{volatile} must not be versioned"
+            );
         }
         assert_eq!(stored["model_id"], "m");
         let _ = std::fs::remove_dir_all(dir);
@@ -1242,7 +1430,10 @@ mod tests {
         let history = versions(&ledger, &rule.id);
         assert_eq!(history.len(), 3);
         assert_eq!(history[2], (3, "restore".to_string(), "user".to_string()));
-        assert_eq!(ledger.history(Kind::Automation, &rule.id)[2].restored_from, Some(1));
+        assert_eq!(
+            ledger.history(Kind::Automation, &rule.id)[2].restored_from,
+            Some(1)
+        );
 
         // A deleted rule comes back, with fresh counters, as the next version of the same object.
         with_actor("user", || engine.remove_rule(&rule.id));
@@ -1256,7 +1447,9 @@ mod tests {
         assert_eq!(history[4].action, "restore");
         assert_eq!(history[3].action, "delete");
         // Nothing was overwritten: version 1 still has its original content.
-        let first: serde_json::Value = serde_json::from_slice(&ledger.content(Kind::Automation, &rule.id, 1).unwrap()).unwrap();
+        let first: serde_json::Value =
+            serde_json::from_slice(&ledger.content(Kind::Automation, &rule.id, 1).unwrap())
+                .unwrap();
         assert_eq!(first["enabled"], true);
 
         assert!(restore_automation_with(&engine, &ledger, &rule.id, 99, "user").is_err());
@@ -1274,7 +1467,10 @@ mod tests {
 
         let ledger = Ledger::open(&dir.join("ledger")).unwrap();
         let engine = new_engine_with(&dir, Some(ledger.clone()));
-        assert_eq!(versions(&ledger, &rule.id), [(1, "create".to_string(), "system".to_string())]);
+        assert_eq!(
+            versions(&ledger, &rule.id),
+            [(1, "create".to_string(), "system".to_string())]
+        );
 
         // A second start with nothing changed adds nothing.
         drop(engine);
@@ -1283,14 +1479,24 @@ mod tests {
 
         // Someone edits automations.json by hand.
         let path = dir.join("automations.json");
-        let text = std::fs::read_to_string(&path).unwrap().replace("\"quantity\": 1.0", "\"quantity\": 500.0");
+        let text = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\"quantity\": 1.0", "\"quantity\": 500.0");
         assert!(text.contains("500.0"));
         std::fs::write(&path, text).unwrap();
         let _ = new_engine_with(&dir, Some(ledger.clone()));
         let history = versions(&ledger, &rule.id);
-        assert_eq!(history[1], (2, "external".to_string(), "external".to_string()));
-        let old: serde_json::Value = serde_json::from_slice(&ledger.content(Kind::Automation, &rule.id, 1).unwrap()).unwrap();
-        assert_eq!(old["quantity"], 1.0, "the earlier version keeps its content");
+        assert_eq!(
+            history[1],
+            (2, "external".to_string(), "external".to_string())
+        );
+        let old: serde_json::Value =
+            serde_json::from_slice(&ledger.content(Kind::Automation, &rule.id, 1).unwrap())
+                .unwrap();
+        assert_eq!(
+            old["quantity"], 1.0,
+            "the earlier version keeps its content"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1313,7 +1519,13 @@ mod tests {
             )
         };
         let hook = LedgerRuleHook::new(ledger.clone());
-        hook.on_change(&RuleChange { action: "delete", rule: &rule, deleted: true, actor: "user".into() }).unwrap();
+        hook.on_change(&RuleChange {
+            action: "delete",
+            rule: &rule,
+            deleted: true,
+            actor: "user".into(),
+        })
+        .unwrap();
         let history = versions(&ledger, &rule.id);
         assert_eq!(history.len(), 2);
         assert_eq!(history[1].1, "delete");

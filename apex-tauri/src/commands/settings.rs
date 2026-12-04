@@ -23,13 +23,13 @@ use toml_edit::{value, DocumentMut, Item, Table};
 
 use crate::commands::python_runtime::RuntimePaths;
 use crate::commands::versioned_files;
-use crate::ledger::{Kind, Ledger, VersionRecord};
 use crate::config::{AppConfig, StorageConfig};
 use crate::dto::{
     AcpSettingsDto, AdapterPreferenceDto, AppSettingsDto, AppSettingsUpdateDto,
     AppearanceSettingsDto, GeneralSettingsDto, LlmProviderDto, LlmSettingsDto, RiskSettingsDto,
     StorageSettingsDto,
 };
+use crate::ledger::{Kind, Ledger, VersionRecord};
 use crate::state::AppState;
 
 const EXECUTION_ADAPTERS: &[&str] = &[
@@ -103,14 +103,32 @@ pub(crate) fn save_settings_audited(
         Ok(change) => {
             if let Some(found) = &change.external {
                 let e = external_edit_entry(found);
-                crate::activity::record(state, &e.actor, &e.action, &e.kind, &e.target_id, &e.summary, e.ok, e.details);
+                crate::activity::record(
+                    state,
+                    &e.actor,
+                    &e.action,
+                    &e.kind,
+                    &e.target_id,
+                    &e.summary,
+                    e.ok,
+                    e.details,
+                );
             }
             let summary = if change.changed.is_empty() {
                 "Settings saved (no values changed)".to_string()
             } else {
                 format!("Settings saved: changed {}", list_keys(&change.changed))
             };
-            crate::activity::record(state, actor, "settings.save", "system", SETTINGS_ID, &summary, true, Some(change.details.clone()).filter(|d| !d.is_empty()));
+            crate::activity::record(
+                state,
+                actor,
+                "settings.save",
+                "system",
+                SETTINGS_ID,
+                &summary,
+                true,
+                Some(change.details.clone()).filter(|d| !d.is_empty()),
+            );
             let config = AppConfig::load(runtime_paths).map_err(|error| error.to_string())?;
             Ok(build_settings_dto(&config, runtime_paths, state))
         }
@@ -132,14 +150,27 @@ pub(crate) fn save_settings_audited(
 
 /// Record an out-of-app edit of the settings file as a version, if there is one.
 fn note_external_edit(state: &AppState, config_path: &Path) {
-    let Some(ledger) = versioned_files::try_ledger() else { return };
+    let Some(ledger) = versioned_files::try_ledger() else {
+        return;
+    };
     match reconcile_settings(ledger, config_path) {
         Ok(Some(found)) if found.record.actor == "external" => {
             let e = external_edit_entry(&found);
-            crate::activity::record(state, &e.actor, &e.action, &e.kind, &e.target_id, &e.summary, e.ok, e.details);
+            crate::activity::record(
+                state,
+                &e.actor,
+                &e.action,
+                &e.kind,
+                &e.target_id,
+                &e.summary,
+                e.ok,
+                e.details,
+            );
         }
         Ok(_) => {}
-        Err(error) => tracing::warn!(%error, "could not compare the settings file with the audit ledger"),
+        Err(error) => {
+            tracing::warn!(%error, "could not compare the settings file with the audit ledger")
+        }
     }
 }
 
@@ -414,7 +445,11 @@ fn list_keys(keys: &[String]) -> String {
     if keys.len() <= SHOWN {
         keys.join(", ")
     } else {
-        format!("{} and {} more", keys[..SHOWN].join(", "), keys.len() - SHOWN)
+        format!(
+            "{} and {} more",
+            keys[..SHOWN].join(", "),
+            keys.len() - SHOWN
+        )
     }
 }
 
@@ -431,7 +466,10 @@ pub(crate) struct Reconciled {
 /// Bring the ledger in step with the file. No history yet: version 1 by actor `system`. File differs
 /// from the head (comparing `redact_config(file)` with the head, never the raw file): a new version by
 /// actor `external`. Returns what was appended, if anything. A missing file is not an error.
-pub(crate) fn reconcile_settings(ledger: &Ledger, config_path: &Path) -> Result<Option<Reconciled>, String> {
+pub(crate) fn reconcile_settings(
+    ledger: &Ledger,
+    config_path: &Path,
+) -> Result<Option<Reconciled>, String> {
     let _guard = settings_lock();
     reconcile_locked(ledger, config_path)
 }
@@ -446,16 +484,57 @@ fn reconcile_locked(ledger: &Ledger, config_path: &Path) -> Result<Option<Reconc
     let hash = Ledger::sha256_hex(redacted.as_bytes());
     match ledger.head(Kind::Settings, SETTINGS_ID) {
         None => {
-            let record = ledger.put(Kind::Settings, SETTINGS_ID, redacted.as_bytes(), "system", "Registered the settings file (secrets redacted)")?;
-            Ok(Some(Reconciled { record, changed: Vec::new(), details: String::new() }))
+            let record = ledger.put(
+                Kind::Settings,
+                SETTINGS_ID,
+                redacted.as_bytes(),
+                "system",
+                "Registered the settings file (secrets redacted)",
+            )?;
+            Ok(Some(Reconciled {
+                record,
+                changed: Vec::new(),
+                details: String::new(),
+            }))
         }
-        Some(head) if !head.is_tombstone() && head.content_hash.as_deref() == Some(hash.as_str()) => Ok(None),
+        Some(head)
+            if !head.is_tombstone() && head.content_hash.as_deref() == Some(hash.as_str()) =>
+        {
+            Ok(None)
+        }
         Some(head) => {
-            let previous = if head.is_tombstone() { String::new() } else { String::from_utf8_lossy(&ledger.content(Kind::Settings, SETTINGS_ID, head.version)?).to_string() };
+            let previous = if head.is_tombstone() {
+                String::new()
+            } else {
+                String::from_utf8_lossy(&ledger.content(
+                    Kind::Settings,
+                    SETTINGS_ID,
+                    head.version,
+                )?)
+                .to_string()
+            };
             let (changed, details) = describe_settings_change(&previous, &redacted);
-            let summary = if changed.is_empty() { "The settings file was changed outside APEX (secrets redacted)".to_string() } else { format!("The settings file was changed outside APEX: {}", list_keys(&changed)) };
-            let record = ledger.put_as(Kind::Settings, SETTINGS_ID, redacted.as_bytes(), "external", "external", &summary)?;
-            Ok(Some(Reconciled { record, changed, details }))
+            let summary = if changed.is_empty() {
+                "The settings file was changed outside APEX (secrets redacted)".to_string()
+            } else {
+                format!(
+                    "The settings file was changed outside APEX: {}",
+                    list_keys(&changed)
+                )
+            };
+            let record = ledger.put_as(
+                Kind::Settings,
+                SETTINGS_ID,
+                redacted.as_bytes(),
+                "external",
+                "external",
+                &summary,
+            )?;
+            Ok(Some(Reconciled {
+                record,
+                changed,
+                details,
+            }))
         }
     }
 }
@@ -470,9 +549,16 @@ pub(crate) fn external_edit_entry(found: &Reconciled) -> crate::activity::Activi
         kind: "system".into(),
         target_id: SETTINGS_ID.into(),
         summary: if found.changed.is_empty() {
-            format!("The settings file was changed outside APEX (recorded as version {})", found.record.version)
+            format!(
+                "The settings file was changed outside APEX (recorded as version {})",
+                found.record.version
+            )
         } else {
-            format!("The settings file was changed outside APEX (version {}): changed {}", found.record.version, list_keys(&found.changed))
+            format!(
+                "The settings file was changed outside APEX (version {}): changed {}",
+                found.record.version,
+                list_keys(&found.changed)
+            )
         },
         ok: true,
         details: Some(found.details.clone()).filter(|d| !d.is_empty()),
@@ -489,16 +575,32 @@ pub(crate) fn save_settings_inner(
 ) -> Result<SettingsChange, String> {
     let _guard = settings_lock();
     let external = reconcile_locked(ledger, config_path)?.filter(|r| r.record.actor == "external");
-    let raw = fs::read_to_string(config_path).map_err(|e| format!("Failed to read config file {}: {e}", config_path.display()))?;
+    let raw = fs::read_to_string(config_path)
+        .map_err(|e| format!("Failed to read config file {}: {e}", config_path.display()))?;
     let new_text = build_settings_text(&raw, request).map_err(|e| e.to_string())?;
     let (changed, details) = describe_settings_change(&raw, &new_text);
-    let mut change = SettingsChange { changed, details, version: None, external };
+    let mut change = SettingsChange {
+        changed,
+        details,
+        version: None,
+        external,
+    };
     if new_text == raw {
         change.version = ledger.head(Kind::Settings, SETTINGS_ID).map(|h| h.version);
         return Ok(change);
     }
-    let summary = if change.changed.is_empty() { "Settings saved (only formatting or hidden values changed)".to_string() } else { format!("Changed {}", list_keys(&change.changed)) };
-    let rec = ledger.put(Kind::Settings, SETTINGS_ID, redact_config(&new_text).as_bytes(), actor, &summary)?;
+    let summary = if change.changed.is_empty() {
+        "Settings saved (only formatting or hidden values changed)".to_string()
+    } else {
+        format!("Changed {}", list_keys(&change.changed))
+    };
+    let rec = ledger.put(
+        Kind::Settings,
+        SETTINGS_ID,
+        redact_config(&new_text).as_bytes(),
+        actor,
+        &summary,
+    )?;
     change.version = Some(rec.version);
     write_atomic(config_path, &new_text).map_err(|e| {
         format!(
@@ -518,8 +620,14 @@ pub(crate) fn save_settings_inner(
 /// afterwards, just before the rename.
 fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
     let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "config".into());
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "config".into());
     let tmp = dir.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4()));
     let write = || -> std::io::Result<()> {
         let mut options = fs::OpenOptions::new();
@@ -565,7 +673,11 @@ fn flatten_item(item: &Item, path: &str, secret: bool, out: &mut Flat) {
         Item::Table(t) => flatten_table(t, path, secret, out),
         Item::ArrayOfTables(array) => {
             for (n, t) in array.iter().enumerate() {
-                let label = t.get("id").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| n.to_string());
+                let label = t
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .map(String::from)
+                    .unwrap_or_else(|| n.to_string());
                 flatten_table(t, &format!("{path}[{label}]"), secret, out);
             }
         }
@@ -578,7 +690,12 @@ fn flatten_value(v: &toml_edit::Value, path: &str, secret: bool, out: &mut Flat)
     match v {
         toml_edit::Value::InlineTable(t) => {
             for (key, inner) in t.iter() {
-                flatten_value(inner, &join_path(path, key), secret || is_secret_key_name(key), out);
+                flatten_value(
+                    inner,
+                    &join_path(path, key),
+                    secret || is_secret_key_name(key),
+                    out,
+                );
             }
         }
         other => {
@@ -588,7 +705,10 @@ fn flatten_value(v: &toml_edit::Value, path: &str, secret: bool, out: &mut Flat)
             } else if let Some(i) = other.as_integer() {
                 i.to_string()
             } else {
-                other.as_str().map(String::from).unwrap_or_else(|| other.to_string().trim().to_string())
+                other
+                    .as_str()
+                    .map(String::from)
+                    .unwrap_or_else(|| other.to_string().trim().to_string())
             };
             out.insert(path.to_string(), (text, secret));
         }
@@ -612,7 +732,10 @@ fn display_value(raw: &str) -> String {
             text.push_str("?<query omitted>");
         }
     }
-    let flat: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let flat: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
     if flat.is_empty() {
         return "(empty)".to_string();
     }
@@ -678,12 +801,31 @@ pub(crate) fn scrub_error(text: &str, secrets: &[&str]) -> String {
 pub const REDACTED: &str = "<redacted>";
 
 const SECRET_MARKERS: [&str; 11] = [
-    "password", "passwd", "passphrase", "secret", "token", "api_key", "apikey", "private_key", "key_material",
-    "authorization", "credential",
+    "password",
+    "passwd",
+    "passphrase",
+    "secret",
+    "token",
+    "api_key",
+    "apikey",
+    "private_key",
+    "key_material",
+    "authorization",
+    "credential",
 ];
 
 /// Words that, in front of `_tokens`, make it a token COUNT (`max_tokens`), not a credential.
-const TOKEN_COUNT_WORDS: [&str; 9] = ["max", "min", "num", "total", "prompt", "completion", "context", "output", "input"];
+const TOKEN_COUNT_WORDS: [&str; 9] = [
+    "max",
+    "min",
+    "num",
+    "total",
+    "prompt",
+    "completion",
+    "context",
+    "output",
+    "input",
+];
 
 /// Whether a key holds a secret, by its name.
 ///
@@ -713,7 +855,10 @@ pub fn is_secret_key_name(name: &str) -> bool {
 /// A URL query parameter name whose value is hidden: secret-named, or one of the usual bare names.
 fn is_secret_query_name(name: &str) -> bool {
     let n = name.trim().to_ascii_lowercase();
-    matches!(n.as_str(), "key" | "sig" | "signature" | "auth" | "authorization" | "sas" | "code") || is_secret_key_name(&n)
+    matches!(
+        n.as_str(),
+        "key" | "sig" | "signature" | "auth" | "authorization" | "sas" | "code"
+    ) || is_secret_key_name(&n)
 }
 
 /// The text of a config file with every secret replaced by `<redacted>`; everything else is kept
@@ -729,7 +874,10 @@ fn is_secret_query_name(name: &str) -> bool {
 /// `redact_config(redact_config(x)) == redact_config(x)`.
 pub fn redact_config(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
-    let mut r = Redactor { c: &chars, out: String::with_capacity(text.len()) };
+    let mut r = Redactor {
+        c: &chars,
+        out: String::with_capacity(text.len()),
+    };
     r.run();
     redact_urls(&r.out)
 }
@@ -762,7 +910,9 @@ fn redact_bearer(text: &str) -> String {
         // A real token is long and made of token characters, and either has a digit or symbol in it or
         // is very long. Ordinary words ("the bearer of this key") are not tokens.
         let looks_like_token = token.len() >= 8
-            && token.chars().all(|c| c.is_ascii_alphanumeric() || "._~+/=-".contains(c))
+            && token
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._~+/=-".contains(c))
             && (token.chars().any(|c| !c.is_ascii_alphabetic()) || token.len() >= 20);
         if before_ok && ws > 0 && looks_like_token && token != "<redacted>" {
             out.push_str(&text[last..token_start]);
@@ -866,7 +1016,9 @@ fn redact_url_parts(text: &str) -> String {
             let mut end = i;
             while end < c.len() {
                 let ch = c[end];
-                if ch.is_whitespace() || ((ch == '"' || ch == '\'') && !(end > i && c[end - 1] == '\\')) {
+                if ch.is_whitespace()
+                    || ((ch == '"' || ch == '\'') && !(end > i && c[end - 1] == '\\'))
+                {
                     break;
                 }
                 end += 1;
@@ -883,7 +1035,10 @@ fn redact_url_parts(text: &str) -> String {
 
 /// `userinfo@host/path?query#fragment` (everything after `://`).
 fn redact_url_body(body: &[char]) -> String {
-    let auth_end = body.iter().position(|c| matches!(c, '/' | '?' | '#')).unwrap_or(body.len());
+    let auth_end = body
+        .iter()
+        .position(|c| matches!(c, '/' | '?' | '#'))
+        .unwrap_or(body.len());
     let auth = &body[..auth_end];
     let mut out = String::new();
     match auth.iter().rposition(|c| *c == '@') {
@@ -906,7 +1061,11 @@ fn redact_url_body(body: &[char]) -> String {
         return out;
     };
     out.extend(&rest[..=q]);
-    let query_end = rest[q..].iter().position(|c| *c == '#').map(|p| q + p).unwrap_or(rest.len());
+    let query_end = rest[q..]
+        .iter()
+        .position(|c| *c == '#')
+        .map(|p| q + p)
+        .unwrap_or(rest.len());
     let query: String = rest[q + 1..query_end].iter().collect();
     let mut token = String::new();
     let flush = |token: &mut String, out: &mut String| {
@@ -947,7 +1106,10 @@ impl Redactor<'_> {
     }
 
     fn starts(&self, i: usize, pattern: &str) -> bool {
-        pattern.chars().enumerate().all(|(k, p)| self.c.get(i + k) == Some(&p))
+        pattern
+            .chars()
+            .enumerate()
+            .all(|(k, p)| self.c.get(i + k) == Some(&p))
     }
 
     fn copy(&mut self, from: usize, to: usize) {
@@ -1035,12 +1197,17 @@ impl Redactor<'_> {
             let Some(ch) = self.at(j) else { break };
             if ch == '"' || ch == '\'' {
                 let end = self.skip_string(j);
-                let inner_end = if end > j + 1 && self.c[end - 1] == ch { end - 1 } else { end };
+                let inner_end = if end > j + 1 && self.c[end - 1] == ch {
+                    end - 1
+                } else {
+                    end
+                };
                 parts.push(self.c[(j + 1).min(inner_end)..inner_end].iter().collect());
                 j = end;
             } else if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
                 let start = j;
-                while matches!(self.at(j), Some(b) if b.is_ascii_alphanumeric() || b == '_' || b == '-') {
+                while matches!(self.at(j), Some(b) if b.is_ascii_alphanumeric() || b == '_' || b == '-')
+                {
                     j += 1;
                 }
                 parts.push(self.c[start..j].iter().collect());
@@ -1096,7 +1263,11 @@ impl Redactor<'_> {
                                 let k = self.skip_ws(kend);
                                 if self.at(k) == Some('=') {
                                     let v = self.skip_ws(k + 1);
-                                    j = if self.value_present(v) { self.value_end(v).max(v) } else { v };
+                                    j = if self.value_present(v) {
+                                        self.value_end(v).max(v)
+                                    } else {
+                                        v
+                                    };
                                     j = j.max(kend);
                                 } else {
                                     j = kend.max(j + 1);
@@ -1216,8 +1387,15 @@ impl Redactor<'_> {
                 }
                 Some('#') => i = self.copy_line(i),
                 Some('[') => {
-                    let start = if self.at(i + 1) == Some('[') { i + 2 } else { i + 1 };
-                    table_secret = self.key_path(start).map(|(parts, _)| parts.iter().any(|p| is_secret_key_name(p))).unwrap_or(false);
+                    let start = if self.at(i + 1) == Some('[') {
+                        i + 2
+                    } else {
+                        i + 1
+                    };
+                    table_secret = self
+                        .key_path(start)
+                        .map(|(parts, _)| parts.iter().any(|p| is_secret_key_name(p)))
+                        .unwrap_or(false);
                     i = self.copy_line(i);
                 }
                 Some(_) => match self.key_path(i) {
@@ -1257,12 +1435,17 @@ mod tests {
 
     #[test]
     fn authorization_headers_and_credential_keys_are_redacted() {
-        let out = redact_config(&format!("[x]\nauthorization = \"Bearer {CANARY}\"\ncredentials = \"{CANARY}\"\n"));
+        let out = redact_config(&format!(
+            "[x]\nauthorization = \"Bearer {CANARY}\"\ncredentials = \"{CANARY}\"\n"
+        ));
         assert!(!out.contains(CANARY), "{out}");
         // A Bearer token is redacted wherever it appears, whatever the key is called.
         let out = redact_config(&format!("[x]\nnote = \"curl -H 'Authorization: Bearer {CANARY}' https://h\"\nheader = \"bearer {CANARY}\"\n"));
         assert!(!out.contains(CANARY), "{out}");
-        assert!(out.contains("Bearer <redacted>") || out.contains("bearer <redacted>"), "{out}");
+        assert!(
+            out.contains("Bearer <redacted>") || out.contains("bearer <redacted>"),
+            "{out}"
+        );
         assert_eq!(redact_config(&out), out, "idempotent");
     }
 
@@ -1281,24 +1464,74 @@ mod tests {
     #[test]
     fn a_wide_set_of_hostile_config_shapes_never_keeps_a_secret() {
         let cases: Vec<(&str, String)> = vec![
-            ("dsn pairs", format!("[storage]\npostgres_url = \"host=db user=u password={CANARY} dbname=d\"\n")),
-            ("dsn literal string", format!("[storage]\npostgres_url = 'host=db user=u password={CANARY}'\n")),
-            ("url with @ in the password", format!("[storage]\npostgres_url = \"postgresql://u:{CANARY}@x@host:5432/db\"\n")),
-            ("percent-encoded password", format!("[storage]\npostgres_url = \"postgresql://u:p%40{CANARY}@host/db\"\n")),
-            ("srv scheme", format!("[storage]\npostgres_url = \"mongodb+srv://u:{CANARY}@cluster/db\"\n")),
-            ("upper-case key", format!("[llm]\nPASSWORD = \"{CANARY}\"\n")),
+            (
+                "dsn pairs",
+                format!(
+                    "[storage]\npostgres_url = \"host=db user=u password={CANARY} dbname=d\"\n"
+                ),
+            ),
+            (
+                "dsn literal string",
+                format!("[storage]\npostgres_url = 'host=db user=u password={CANARY}'\n"),
+            ),
+            (
+                "url with @ in the password",
+                format!("[storage]\npostgres_url = \"postgresql://u:{CANARY}@x@host:5432/db\"\n"),
+            ),
+            (
+                "percent-encoded password",
+                format!("[storage]\npostgres_url = \"postgresql://u:p%40{CANARY}@host/db\"\n"),
+            ),
+            (
+                "srv scheme",
+                format!("[storage]\npostgres_url = \"mongodb+srv://u:{CANARY}@cluster/db\"\n"),
+            ),
+            (
+                "upper-case key",
+                format!("[llm]\nPASSWORD = \"{CANARY}\"\n"),
+            ),
             ("mixed-case key", format!("[llm]\nApi_Key = \"{CANARY}\"\n")),
-            ("commented pair", format!("# password = \"{CANARY}\"\n[general]\ndata_dir = \"data\"\n")),
-            ("trailing comment dsn", format!("[storage]\npostgres_url = \"\" # was host=db password={CANARY}\n")),
-            ("multi-line string", format!("[llm]\nnote = \"\"\"\nline\npassword = {CANARY}\n\"\"\"\n")),
-            ("inline table", format!("[llm]\nprovider = {{ name = \"x\", api_key = \"{CANARY}\" }}\n")),
-            ("array of tables", format!("[[llm.providers]]\nid = \"a\"\napi_key = \"{CANARY}\"\n")),
-            ("dotted key", format!("llm.providers.a.token = \"{CANARY}\"\n")),
+            (
+                "commented pair",
+                format!("# password = \"{CANARY}\"\n[general]\ndata_dir = \"data\"\n"),
+            ),
+            (
+                "trailing comment dsn",
+                format!("[storage]\npostgres_url = \"\" # was host=db password={CANARY}\n"),
+            ),
+            (
+                "multi-line string",
+                format!("[llm]\nnote = \"\"\"\nline\npassword = {CANARY}\n\"\"\"\n"),
+            ),
+            (
+                "inline table",
+                format!("[llm]\nprovider = {{ name = \"x\", api_key = \"{CANARY}\" }}\n"),
+            ),
+            (
+                "array of tables",
+                format!("[[llm.providers]]\nid = \"a\"\napi_key = \"{CANARY}\"\n"),
+            ),
+            (
+                "dotted key",
+                format!("llm.providers.a.token = \"{CANARY}\"\n"),
+            ),
             ("quoted key", format!("\"api_key\" = \"{CANARY}\"\n")),
-            ("padded equals", format!("[llm]\nsecret   =   \"{CANARY}\"\n")),
-            ("url query token", format!("[x]\nendpoint = \"https://h/p?token={CANARY}&a=1\"\n")),
-            ("bearer value", format!("[x]\nauthorization = \"Bearer {CANARY}\"\n")),
-            ("access token", format!("[zerodha]\naccess_token = \"{CANARY}\"\n")),
+            (
+                "padded equals",
+                format!("[llm]\nsecret   =   \"{CANARY}\"\n"),
+            ),
+            (
+                "url query token",
+                format!("[x]\nendpoint = \"https://h/p?token={CANARY}&a=1\"\n"),
+            ),
+            (
+                "bearer value",
+                format!("[x]\nauthorization = \"Bearer {CANARY}\"\n"),
+            ),
+            (
+                "access token",
+                format!("[zerodha]\naccess_token = \"{CANARY}\"\n"),
+            ),
         ];
         for (name, text) in &cases {
             let out = redact_config(text);
@@ -1335,7 +1568,11 @@ mod tests {
             ("not a url: a:b@c", "not a url: a:b@c"),
         ];
         for (input, expected) in cases {
-            assert_eq!(red(&format!("postgres_url = \"{input}\"\n")), format!("postgres_url = \"{expected}\"\n"), "{input}");
+            assert_eq!(
+                red(&format!("postgres_url = \"{input}\"\n")),
+                format!("postgres_url = \"{expected}\"\n"),
+                "{input}"
+            );
         }
     }
 
@@ -1345,62 +1582,120 @@ mod tests {
             red("u = \"postgresql://h/db?user=a&password=pw1&sslmode=require&api_key=k1&key=k2&sort=asc\"\n"),
             "u = \"postgresql://h/db?user=a&password=<redacted>&sslmode=require&api_key=<redacted>&key=<redacted>&sort=asc\"\n"
         );
-        assert_eq!(red("u = \"https://h/p?token=t1#frag\"\n"), "u = \"https://h/p?token=<redacted>#frag\"\n");
-        assert_eq!(red("u = \"https://h/p?monkey=1&keyboard=2\"\n"), "u = \"https://h/p?monkey=1&keyboard=2\"\n");
+        assert_eq!(
+            red("u = \"https://h/p?token=t1#frag\"\n"),
+            "u = \"https://h/p?token=<redacted>#frag\"\n"
+        );
+        assert_eq!(
+            red("u = \"https://h/p?monkey=1&keyboard=2\"\n"),
+            "u = \"https://h/p?monkey=1&keyboard=2\"\n"
+        );
     }
 
     #[test]
     fn urls_in_comments_and_unquoted_text_are_covered_too() {
-        assert_eq!(red("# old: postgresql://postgres:postgres@localhost:5432/apex\n"), "# old: postgresql://postgres:<redacted>@localhost:5432/apex\n");
-        assert_eq!(red("x = 1 # see https://u:pw@h/\n"), "x = 1 # see https://u:<redacted>@h/\n");
+        assert_eq!(
+            red("# old: postgresql://postgres:postgres@localhost:5432/apex\n"),
+            "# old: postgresql://postgres:<redacted>@localhost:5432/apex\n"
+        );
+        assert_eq!(
+            red("x = 1 # see https://u:pw@h/\n"),
+            "x = 1 # see https://u:<redacted>@h/\n"
+        );
     }
 
     #[test]
     fn an_escaped_quote_does_not_end_the_url_early() {
         // The password contains an escaped quote; every character of it must go.
-        assert_eq!(red(r#"u = "postgres://a:pa\"ss@host/db""#), r#"u = "postgres://a:<redacted>@host/db""#);
+        assert_eq!(
+            red(r#"u = "postgres://a:pa\"ss@host/db""#),
+            r#"u = "postgres://a:<redacted>@host/db""#
+        );
     }
 
     #[test]
     fn a_key_value_connection_string_loses_its_password() {
         let cases = [
-            ("host=db user=u password=hunter2 dbname=d", "host=db user=u password=<redacted> dbname=d"),
+            (
+                "host=db user=u password=hunter2 dbname=d",
+                "host=db user=u password=<redacted> dbname=d",
+            ),
             ("password=hunter2 host=db", "password=<redacted> host=db"),
-            ("host=db password = hunter2 dbname=d", "host=db password = <redacted> dbname=d"),
-            ("host=db password='a b c' dbname=d", "host=db password='<redacted>' dbname=d"),
+            (
+                "host=db password = hunter2 dbname=d",
+                "host=db password = <redacted> dbname=d",
+            ),
+            (
+                "host=db password='a b c' dbname=d",
+                "host=db password='<redacted>' dbname=d",
+            ),
             ("host=db PASSWORD=hunter2", "host=db PASSWORD=<redacted>"),
             ("host=db password=hunter2", "host=db password=<redacted>"),
             // Nothing secret: left alone.
-            ("host=db user=u dbname=d sslmode=require", "host=db user=u dbname=d sslmode=require"),
+            (
+                "host=db user=u dbname=d sslmode=require",
+                "host=db user=u dbname=d sslmode=require",
+            ),
         ];
         for (input, expected) in cases {
             let text = format!("postgres_url = \"{input}\"\n");
-            assert_eq!(red(&text), format!("postgres_url = \"{expected}\"\n"), "{input}");
+            assert_eq!(
+                red(&text),
+                format!("postgres_url = \"{expected}\"\n"),
+                "{input}"
+            );
             assert_eq!(red(&red(&text)), red(&text), "idempotent: {input}");
         }
         // Single-quoted TOML string holding a double-quoted libpq value.
-        assert_eq!(red("u = 'host=db password=\"p w\" x=1'\n"), "u = 'host=db password=\"<redacted>\" x=1'\n");
+        assert_eq!(
+            red("u = 'host=db password=\"p w\" x=1'\n"),
+            "u = 'host=db password=\"<redacted>\" x=1'\n"
+        );
         // A redacted URL parameter does not swallow what follows it.
-        assert_eq!(red("u = \"https://h/p?token=t1&x=1\"\n"), "u = \"https://h/p?token=<redacted>&x=1\"\n");
+        assert_eq!(
+            red("u = \"https://h/p?token=t1&x=1\"\n"),
+            "u = \"https://h/p?token=<redacted>&x=1\"\n"
+        );
     }
 
     #[test]
     fn commented_out_credentials_and_trailing_notes_are_hidden() {
-        assert_eq!(red("# password = \"oldpw\"\n"), "# password = \"<redacted>\"\n");
-        assert_eq!(red("# api_key = \"sk-old\"\n"), "# api_key = \"<redacted>\"\n");
+        assert_eq!(
+            red("# password = \"oldpw\"\n"),
+            "# password = \"<redacted>\"\n"
+        );
+        assert_eq!(
+            red("# api_key = \"sk-old\"\n"),
+            "# api_key = \"<redacted>\"\n"
+        );
         assert_eq!(red("#token='t0'\n"), "#token='<redacted>'\n");
-        assert_eq!(red("postgres_url = \"\" # was host=db password=oldpw\n"), "postgres_url = \"\" # was host=db password=<redacted>\n");
+        assert_eq!(
+            red("postgres_url = \"\" # was host=db password=oldpw\n"),
+            "postgres_url = \"\" # was host=db password=<redacted>\n"
+        );
         // Names that are not credentials keep their comments.
-        assert_eq!(red("# max_tokens = 4096\n# api_key_env = \"MY_KEY\"\n"), "# max_tokens = 4096\n# api_key_env = \"MY_KEY\"\n");
-        assert_eq!(red("# why: the password policy changed\n"), "# why: the password policy changed\n");
+        assert_eq!(
+            red("# max_tokens = 4096\n# api_key_env = \"MY_KEY\"\n"),
+            "# max_tokens = 4096\n# api_key_env = \"MY_KEY\"\n"
+        );
+        assert_eq!(
+            red("# why: the password policy changed\n"),
+            "# why: the password policy changed\n"
+        );
     }
 
     #[test]
     fn the_activity_log_shows_a_connection_string_without_its_password() {
-        let (keys, details) = describe_settings_change("", "[storage]\npostgres_url = \"host=db user=u password=hunter2 dbname=d\"\n");
+        let (keys, details) = describe_settings_change(
+            "",
+            "[storage]\npostgres_url = \"host=db user=u password=hunter2 dbname=d\"\n",
+        );
         assert_eq!(keys, vec!["storage.postgres_url".to_string()]);
         assert!(!details.contains("hunter2"), "{details}");
-        assert!(details.contains("host=db") && details.contains("password=<redacted>"), "{details}");
+        assert!(
+            details.contains("host=db") && details.contains("password=<redacted>"),
+            "{details}"
+        );
         assert!(!scrub_error("connect failed: host=db password=hunter2", &[]).contains("hunter2"));
     }
 
@@ -1417,7 +1712,10 @@ mod tests {
             fs::write(&file, "old").unwrap();
             fs::set_permissions(&file, fs::Permissions::from_mode(want)).unwrap();
             write_atomic(&file, "new").unwrap();
-            assert_eq!((fs::read_to_string(&file).unwrap(), mode(&file)), ("new".to_string(), want));
+            assert_eq!(
+                (fs::read_to_string(&file).unwrap(), mode(&file)),
+                ("new".to_string(), want)
+            );
         }
         // A new file is private to its owner.
         let fresh = dir.join("fresh.toml");
@@ -1429,10 +1727,20 @@ mod tests {
         fs::write(&target, "old").unwrap();
         symlink(&target, &link).unwrap();
         write_atomic(&link, "new").unwrap();
-        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link was replaced by a file");
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the link was replaced by a file"
+        );
         assert_eq!(fs::read_to_string(&target).unwrap(), "new");
         // No temporary file is left behind.
-        assert!(fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
+        assert!(fs::read_dir(&dir).unwrap().all(|e| !e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".tmp")));
     }
 
     // ── Key names ──
@@ -1440,20 +1748,53 @@ mod tests {
     #[test]
     fn key_names_are_matched_by_substring_and_the_exceptions_are_deliberate() {
         for name in [
-            "password", "db_password", "PASSWORD", "passwd", "passphrase", "client_secret", "secret", "access_token", "refresh-token", "token",
-            "api_key", "API_KEY", "apikey", "openrouter_api_key", "private_key", "key_material", "session_token_value",
+            "password",
+            "db_password",
+            "PASSWORD",
+            "passwd",
+            "passphrase",
+            "client_secret",
+            "secret",
+            "access_token",
+            "refresh-token",
+            "token",
+            "api_key",
+            "API_KEY",
+            "apikey",
+            "openrouter_api_key",
+            "private_key",
+            "key_material",
+            "session_token_value",
         ] {
             assert!(is_secret_key_name(name), "{name} should be secret");
         }
         for name in [
-            "keyboard_shortcut_key", "command_key", "key", "sort_key", "monkey", "hotkey", "primary_key", "max_tokens", "max_output_tokens", "min_tokens",
-            "api_key_env", "token_env", "password_env", "adapter", "max_daily_loss", "base_url", "",
+            "keyboard_shortcut_key",
+            "command_key",
+            "key",
+            "sort_key",
+            "monkey",
+            "hotkey",
+            "primary_key",
+            "max_tokens",
+            "max_output_tokens",
+            "min_tokens",
+            "api_key_env",
+            "token_env",
+            "password_env",
+            "adapter",
+            "max_daily_loss",
+            "base_url",
+            "",
         ] {
             assert!(!is_secret_key_name(name), "{name:?} should stay readable");
         }
         // The conservative direction: a name that merely contains a marker is hidden (documented).
         assert!(is_secret_key_name("tokenizer"));
-        assert!(is_secret_key_name("tokens"), "a list of tokens is not a count");
+        assert!(
+            is_secret_key_name("tokens"),
+            "a list of tokens is not a count"
+        );
     }
 
     #[test]
@@ -1473,7 +1814,9 @@ refresh_tokens = [\"a\", \"b\"]
             assert!(!out.contains(leaked), "{leaked} leaked: {out}");
         }
         assert_eq!(out.matches("\"<redacted>\"").count(), 6);
-        assert!(out.starts_with("[storage]\npostgres_password = \"<redacted>\"\napi_key = \"<redacted>\"\n"));
+        assert!(out.starts_with(
+            "[storage]\npostgres_password = \"<redacted>\"\napi_key = \"<redacted>\"\n"
+        ));
     }
 
     #[test]
@@ -1513,10 +1856,25 @@ number = 7
 value = "tok-JJJ"
 "#;
         let out = red(text);
-        for leaked in ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH", "III", "JJJ", "= 7"] {
+        for leaked in [
+            "AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH", "III", "JJJ", "= 7",
+        ] {
             assert!(!out.contains(leaked), "{leaked} leaked:\n{out}");
         }
-        for kept in ["id = \"openai\"", "api_key_env = \"OPENAI_API_KEY\"", "max_tokens = 4096", "host = \"h\"", "ssl = true", "name = \"a\"", "name = \"b\"", "other = \"visible\"", "active = \"x\"", "[[llm.providers]]", "[secrets]", "[[tokens]]"] {
+        for kept in [
+            "id = \"openai\"",
+            "api_key_env = \"OPENAI_API_KEY\"",
+            "max_tokens = 4096",
+            "host = \"h\"",
+            "ssl = true",
+            "name = \"a\"",
+            "name = \"b\"",
+            "other = \"visible\"",
+            "active = \"x\"",
+            "[[llm.providers]]",
+            "[secrets]",
+            "[[tokens]]",
+        ] {
             assert!(out.contains(kept), "{kept} lost:\n{out}");
         }
         assert!(out.contains("connection = { host = \"h\", password = \"<redacted>\", options = { token = \"<redacted>\", ssl = true } }"), "{out}");
@@ -1540,16 +1898,28 @@ value = "tok-JJJ"
     }
 
     #[test]
-    fn text_without_secrets_comes_back_byte_for_byte_and_the_example_config_changes_in_one_comment_only() {
-        let plain = "[risk]\nmax_daily_loss = 50_000.0 # limit\n\n[execution]\nadapter = \"paper\"\n";
+    fn text_without_secrets_comes_back_byte_for_byte_and_the_example_config_changes_in_one_comment_only(
+    ) {
+        let plain =
+            "[risk]\nmax_daily_loss = 50_000.0 # limit\n\n[execution]\nadapter = \"paper\"\n";
         assert_eq!(red(plain), plain);
         assert_eq!(red(""), "");
         assert_eq!(red("\n\n"), "\n\n");
         let out = red(EXAMPLE);
-        let changed: Vec<(&str, &str)> = EXAMPLE.lines().zip(out.lines()).filter(|(a, b)| a != b).collect();
+        let changed: Vec<(&str, &str)> = EXAMPLE
+            .lines()
+            .zip(out.lines())
+            .filter(|(a, b)| a != b)
+            .collect();
         assert_eq!(out.lines().count(), EXAMPLE.lines().count());
         assert_eq!(changed.len(), 1, "{changed:?}");
-        assert_eq!(changed[0], ("# postgresql://postgres:postgres@localhost:5432/apex_market", "# postgresql://postgres:<redacted>@localhost:5432/apex_market"));
+        assert_eq!(
+            changed[0],
+            (
+                "# postgresql://postgres:postgres@localhost:5432/apex_market",
+                "# postgresql://postgres:<redacted>@localhost:5432/apex_market"
+            )
+        );
     }
 
     #[test]
@@ -1570,8 +1940,28 @@ value = "tok-JJJ"
     #[test]
     fn malformed_text_never_panics_and_still_hides_what_it_can() {
         let nasty = [
-            "password = ", "password", "= \"x\"", "[", "[[", "[a", "a = [", "a = {", "a = [ { b = ", "\"unterminated", "'''", "\"\"\" never closed",
-            "password = \"unterminated\npassword = \"second\"", "a.b.c.", "a..b = 1", "\u{0}\u{1}", "token = \"\\", "x = \"\\\"", "http://", "://", "a://@", "a://:@:",
+            "password = ",
+            "password",
+            "= \"x\"",
+            "[",
+            "[[",
+            "[a",
+            "a = [",
+            "a = {",
+            "a = [ { b = ",
+            "\"unterminated",
+            "'''",
+            "\"\"\" never closed",
+            "password = \"unterminated\npassword = \"second\"",
+            "a.b.c.",
+            "a..b = 1",
+            "\u{0}\u{1}",
+            "token = \"\\",
+            "x = \"\\\"",
+            "http://",
+            "://",
+            "a://@",
+            "a://:@:",
         ];
         for text in nasty {
             let out = red(text);
@@ -1579,7 +1969,10 @@ value = "tok-JJJ"
         }
         assert!(!red("password = \"unterminated\npassword = \"second\"").contains("second"));
         // Every prefix of the example survives too (no index out of range anywhere).
-        for end in (0..EXAMPLE.len()).step_by(37).filter(|e| EXAMPLE.is_char_boundary(*e)) {
+        for end in (0..EXAMPLE.len())
+            .step_by(37)
+            .filter(|e| EXAMPLE.is_char_boundary(*e))
+        {
             let _ = red(&EXAMPLE[..end]);
         }
     }
@@ -1591,12 +1984,36 @@ value = "tok-JJJ"
         let old = "[risk]\nmax_daily_loss = 1000.0\n[execution]\nadapter = \"paper\"\n[storage]\npostgres_url = \"postgresql://u:oldpw@h/db\"\n[llm]\n[[llm.providers]]\nid = \"a\"\nmodel = \"m1\"\napi_key_env = \"E1\"\nmax_tokens = 10\n";
         let new = "[risk]\nmax_daily_loss = 2500.0\n[execution]\nadapter = \"zerodha\"\n[storage]\npostgres_url = \"postgresql://u:newpw@h/db\"\n[llm]\n[[llm.providers]]\nid = \"a\"\nmodel = \"m2\"\napi_key_env = \"E1\"\nmax_tokens = 10\napi_key = \"sk-NEW\"\n";
         let (keys, details) = describe_settings_change(old, new);
-        assert_eq!(keys, ["execution.adapter", "llm.providers[a].api_key", "llm.providers[a].model", "risk.max_daily_loss", "storage.postgres_url"]);
-        assert!(details.contains("risk.max_daily_loss: 1000.0 -> 2500.0"), "{details}");
-        assert!(details.contains("execution.adapter: paper -> zerodha"), "{details}");
-        assert!(details.contains("llm.providers[a].model: m1 -> m2"), "{details}");
-        assert!(details.contains("llm.providers[a].api_key: changed"), "{details}");
-        assert!(details.contains("storage.postgres_url: changed (credentials or query only)"), "{details}");
+        assert_eq!(
+            keys,
+            [
+                "execution.adapter",
+                "llm.providers[a].api_key",
+                "llm.providers[a].model",
+                "risk.max_daily_loss",
+                "storage.postgres_url"
+            ]
+        );
+        assert!(
+            details.contains("risk.max_daily_loss: 1000.0 -> 2500.0"),
+            "{details}"
+        );
+        assert!(
+            details.contains("execution.adapter: paper -> zerodha"),
+            "{details}"
+        );
+        assert!(
+            details.contains("llm.providers[a].model: m1 -> m2"),
+            "{details}"
+        );
+        assert!(
+            details.contains("llm.providers[a].api_key: changed"),
+            "{details}"
+        );
+        assert!(
+            details.contains("storage.postgres_url: changed (credentials or query only)"),
+            "{details}"
+        );
         for leaked in ["oldpw", "newpw", "sk-NEW"] {
             assert!(!details.contains(leaked), "{leaked} leaked: {details}");
         }
@@ -1605,8 +2022,14 @@ value = "tok-JJJ"
 
     #[test]
     fn a_changed_url_shows_host_and_path_without_credentials_or_query() {
-        let (_, details) = describe_settings_change("u = \"https://a.example/v1?key=K1\"\n", "u = \"https://b.example/v1?key=K2\"\n");
-        assert_eq!(details, "u: https://a.example/v1?<query omitted> -> https://b.example/v1?<query omitted>");
+        let (_, details) = describe_settings_change(
+            "u = \"https://a.example/v1?key=K1\"\n",
+            "u = \"https://b.example/v1?key=K2\"\n",
+        );
+        assert_eq!(
+            details,
+            "u: https://a.example/v1?<query omitted> -> https://b.example/v1?<query omitted>"
+        );
         let (_, details) = describe_settings_change("", "u = \"https://x:pw@b.example/v1\"\n");
         assert_eq!(details, "u: added https://x:<redacted>@b.example/v1");
     }
@@ -1624,12 +2047,18 @@ value = "tok-JJJ"
     fn config_with_password(dir: &Path) -> std::path::PathBuf {
         let path = dir.join("config").join("apex.toml");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let text = EXAMPLE.replace("postgres_url = \"\"", "postgres_url = \"postgresql://apex:CANARY-PG-PASSWORD@db.example.com:5432/apex\"");
+        let text = EXAMPLE.replace(
+            "postgres_url = \"\"",
+            "postgres_url = \"postgresql://apex:CANARY-PG-PASSWORD@db.example.com:5432/apex\"",
+        );
         std::fs::write(&path, text).unwrap();
         path
     }
 
-    fn request(config_path: &Path, edit: impl FnOnce(&mut serde_json::Value)) -> AppSettingsUpdateDto {
+    fn request(
+        config_path: &Path,
+        edit: impl FnOnce(&mut serde_json::Value),
+    ) -> AppSettingsUpdateDto {
         let raw = std::fs::read_to_string(config_path).unwrap();
         let cfg: crate::config::AppConfig = toml::from_str(&raw).unwrap();
         let mut value = serde_json::json!({
@@ -1648,7 +2077,12 @@ value = "tok-JJJ"
 
     fn head_text(ledger: &Ledger) -> String {
         let head = ledger.head(Kind::Settings, SETTINGS_ID).unwrap();
-        String::from_utf8(ledger.content(Kind::Settings, SETTINGS_ID, head.version).unwrap()).unwrap()
+        String::from_utf8(
+            ledger
+                .content(Kind::Settings, SETTINGS_ID, head.version)
+                .unwrap(),
+        )
+        .unwrap()
     }
 
     fn all_ledger_bytes(ledger: &Ledger) -> String {
@@ -1672,25 +2106,49 @@ value = "tok-JJJ"
         let dir = tmp("settings-save");
         let ledger = open(&dir);
         let path = config_with_password(&dir.0);
-        let req = request(&path, |v| v["risk"]["max_daily_loss"] = serde_json::json!(75000.0));
+        let req = request(&path, |v| {
+            v["risk"]["max_daily_loss"] = serde_json::json!(75000.0)
+        });
         let change = save_settings_inner(&ledger, &path, &req, "user").unwrap();
         assert_eq!(change.changed, ["risk.max_daily_loss"]);
         assert_eq!(change.details, "risk.max_daily_loss: 50000.0 -> 75000.0");
         // The real file has the new value and still its password and comments.
         let file = std::fs::read_to_string(&path).unwrap();
-        assert!(file.contains("max_daily_loss = 75000.0") && file.contains("CANARY-PG-PASSWORD") && file.contains("# Maximum daily loss"));
+        assert!(
+            file.contains("max_daily_loss = 75000.0")
+                && file.contains("CANARY-PG-PASSWORD")
+                && file.contains("# Maximum daily loss")
+        );
         // History: 1 = the file as it was (registered by the system), 2 = the save by the user.
         let h = ledger.history(Kind::Settings, SETTINGS_ID);
-        assert_eq!(h.iter().map(|r| (r.version, r.actor.as_str(), r.action.as_str())).collect::<Vec<_>>(), [(1, "system", "create"), (2, "user", "update")]);
+        assert_eq!(
+            h.iter()
+                .map(|r| (r.version, r.actor.as_str(), r.action.as_str()))
+                .collect::<Vec<_>>(),
+            [(1, "system", "create"), (2, "user", "update")]
+        );
         assert_eq!(h[1].summary, "Changed risk.max_daily_loss");
-        assert!(String::from_utf8(ledger.content(Kind::Settings, SETTINGS_ID, 1).unwrap()).unwrap().contains("max_daily_loss = 50_000.0"));
+        assert!(
+            String::from_utf8(ledger.content(Kind::Settings, SETTINGS_ID, 1).unwrap())
+                .unwrap()
+                .contains("max_daily_loss = 50_000.0")
+        );
         assert!(head_text(&ledger).contains("max_daily_loss = 75000.0"));
         // No secret anywhere in the ledger.
         let everything = all_ledger_bytes(&ledger);
-        assert!(!everything.contains("CANARY-PG-PASSWORD"), "the password reached the ledger");
-        assert!(head_text(&ledger).contains("postgresql://apex:<redacted>@db.example.com:5432/apex"));
+        assert!(
+            !everything.contains("CANARY-PG-PASSWORD"),
+            "the password reached the ledger"
+        );
+        assert!(
+            head_text(&ledger).contains("postgresql://apex:<redacted>@db.example.com:5432/apex")
+        );
         // No temporary file is left next to the config.
-        let leftovers: Vec<_> = std::fs::read_dir(path.parent().unwrap()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        let leftovers: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
         assert_eq!(leftovers, ["apex.toml"]);
         assert!(ledger.verify().ok);
     }
@@ -1707,7 +2165,11 @@ value = "tok-JJJ"
         assert_eq!(ledger.history(Kind::Settings, SETTINGS_ID).len(), 2);
         let second = save_settings_inner(&ledger, &path, &req, "user").unwrap();
         assert!(second.changed.is_empty());
-        assert_eq!(ledger.history(Kind::Settings, SETTINGS_ID).len(), 2, "saving the same values again adds nothing");
+        assert_eq!(
+            ledger.history(Kind::Settings, SETTINGS_ID).len(),
+            2,
+            "saving the same values again adds nothing"
+        );
     }
 
     #[test]
@@ -1716,12 +2178,27 @@ value = "tok-JJJ"
         let ledger = open(&dir);
         let path = config_with_password(&dir.0);
         save_settings_inner(&ledger, &path, &request(&path, |_| {}), "user").unwrap();
-        let req = request(&path, |v| v["storage"]["postgres_url"] = serde_json::json!("postgresql://apex:CANARY-NEW-PASSWORD@db.example.com:5432/apex"));
+        let req = request(&path, |v| {
+            v["storage"]["postgres_url"] =
+                serde_json::json!("postgresql://apex:CANARY-NEW-PASSWORD@db.example.com:5432/apex")
+        });
         let change = save_settings_inner(&ledger, &path, &req, "user").unwrap();
         assert_eq!(change.changed, ["storage.postgres_url"]);
-        assert_eq!(change.details, "storage.postgres_url: changed (credentials or query only)");
-        assert!(std::fs::read_to_string(&path).unwrap().contains("CANARY-NEW-PASSWORD"), "the file did change");
-        assert_eq!(ledger.history(Kind::Settings, SETTINGS_ID).len(), 2, "the redacted text is the same, so no new version");
+        assert_eq!(
+            change.details,
+            "storage.postgres_url: changed (credentials or query only)"
+        );
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("CANARY-NEW-PASSWORD"),
+            "the file did change"
+        );
+        assert_eq!(
+            ledger.history(Kind::Settings, SETTINGS_ID).len(),
+            2,
+            "the redacted text is the same, so no new version"
+        );
         assert!(!all_ledger_bytes(&ledger).contains("CANARY"));
     }
 
@@ -1735,11 +2212,16 @@ value = "tok-JJJ"
         // A redacted text over the ledger's size limit makes the ledger write fail.
         let req = request(&path, |v| {
             v["execution"]["adapter"] = serde_json::json!("paper");
-            v["general"]["data_dir"] = serde_json::json!("d".repeat(crate::ledger::MAX_BLOB_BYTES + 10));
+            v["general"]["data_dir"] =
+                serde_json::json!("d".repeat(crate::ledger::MAX_BLOB_BYTES + 10));
         });
         let error = save_settings_inner(&ledger, &path, &req, "user").unwrap_err();
         assert!(error.contains("ledger limit"), "{error}");
-        assert_eq!(std::fs::read(&path).unwrap(), before, "the file must be exactly as it was");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            before,
+            "the file must be exactly as it was"
+        );
         assert_eq!(ledger.history(Kind::Settings, SETTINGS_ID).len(), 2);
         let leftovers = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
         assert_eq!(leftovers, 1, "no temp file");
@@ -1752,25 +2234,66 @@ value = "tok-JJJ"
         let path = config_with_password(&dir.0);
         // First run: version 1 by the system.
         let first = reconcile_settings(&ledger, &path).unwrap().unwrap();
-        assert_eq!((first.record.version, first.record.actor.as_str()), (1, "system"));
-        assert!(reconcile_settings(&ledger, &path).unwrap().is_none(), "nothing changed");
+        assert_eq!(
+            (first.record.version, first.record.actor.as_str()),
+            (1, "system")
+        );
+        assert!(
+            reconcile_settings(&ledger, &path).unwrap().is_none(),
+            "nothing changed"
+        );
         // An editor raises the loss limit and swaps the password.
-        let edited = std::fs::read_to_string(&path).unwrap().replace("50_000.0", "900_000.0").replace("CANARY-PG-PASSWORD", "CANARY-OTHER");
+        let edited = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("50_000.0", "900_000.0")
+            .replace("CANARY-PG-PASSWORD", "CANARY-OTHER");
         std::fs::write(&path, edited).unwrap();
         let found = reconcile_settings(&ledger, &path).unwrap().unwrap();
-        assert_eq!((found.record.version, found.record.actor.as_str(), found.record.action.as_str()), (2, "external", "external"));
+        assert_eq!(
+            (
+                found.record.version,
+                found.record.actor.as_str(),
+                found.record.action.as_str()
+            ),
+            (2, "external", "external")
+        );
         assert_eq!(found.changed, ["risk.max_daily_loss"]);
         assert_eq!(found.details, "risk.max_daily_loss: 50000.0 -> 900000.0");
         let entry = external_edit_entry(&found);
-        assert_eq!((entry.actor.as_str(), entry.action.as_str(), entry.ok), ("external", "settings.external_edit", true));
+        assert_eq!(
+            (entry.actor.as_str(), entry.action.as_str(), entry.ok),
+            ("external", "settings.external_edit", true)
+        );
         assert!(entry.summary.contains("risk.max_daily_loss"));
         // A save after an outside edit keeps it: the value comes from the file, not from an old copy.
-        let edited_again = std::fs::read_to_string(&path).unwrap().replace("900_000.0", "123.0");
+        let edited_again = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("900_000.0", "123.0");
         std::fs::write(&path, edited_again).unwrap();
-        let change = save_settings_inner(&ledger, &path, &request(&path, |v| v["risk"]["max_order_value"] = serde_json::json!(1.0)), "user").unwrap();
+        let change = save_settings_inner(
+            &ledger,
+            &path,
+            &request(&path, |v| {
+                v["risk"]["max_order_value"] = serde_json::json!(1.0)
+            }),
+            "user",
+        )
+        .unwrap();
         assert!(change.external.is_some());
-        let versions: Vec<(u32, String)> = ledger.history(Kind::Settings, SETTINGS_ID).into_iter().map(|r| (r.version, r.actor)).collect();
-        assert_eq!(versions, [(1, "system".into()), (2, "external".into()), (3, "external".into()), (4, "user".into())]);
+        let versions: Vec<(u32, String)> = ledger
+            .history(Kind::Settings, SETTINGS_ID)
+            .into_iter()
+            .map(|r| (r.version, r.actor))
+            .collect();
+        assert_eq!(
+            versions,
+            [
+                (1, "system".into()),
+                (2, "external".into()),
+                (3, "external".into()),
+                (4, "user".into())
+            ]
+        );
         assert!(!all_ledger_bytes(&ledger).contains("CANARY"));
     }
 
@@ -1792,6 +2315,8 @@ value = "tok-JJJ"
     fn a_missing_settings_file_is_not_an_error() {
         let dir = tmp("settings-missing");
         let ledger = open(&dir);
-        assert!(reconcile_settings(&ledger, &dir.0.join("nope.toml")).unwrap().is_none());
+        assert!(reconcile_settings(&ledger, &dir.0.join("nope.toml"))
+            .unwrap()
+            .is_none());
     }
 }

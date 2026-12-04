@@ -80,15 +80,24 @@ pub fn ledger_for(data_dir: &Path) -> Result<Ledger, String> {
     let ledger = Ledger::open(&dir)?;
     match import_legacy(&ledger, data_dir) {
         Ok(0) => {}
-        Ok(n) => tracing::info!(entries = n, "imported the legacy activity log into the audit ledger"),
-        Err(error) => tracing::warn!(%error, "could not import the legacy activity log; it stays where it is and is still read"),
+        Ok(n) => tracing::info!(
+            entries = n,
+            "imported the legacy activity log into the audit ledger"
+        ),
+        Err(error) => {
+            tracing::warn!(%error, "could not import the legacy activity log; it stays where it is and is still read")
+        }
     }
     cache.insert(dir, ledger.clone());
     Ok(ledger)
 }
 
 fn legacy_paths(data_dir: &Path) -> Vec<PathBuf> {
-    LEGACY_FILES.iter().map(|n| data_dir.join("audit").join(n)).filter(|p| p.is_file()).collect()
+    LEGACY_FILES
+        .iter()
+        .map(|n| data_dir.join("audit").join(n))
+        .filter(|p| p.is_file())
+        .collect()
 }
 
 fn legacy_entries(paths: &[PathBuf]) -> Vec<ActivityDto> {
@@ -96,7 +105,10 @@ fn legacy_entries(paths: &[PathBuf]) -> Vec<ActivityDto> {
     for path in paths {
         if let Ok(bytes) = std::fs::read(path) {
             let text = String::from_utf8_lossy(&bytes);
-            out.extend(text.lines().filter_map(|l| serde_json::from_str::<ActivityDto>(l).ok()));
+            out.extend(
+                text.lines()
+                    .filter_map(|l| serde_json::from_str::<ActivityDto>(l).ok()),
+            );
         }
     }
     out
@@ -132,7 +144,8 @@ pub fn import_legacy(ledger: &Ledger, data_dir: &Path) -> Result<usize, String> 
             target = PathBuf::from(format!("{}.imported.{n}", path.display()));
             n += 1;
         }
-        std::fs::rename(path, &target).map_err(|e| format!("imported, but could not rename {}: {e}", path.display()))?;
+        std::fs::rename(path, &target)
+            .map_err(|e| format!("imported, but could not rename {}: {e}", path.display()))?;
     }
     Ok(added)
 }
@@ -146,7 +159,8 @@ fn prepare(entry: &ActivityDto) -> ActivityDto {
 
 /// Append one entry to the activity stream of a ledger.
 pub fn append_to(ledger: &Ledger, entry: &ActivityDto) -> Result<(), String> {
-    let value = serde_json::to_value(prepare(entry)).map_err(|e| format!("could not encode activity entry: {e}"))?;
+    let value = serde_json::to_value(prepare(entry))
+        .map_err(|e| format!("could not encode activity entry: {e}"))?;
     ledger.append_event(STREAM, value).map(|_| ())
 }
 
@@ -157,35 +171,68 @@ pub fn append(data_dir: &Path, entry: &ActivityDto) -> Result<(), String> {
 
 fn dto_of(event: crate::ledger::EventRecord) -> Option<ActivityDto> {
     let mut value = event.value;
-    value.as_object_mut()?.insert("ts".into(), serde_json::Value::String(event.ts));
+    value
+        .as_object_mut()?
+        .insert("ts".into(), serde_json::Value::String(event.ts));
     serde_json::from_value(value).ok()
 }
 
 /// Newest entries first, optionally filtered by kind and/or target, from a ledger plus any legacy
 /// files that are still waiting to be imported.
-pub fn read_from(ledger: Option<&Ledger>, legacy_dir: &Path, limit: usize, kind: Option<&str>, target_id: Option<&str>) -> Vec<ActivityDto> {
+pub fn read_from(
+    ledger: Option<&Ledger>,
+    legacy_dir: &Path,
+    limit: usize,
+    kind: Option<&str>,
+    target_id: Option<&str>,
+) -> Vec<ActivityDto> {
     let limit = limit.clamp(1, 1000);
-    let matches = |kind_: &str, target: &str| kind.map(|k| kind_ == k).unwrap_or(true) && target_id.map(|t| target == t).unwrap_or(true);
-    let filter = |v: &serde_json::Value| {
-        matches(v.get("kind").and_then(|x| x.as_str()).unwrap_or(""), v.get("target_id").and_then(|x| x.as_str()).unwrap_or(""))
+    let matches = |kind_: &str, target: &str| {
+        kind.map(|k| kind_ == k).unwrap_or(true) && target_id.map(|t| target == t).unwrap_or(true)
     };
-    let from_stream: Vec<ActivityDto> = ledger.map(|l| l.read_events(STREAM, &filter, limit)).unwrap_or_default().into_iter().filter_map(dto_of).collect();
+    let filter = |v: &serde_json::Value| {
+        matches(
+            v.get("kind").and_then(|x| x.as_str()).unwrap_or(""),
+            v.get("target_id").and_then(|x| x.as_str()).unwrap_or(""),
+        )
+    };
+    let from_stream: Vec<ActivityDto> = ledger
+        .map(|l| l.read_events(STREAM, &filter, limit))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(dto_of)
+        .collect();
     let legacy = legacy_entries(&legacy_paths(legacy_dir));
     if legacy.is_empty() {
         return from_stream;
     }
     // A failed or interrupted import: merge the old entries in by time, once each (stable for equal times).
     let in_stream: HashSet<&str> = from_stream.iter().map(|e| e.id.as_str()).collect();
-    let mut all: Vec<ActivityDto> = legacy.into_iter().filter(|e| !in_stream.contains(e.id.as_str())).collect();
+    let mut all: Vec<ActivityDto> = legacy
+        .into_iter()
+        .filter(|e| !in_stream.contains(e.id.as_str()))
+        .collect();
     all.extend(from_stream.iter().rev().cloned());
-    let when = |e: &ActivityDto| chrono::DateTime::parse_from_rfc3339(&e.ts).map(|t| t.timestamp_millis()).unwrap_or(i64::MIN);
+    let when = |e: &ActivityDto| {
+        chrono::DateTime::parse_from_rfc3339(&e.ts)
+            .map(|t| t.timestamp_millis())
+            .unwrap_or(i64::MIN)
+    };
     all.sort_by_key(when);
     all.reverse();
-    all.into_iter().filter(|e| matches(&e.kind, &e.target_id)).take(limit).collect()
+    all.into_iter()
+        .filter(|e| matches(&e.kind, &e.target_id))
+        .take(limit)
+        .collect()
 }
 
 /// Newest entries first, optionally filtered by kind and/or target.
-pub fn read(data_dir: &Path, limit: usize, kind: Option<&str>, target_id: Option<&str>) -> Vec<ActivityDto> {
+pub fn read(
+    data_dir: &Path,
+    limit: usize,
+    kind: Option<&str>,
+    target_id: Option<&str>,
+) -> Vec<ActivityDto> {
     let ledger = ledger_for(data_dir).ok();
     read_from(ledger.as_ref(), data_dir, limit, kind, target_id)
 }
@@ -217,7 +264,9 @@ pub fn record(
     ok: bool,
     details: Option<String>,
 ) {
-    record_with(state, actor, action, kind, target_id, summary, ok, details, false);
+    record_with(
+        state, actor, action, kind, target_id, summary, ok, details, false,
+    );
 }
 
 /// Like [`record`] for entries that describe something that happened without changing the
@@ -234,7 +283,9 @@ pub fn record_info(
     ok: bool,
     details: Option<String>,
 ) {
-    record_with(state, actor, action, kind, target_id, summary, ok, details, true);
+    record_with(
+        state, actor, action, kind, target_id, summary, ok, details, true,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -293,7 +344,13 @@ pub async fn list_activity(
 ) -> Result<Vec<ActivityDto>, String> {
     let (limit, kind, target_id) = (limit.unwrap_or(200), kind.as_deref(), target_id.as_deref());
     Ok(match crate::ledger::global() {
-        Some(ledger) => read_from(Some(ledger), runtime_paths.data_dir(), limit, kind, target_id),
+        Some(ledger) => read_from(
+            Some(ledger),
+            runtime_paths.data_dir(),
+            limit,
+            kind,
+            target_id,
+        ),
         None => read(runtime_paths.data_dir(), limit, kind, target_id),
     })
 }
@@ -330,7 +387,10 @@ mod tests {
         append(&dir, &entry(2, "model", "m1")).unwrap();
         append(&dir, &entry(3, "strategy", "b.py")).unwrap();
         let all = read(&dir, 10, None, None);
-        assert_eq!(all.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["id3", "id2", "id1"]);
+        assert_eq!(
+            all.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            ["id3", "id2", "id1"]
+        );
         assert_eq!(read(&dir, 10, Some("strategy"), None).len(), 2);
         assert_eq!(read(&dir, 10, None, Some("m1"))[0].id, "id2");
         assert_eq!(read(&dir, 1, None, None).len(), 1);
@@ -343,15 +403,24 @@ mod tests {
         assert!(announces_change("automation", true, false));
         assert!(announces_change("model", true, false));
         assert!(announces_change("dataset", true, false));
-        assert!(!announces_change("strategy", false, false), "a failure changed nothing");
-        assert!(!announces_change("strategy", true, true), "a backtest run is informational");
+        assert!(
+            !announces_change("strategy", false, false),
+            "a failure changed nothing"
+        );
+        assert!(
+            !announces_change("strategy", true, true),
+            "a backtest run is informational"
+        );
         assert!(!announces_change("order", true, false));
         assert!(!announces_change("system", true, false));
     }
 
     fn write_legacy(dir: &Path, name: &str, entries: &[ActivityDto], junk: bool) {
         std::fs::create_dir_all(dir.join("audit")).unwrap();
-        let mut text: String = entries.iter().map(|e| serde_json::to_string(e).unwrap() + "\n").collect();
+        let mut text: String = entries
+            .iter()
+            .map(|e| serde_json::to_string(e).unwrap() + "\n")
+            .collect();
         if junk {
             text.push_str("not json\n");
         }
@@ -394,16 +463,29 @@ mod tests {
     fn the_old_log_is_imported_in_order_without_losing_the_file() {
         let dir = temp("import");
         write_legacy(&dir, "activity.1.jsonl", &[entry(1, "model", "a")], false);
-        write_legacy(&dir, "activity.jsonl", &[entry(2, "model", "b"), entry(3, "strategy", "c")], true);
+        write_legacy(
+            &dir,
+            "activity.jsonl",
+            &[entry(2, "model", "b"), entry(3, "strategy", "c")],
+            true,
+        );
         // Opening imports. New entries go after the imported ones.
         append(&dir, &entry(4, "model", "d")).unwrap();
-        let ids: Vec<String> = read(&dir, 10, None, None).into_iter().map(|e| e.id).collect();
+        let ids: Vec<String> = read(&dir, 10, None, None)
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
         assert_eq!(ids, ["id4", "id3", "id2", "id1"]);
         let got = read(&dir, 10, Some("strategy"), None);
-        assert_eq!((got.len(), got[0].ts.as_str()), (1, "2026-01-01T00:00:03Z"), "original timestamps are kept");
+        assert_eq!(
+            (got.len(), got[0].ts.as_str()),
+            (1, "2026-01-01T00:00:03Z"),
+            "original timestamps are kept"
+        );
         // The old files are renamed, not deleted, and keep their content (including the line that was not JSON).
         assert!(!log_path(&dir).exists());
-        let kept = std::fs::read_to_string(dir.join("audit").join("activity.jsonl.imported")).unwrap();
+        let kept =
+            std::fs::read_to_string(dir.join("audit").join("activity.jsonl.imported")).unwrap();
         assert!(kept.contains("entry 2") && kept.contains("not json"));
         assert!(dir.join("audit").join("activity.1.jsonl.imported").exists());
         assert!(ledger_for(&dir).unwrap().verify().ok);
@@ -413,15 +495,26 @@ mod tests {
     #[test]
     fn an_interrupted_import_is_finished_without_duplicates() {
         let dir = temp("import-twice");
-        write_legacy(&dir, "activity.jsonl", &[entry(1, "model", "a"), entry(2, "model", "b")], false);
+        write_legacy(
+            &dir,
+            "activity.jsonl",
+            &[entry(1, "model", "a"), entry(2, "model", "b")],
+            false,
+        );
         // Simulate a crash after the first entry was imported but before the rename.
         let ledger = Ledger::open(&dir.join("ledger")).unwrap();
         append_to(&ledger, &entry(1, "model", "a")).unwrap();
         // The unrenamed file is still shown, once.
-        let ids: Vec<String> = read_from(Some(&ledger), &dir, 10, None, None).into_iter().map(|e| e.id).collect();
+        let ids: Vec<String> = read_from(Some(&ledger), &dir, 10, None, None)
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
         assert_eq!(ids, ["id2", "id1"]);
         assert_eq!(import_legacy(&ledger, &dir).unwrap(), 1);
-        let ids: Vec<String> = read_from(Some(&ledger), &dir, 10, None, None).into_iter().map(|e| e.id).collect();
+        let ids: Vec<String> = read_from(Some(&ledger), &dir, 10, None, None)
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
         assert_eq!(ids, ["id2", "id1"]);
         assert_eq!(import_legacy(&ledger, &dir).unwrap(), 0);
         assert!(ledger.verify().ok);
@@ -446,7 +539,11 @@ mod tests {
         for t in threads {
             t.join().unwrap();
         }
-        assert_eq!(read(&dir, 1000, None, None).len(), 8 * 100, "every entry reads back");
+        assert_eq!(
+            read(&dir, 1000, None, None).len(),
+            8 * 100,
+            "every entry reads back"
+        );
         let report = ledger_for(&dir).unwrap().verify();
         assert!(report.ok, "{:?}", report.problems);
         assert_eq!(report.checked_events, 800);
