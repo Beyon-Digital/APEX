@@ -87,6 +87,18 @@ class Worker:
                 "subscriptions": self.strategy._subscriptions}
 
 
+def encode(result):
+    """Serialise a reply, turning an unencodable one into an error reply.
+
+    A strategy can put NaN or infinity into a signal (an indicator before warm-up,
+    for example). That must fail the request, not end the worker.
+    """
+    try:
+        return json.dumps(result, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        return json.dumps({"error": f"Strategy produced a non-finite or unserialisable value: {exc}"})
+
+
 def main():
     worker = Worker()
     for line in sys.stdin:
@@ -97,7 +109,7 @@ def main():
             result["logs"].extend(output.getvalue().splitlines())
         except Exception as exc:
             result = {"error": f"{type(exc).__name__}: {exc}"}
-        print(json.dumps(result, allow_nan=False), flush=True)
+        print(encode(result), flush=True)
 
 
 if __name__ == "__main__":

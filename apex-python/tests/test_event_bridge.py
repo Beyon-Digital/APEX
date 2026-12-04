@@ -111,3 +111,40 @@ class Actual(Strategy):
     for index in range(1500):
         bar(worker, 100 + (index % 7), index)
     assert time.perf_counter() - started < 5.0
+
+
+def run_bridge(requests):
+    """Drive the real stdin/stdout loop, the way the Rust host does."""
+    import json
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[1]
+    done = subprocess.run(
+        [sys.executable, "-m", "runtime.event_bridge"],
+        input="".join(json.dumps(r) + "\n" for r in requests),
+        capture_output=True, text=True, cwd=root, timeout=60,
+    )
+    return done, [json.loads(line) for line in done.stdout.splitlines()]
+
+
+def test_non_finite_signal_fails_that_request_but_keeps_the_worker_alive(tmp_path):
+    path = tmp_path / "strategy.py"
+    path.write_text('''from apex_sdk import Strategy, Signal
+class Actual(Strategy):
+    def on_bar(self, symbol, bar):
+        if bar.close == 10:
+            self.emit(Signal(symbol, "long", self.indicator("sma", symbol, 50)))
+''')
+
+    def request(price, index):
+        return {"op": "bar", "bar": {
+            "symbol": "AAPL", "timeframe": "1m", "open": price, "high": price,
+            "low": price, "close": price, "volume": 1, "timestamp_ns": index * 60_000_000_000}}
+
+    done, replies = run_bridge([{"op": "init", "path": str(path)}, request(10, 0), request(11, 1)])
+
+    assert done.returncode == 0, done.stderr
+    assert len(replies) == 3
+    assert "non-finite" in replies[1]["error"]
+    assert replies[2]["signals"] == []
