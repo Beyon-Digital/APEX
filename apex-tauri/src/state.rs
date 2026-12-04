@@ -1398,3 +1398,21 @@ mod experimental_adapter_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod restart_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_kill_switch_halt_is_still_in_force_after_the_app_restarts() {
+        let (state, paths) = crate::commands::copilot_tools::test_support::state("restart").await;
+        assert!(!state.risk.is_halted());
+        state.kill_switch().await;
+        drop(state);
+
+        let restarted = AppState::init(paths.clone()).await.expect("restart");
+
+        assert!(restarted.risk.is_halted());
+        assert!(paths.data_dir().join("risk_state.json").is_file());
+    }
+}
