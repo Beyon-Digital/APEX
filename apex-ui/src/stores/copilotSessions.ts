@@ -9,6 +9,10 @@ export interface ChatEntry extends CopilotMessageDto {
   toolCalls?: ToolCallTraceDto[];
   pendingApprovals?: PendingApprovalDto[];
   approvalState?: 'pending' | 'approved' | 'denied';
+  /** When the approval was asked for; the card expires from this moment. */
+  pendingSince?: number;
+  /** Why the last attempt to approve failed. */
+  approvalError?: string;
   /** The user message that produced this pending turn (for resend-on-approve). */
   prompt?: string;
   /** Turn id of that message; re-sent on approve so the backend treats it as the same turn. */
@@ -34,7 +38,9 @@ export const MAX_SESSIONS = 30;
 export const MAX_ENTRIES = 100;
 const TITLE_LENGTH = 40;
 
-export const DEFAULT_MODE: CopilotMode = 'agent';
+export const DEFAULT_MODE: CopilotMode = 'review';
+/** How long an approval card can be answered. */
+export const APPROVAL_TTL_MS = 10 * 60 * 1000;
 
 function makeSession(entries: ChatEntry[] = [], title = DEFAULT_TITLE): ChatSession {
   const now = Date.now();

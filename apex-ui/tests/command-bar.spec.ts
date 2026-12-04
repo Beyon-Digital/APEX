@@ -24,27 +24,46 @@ test.describe('CommandBar Execution', () => {
     await expect(input).toHaveValue('AAPL');
   });
 
-  test('should place order via command bar', async ({ page }) => {
+  const placedOrders = (page: import('@playwright/test').Page) =>
+    page.evaluate(() =>
+      ((window as unknown as { __ipcLog?: { cmd: string }[] }).__ipcLog ?? []).filter((e) => e.cmd === 'place_order').length,
+    );
+
+  const logIpc = (page: import('@playwright/test').Page) =>
+    page.evaluate(() => { (window as unknown as { __ipcLog: unknown[] }).__ipcLog = []; });
+
+  test('a command bar order is previewed and only sent once confirmed', async ({ page }) => {
+    await logIpc(page);
     const input = page.getByTestId('command-bar-input');
     await input.click();
     await input.fill('BUY AAPL 10');
-    await page.getByTestId('command-bar-form').locator('input').press('Enter');
+    await input.press('Enter');
 
-    // Should show feedback message
-    const feedback = page.getByTestId('command-bar-feedback');
-    await expect(feedback).toBeVisible({ timeout: 5000 });
-    await expect(feedback).toContainText('Order placed');
+    const preview = page.getByTestId('command-bar-confirm');
+    await expect(preview).toContainText('BUY 10 AAPL');
+    await expect(preview).toContainText('Paper');
+    expect(await placedOrders(page)).toBe(0);
+
+    await page.getByTestId('command-bar-confirm-yes').click();
+    await expect(page.getByTestId('command-bar-feedback')).toContainText('Order placed');
+    expect(await placedOrders(page)).toBe(1);
   });
 
-  test('should place limit order via command bar', async ({ page }) => {
+  test('pressing Enter on an empty command bar never sends the pending order', async ({ page }) => {
+    await logIpc(page);
     const input = page.getByTestId('command-bar-input');
     await input.click();
     await input.fill('SELL RELIANCE 5 LIMIT 2500');
-    await page.getByTestId('command-bar-form').locator('input').press('Enter');
+    await input.press('Enter');
+    await expect(page.getByTestId('command-bar-confirm')).toBeVisible();
+    await expect(input).toHaveValue('');
 
-    const feedback = page.getByTestId('command-bar-feedback');
-    await expect(feedback).toBeVisible({ timeout: 5000 });
-    await expect(feedback).toContainText('Order placed');
+    await input.click();
+    await input.press('Enter');
+    await input.press('Enter');
+
+    await expect(page.getByTestId('command-bar-confirm')).toBeVisible();
+    expect(await placedOrders(page)).toBe(0);
   });
 
   test('should switch to ML tab via system command', async ({ page }) => {

@@ -2,7 +2,7 @@ import React, { useState, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { formatPrice } from '../../lib/format';
 import { placeOrder, previewOrder, setLiveArmed } from '../../lib/tauri';
-import type { NewOrderRequestDto, OrderPreviewDto } from '../../lib/types';
+import type { NewOrderRequestDto, OrderPreviewDto, BrokerConnectionDto } from '../../lib/types';
 import { useBrokerStore } from '../../stores/brokerStore';
 import { useLiveStore } from '../../stores/liveStore';
 import { SymbolField } from '../common/SymbolField';
@@ -29,14 +29,14 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
   const activeBrokerId = useBrokerStore((s) => s.activeBrokerId);
   const setActiveBrokerId = useBrokerStore((s) => s.setActiveBrokerId);
 
-  const executionBrokers = useMemo(() => {
+  const executionBrokers = useMemo<BrokerConnectionDto[]>(() => {
     const available = brokerConnections.filter((broker) => broker.mode === 'paper' || broker.execution_available);
     return available.length > 0
       ? available
       : [{
           broker_id: 'paper', display_name: 'Paper Trading', mode: 'paper', status: 'ready',
           configured: true, authenticated: true, execution_available: true, market_data_available: false,
-          token_field_label: '', message: 'Paper trading is active for safe simulated execution.',
+          token_field_label: '', message: 'Paper trading is active for safe simulated execution.', can_short: true,
         }];
   }, [brokerConnections]);
   const activeBroker = useMemo(

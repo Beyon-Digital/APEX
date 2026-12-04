@@ -32,6 +32,7 @@ interface PendingOrder {
   request: NewOrderRequestDto;
   preview: OrderPreviewDto;
   label: string;
+  live: boolean;
 }
 
 interface Suggestion {
@@ -214,9 +215,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({ onSelectSymbol, onSwitch
     }
   }, [pending, showFeedback]);
 
-  // A confirmation expires server-side; drop the banner when it does.
+  // A live confirmation expires server-side; drop the banner when it does.
   useEffect(() => {
-    if (!pending) return;
+    if (!pending || !pending.live) return;
     const ttl = Math.max(pending.preview.expires_in_secs, 5) * 1000;
     const timer = setTimeout(() => {
       setPending(null);
@@ -252,18 +253,14 @@ export const CommandBar: React.FC<CommandBarProps> = ({ onSelectSymbol, onSwitch
           tag: 'command-bar',
         };
         try {
-          if (activeBroker?.mode === 'live') {
-            // Live orders are previewed first and need an explicit confirmation.
-            const preview = await previewOrder(request);
-            if (!preview.confirmation_id) {
-              showFeedback(preview.warnings.join(' ') || 'Order cannot be confirmed right now', 'error');
-              return;
-            }
-            setPending({ request, preview, label: brokerBadgeLabel });
+          // Every typed order is shown back first and sent only by the Confirm button.
+          const live = activeBroker?.mode === 'live';
+          const preview = await previewOrder(request);
+          if (live && !preview.confirmation_id) {
+            showFeedback(preview.warnings.join(' ') || 'Order cannot be confirmed right now', 'error');
             return;
           }
-          const orderId = await placeOrder(request);
-          showFeedback(`Order placed on ${brokerBadgeLabel}: ${cmd.side} ${cmd.quantity} ${cmd.symbol} → ${orderId}`, 'success');
+          setPending({ request, preview, label: brokerBadgeLabel, live });
         } catch (err) {
           showFeedback(`Order failed: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error');
         }
@@ -321,10 +318,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({ onSelectSymbol, onSwitch
 
   const handleSubmit = useCallback((e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim()) {
-      if (pending) void confirmPending();
-      return;
-    }
+    // Enter on an empty bar does nothing: a pending order is sent only by its Confirm button.
+    if (!input.trim()) return;
     const entry = input.trim();
     setPending(null);
     const nextHistory = [...history.filter((h) => h !== entry), entry].slice(-HISTORY_LIMIT);
@@ -335,7 +330,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({ onSelectSymbol, onSwitch
     void executeCommand(cmd);
     setInput('');
     setIsActive(false);
-  }, [input, pending, history, confirmPending, executeCommand]);
+  }, [input, history, executeCommand]);
 
   const acceptSuggestion = useCallback((suggestion: Suggestion) => {
     setInput(suggestion.insert);
@@ -441,13 +436,14 @@ export const CommandBar: React.FC<CommandBarProps> = ({ onSelectSymbol, onSwitch
         )}
       </form>
       {pending && (
-        <div className="flex items-center gap-2 border border-warning bg-warning/10 px-2 py-1 text-xs font-mono text-warning" data-testid="command-bar-confirm">
+        <div className={`flex items-center gap-2 border px-2 py-1 text-xs font-mono ${pending.live ? 'border-bear bg-bear/10 text-bear' : 'border-[var(--border-color)] bg-surface-2 text-text-primary'}`} data-testid="command-bar-confirm">
           <span>
-            LIVE {pending.request.side.toUpperCase()} {pending.request.quantity} {pending.request.symbol} on {pending.label}
+            {pending.live ? 'LIVE' : 'Paper'}: {pending.request.side.toUpperCase()} {pending.request.quantity} {pending.request.symbol}
+            {' '}{pending.request.order_type.toUpperCase()}{pending.request.price != null ? ` @ ${pending.request.price}` : ''}{pending.request.stop_price != null ? ` trigger ${pending.request.stop_price}` : ''} on {pending.label}
             {pending.preview.estimated_value ? ` ≈ ${pending.preview.estimated_value.toFixed(2)}` : ''}
           </span>
           <button type="button" onClick={() => void confirmPending()} data-testid="command-bar-confirm-yes"
-            className="border border-warning px-2 py-0.5 font-semibold hover:bg-warning/20">CONFIRM</button>
+            className="border border-current px-2 py-0.5 font-semibold hover:bg-surface-3">Confirm</button>
           <button type="button" onClick={() => setPending(null)} className="px-1 text-text-muted hover:text-text-primary">Esc</button>
         </div>
       )}

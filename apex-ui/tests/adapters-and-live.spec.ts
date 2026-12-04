@@ -254,6 +254,7 @@ test.describe('Live safeguards in the real layout', () => {
     await input.click();
     await input.fill('SELL AAPL 5 STOP 300');
     await input.press('Enter');
+    await page.getByTestId('command-bar-confirm-yes').click();
     await expect(page.getByTestId('command-bar-feedback')).toContainText('Order placed');
     const request = await page.evaluate(() => {
       const log = (window as unknown as { __ipcLog: { cmd: string; args: { request: Record<string, unknown> } }[] }).__ipcLog;
