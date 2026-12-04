@@ -1,7 +1,7 @@
 use crate::domain::models::*;
 use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 
 /// Buffer size for broadcast channels
 const DEFAULT_CHANNEL_SIZE: usize = 4096;
@@ -67,6 +67,8 @@ pub struct HealthMessage {
 /// Topic-based pub/sub message bus using broadcast channels for fan-out
 pub struct MessageBus {
     senders: DashMap<Topic, broadcast::Sender<BusMessage>>,
+    /// Subscribers that must see every message, whatever their pace.
+    lossless: DashMap<Topic, Vec<mpsc::UnboundedSender<BusMessage>>>,
     channel_size: usize,
 }
 
@@ -75,6 +77,7 @@ impl MessageBus {
     pub fn new() -> Self {
         Self {
             senders: DashMap::new(),
+            lossless: DashMap::new(),
             channel_size: DEFAULT_CHANNEL_SIZE,
         }
     }
@@ -83,6 +86,7 @@ impl MessageBus {
     pub fn with_capacity(channel_size: usize) -> Self {
         Self {
             senders: DashMap::new(),
+            lossless: DashMap::new(),
             channel_size,
         }
     }
@@ -100,13 +104,26 @@ impl MessageBus {
         delivered
     }
 
+    /// Subscribe without ever losing a message: nothing is dropped when this reader is slow, so
+    /// use it only for work that must not skip (order matching, the order journal).
+    pub fn subscribe_lossless(&self, topic: Topic) -> mpsc::UnboundedReceiver<BusMessage> {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        self.lossless.entry(topic).or_default().push(sender);
+        receiver
+    }
+
     fn send_on(&self, topic: &Topic, message: BusMessage) -> usize {
+        let mut kept = 0;
+        if let Some(mut readers) = self.lossless.get_mut(topic) {
+            readers.retain(|reader| reader.send(message.clone()).is_ok());
+            kept = readers.len();
+        }
         let sender = self
             .senders
             .entry(topic.clone())
             .or_insert_with(|| broadcast::channel(self.channel_size).0);
         // If no receivers, send returns Err but that's OK
-        sender.send(message).unwrap_or(0)
+        kept + sender.send(message).unwrap_or(0)
     }
 
     /// Subscribe to a topic. Creates the channel if it doesn't exist.
@@ -127,6 +144,26 @@ impl MessageBus {
 impl Default for MessageBus {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Handle every message on `rx` until the bus closes. A reader that falls behind loses the oldest
+/// messages; that is reported to `on_lag` and logged, and reading carries on.
+pub async fn consume(
+    mut rx: broadcast::Receiver<BusMessage>,
+    name: &str,
+    mut on_message: impl FnMut(BusMessage),
+    mut on_lag: impl FnMut(u64),
+) {
+    loop {
+        match rx.recv().await {
+            Ok(message) => on_message(message),
+            Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                tracing::warn!(consumer = name, skipped, "message bus reader fell behind");
+                on_lag(skipped);
+            }
+            Err(broadcast::error::RecvError::Closed) => break,
+        }
     }
 }
 
@@ -322,5 +359,64 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn a_consumer_that_falls_behind_keeps_consuming() {
+        let bus = MessageBus::with_capacity(4);
+        let rx = bus.subscribe(Topic::Alert);
+        let publish = |n: usize| {
+            bus.publish(
+                Topic::Alert,
+                BusMessage::AlertFired(AlertMessage {
+                    rule_id: n.to_string(),
+                    message: String::new(),
+                    severity: AlertSeverity::Info,
+                }),
+            )
+        };
+        for n in 0..10 {
+            publish(n);
+        }
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let lost = std::sync::Arc::new(std::sync::Mutex::new(0));
+        let (record, count) = (seen.clone(), lost.clone());
+        let task = tokio::spawn(consume(
+            rx,
+            "test",
+            move |message| {
+                if let BusMessage::AlertFired(alert) = message {
+                    record.lock().unwrap().push(alert.rule_id);
+                }
+            },
+            move |skipped| *count.lock().unwrap() += skipped,
+        ));
+        tokio::task::yield_now().await;
+        publish(10);
+        drop(bus);
+        task.await.unwrap();
+        assert_eq!(*lost.lock().unwrap(), 6);
+        assert_eq!(*seen.lock().unwrap(), ["6", "7", "8", "9", "10"]);
+    }
+
+    #[tokio::test]
+    async fn a_lossless_subscriber_receives_every_message() {
+        let bus = MessageBus::with_capacity(4);
+        let mut rx = bus.subscribe_lossless(Topic::OrderUpdate("*".into()));
+        for n in 0..50 {
+            bus.publish(
+                Topic::OrderUpdate(n.to_string()),
+                BusMessage::Health(HealthMessage {
+                    adapter_id: n.to_string(),
+                    status: String::new(),
+                    message: None,
+                }),
+            );
+        }
+        let mut received = 0;
+        while rx.try_recv().is_ok() {
+            received += 1;
+        }
+        assert_eq!(received, 50);
     }
 }

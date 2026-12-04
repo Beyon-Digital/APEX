@@ -77,6 +77,21 @@ pub async fn cancel_orphaned_paper_orders_audited(
     Ok(count)
 }
 
+/// Store every order update, so the blotter survives a restart. Updates are never skipped,
+/// however far the database falls behind.
+pub fn start_order_journal(bus: &MessageBus, storage: Arc<dyn StoragePort>) {
+    let mut updates = bus.subscribe_lossless(Topic::OrderUpdate("*".into()));
+    tokio::spawn(async move {
+        while let Some(message) = updates.recv().await {
+            if let BusMessage::OrderData(order) = message {
+                if let Err(error) = storage.write_order(&order).await {
+                    warn!(%error, order = %order.id.0, "Failed to journal order");
+                }
+            }
+        }
+    });
+}
+
 /// Position map key: positions are tracked per broker so a paper position and a
 /// live position in the same symbol never overwrite each other.
 fn position_key(broker_id: &str, symbol: &str) -> String {
@@ -1148,6 +1163,21 @@ impl OrderTradeManager {
         Ok(order)
     }
 
+    /// Match resting paper orders against every quote. A skipped quote could skip a stop or limit
+    /// price, so this reader never drops one.
+    pub fn start_paper_matching(otm: Arc<Self>) {
+        let mut quotes = otm.bus.subscribe_lossless(Topic::Quote("*".into()));
+        tokio::spawn(async move {
+            while let Some(message) = quotes.recv().await {
+                if let BusMessage::QuoteData(quote) = message {
+                    if let Err(error) = otm.process_paper_quote(&quote).await {
+                        warn!(%error, "Paper quote processing failed");
+                    }
+                }
+            }
+        });
+    }
+
     /// Match resting paper orders against a fresh quote, serializing fills and
     /// cancellations so each order can transition only once.
     pub async fn process_paper_quote(&self, quote: &Quote) -> Result<()> {
@@ -1468,7 +1498,10 @@ impl OrderTradeManager {
                         order.broker_id = broker_id.clone();
                         otm.apply_broker_order_update(order).await
                     }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                        warn!(broker = %broker_id, skipped, "missed pushed order updates; polling");
+                        otm.poll_live_orders().await;
+                    }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }

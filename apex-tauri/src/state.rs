@@ -24,11 +24,11 @@ use apex_core::application::market_data_aggregator::MarketDataAggregator;
 use apex_core::application::metrics::Metrics;
 use apex_core::application::news_engine::{FeedType, NewsEngine, NewsFeed};
 use apex_core::application::order_trade_manager::{
-    cancel_orphaned_paper_orders_audited, OrderTradeManager,
+    cancel_orphaned_paper_orders_audited, start_order_journal, OrderTradeManager,
 };
 use apex_core::application::risk_engine::{FileRiskStore, RiskConfig, RiskEngine};
 use apex_core::application::scanner::MarketScanner;
-use apex_core::bus::message_bus::{BusMessage, MessageBus, Topic};
+use apex_core::bus::message_bus::{consume, BusMessage, MessageBus, Topic};
 use apex_core::ports::market_data::MarketDataPort;
 use apex_core::ports::storage::StoragePort;
 
@@ -411,26 +411,11 @@ impl AppState {
         }
 
         // Order journal — persist every order update so the blotter survives
-        // restarts (the storage write is an upsert keyed on order id).
-        {
-            let storage = storage.storage.clone();
-            let bus = bus.clone();
-            tokio::spawn(async move {
-                let mut rx = bus.subscribe(Topic::OrderUpdate("*".into()));
-                loop {
-                    match rx.recv().await {
-                        Ok(BusMessage::OrderData(order)) => {
-                            if let Err(e) = storage.write_order(&order).await {
-                                tracing::warn!(error = %e, order = %order.id.0, "Failed to journal order");
-                            }
-                        }
-                        Ok(_) => {}
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                    }
-                }
-            });
-        }
+        // restarts (the storage write is an upsert keyed on broker and order id).
+        start_order_journal(&bus, storage.storage.clone());
+        // Resting paper orders are matched here, not in the UI push, so they fill with or
+        // without a window and cannot miss a price.
+        OrderTradeManager::start_paper_matching(otm.clone());
 
         let graph = Arc::new(tokio::sync::RwLock::new(GraphEngine::new()));
         let scanner = Arc::new(MarketScanner::new(scanner_source.clone()));
@@ -1083,73 +1068,81 @@ impl AppState {
     pub fn start_event_push(&self, app_handle: tauri::AppHandle) {
         use tauri::Emitter;
 
+        // Every forwarder survives falling behind the bus: the UI gets the newest state, and for
+        // orders and positions the current snapshot is sent again.
         // Forward quote updates
-        let bus = self.bus.clone();
+        let rx = self.bus.subscribe(Topic::Quote("*".into()));
         let handle = app_handle.clone();
-        let otm = self.otm.clone();
-        tokio::spawn(async move {
-            let mut rx = bus.subscribe(Topic::Quote("*".into()));
-            loop {
-                match rx.recv().await {
-                    Ok(BusMessage::QuoteData(quote)) => {
-                        // Matching and lifecycle updates are serialized by the order manager.
-                        if let Err(error) = otm.process_paper_quote(&quote).await {
-                            tracing::warn!(%error, "Paper quote processing failed");
-                        }
-                        let dto = crate::dto::QuoteDto::from(&quote);
-                        let _ = handle.emit("quote-update", &dto);
-                    }
-                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+        tokio::spawn(consume(
+            rx,
+            "ui quotes",
+            move |msg| {
+                if let BusMessage::QuoteData(quote) = msg {
+                    let _ = handle.emit("quote-update", &crate::dto::QuoteDto::from(&quote));
                 }
-            }
-        });
+            },
+            |_| {},
+        ));
 
         // Forward order updates
-        let bus = self.bus.clone();
+        let rx = self.bus.subscribe(Topic::OrderUpdate("*".into()));
         let handle = app_handle.clone();
-        tokio::spawn(async move {
-            let mut rx = bus.subscribe(Topic::OrderUpdate("*".into()));
-            while let Ok(msg) = rx.recv().await {
+        let (resync, otm) = (app_handle.clone(), self.otm.clone());
+        tokio::spawn(consume(
+            rx,
+            "ui orders",
+            move |msg| {
                 if let BusMessage::OrderData(order) = msg {
-                    let dto = crate::dto::OrderDto::from(&order);
-                    let _ = handle.emit("order-update", &dto);
+                    let _ = handle.emit("order-update", &crate::dto::OrderDto::from(&order));
                 }
-            }
-        });
+            },
+            move |_| {
+                for order in otm.open_orders() {
+                    let _ = resync.emit("order-update", &crate::dto::OrderDto::from(&order));
+                }
+            },
+        ));
 
         // Forward position updates
-        let bus = self.bus.clone();
+        let rx = self.bus.subscribe(Topic::PositionUpdate);
         let handle = app_handle.clone();
-        tokio::spawn(async move {
-            let mut rx = bus.subscribe(Topic::PositionUpdate);
-            while let Ok(msg) = rx.recv().await {
+        let (resync, otm) = (app_handle.clone(), self.otm.clone());
+        tokio::spawn(consume(
+            rx,
+            "ui positions",
+            move |msg| {
                 if let BusMessage::PositionData(pos) = msg {
-                    let dto = crate::dto::PositionDto::from(&pos);
-                    let _ = handle.emit("position-update", &dto);
+                    let _ = handle.emit("position-update", &crate::dto::PositionDto::from(&pos));
                 }
-            }
-        });
+            },
+            move |_| {
+                for pos in otm.get_positions() {
+                    let _ = resync.emit("position-update", &crate::dto::PositionDto::from(&pos));
+                }
+            },
+        ));
 
         // Forward news items
-        let bus = self.bus.clone();
+        let rx = self.bus.subscribe(Topic::NewsItem);
         let handle = app_handle.clone();
-        tokio::spawn(async move {
-            let mut rx = bus.subscribe(Topic::NewsItem);
-            while let Ok(msg) = rx.recv().await {
+        tokio::spawn(consume(
+            rx,
+            "ui news",
+            move |msg| {
                 if let BusMessage::News(item) = msg {
-                    let dto = crate::dto::NewsItemDto::from(&item);
-                    let _ = handle.emit("news-item", &dto);
+                    let _ = handle.emit("news-item", &crate::dto::NewsItemDto::from(&item));
                 }
-            }
-        });
+            },
+            |_| {},
+        ));
 
         // Forward alert events
-        let bus = self.bus.clone();
+        let rx = self.bus.subscribe(Topic::Alert);
         let handle = app_handle.clone();
-        tokio::spawn(async move {
-            let mut rx = bus.subscribe(Topic::Alert);
-            while let Ok(msg) = rx.recv().await {
+        tokio::spawn(consume(
+            rx,
+            "ui alerts",
+            move |msg| {
                 if let BusMessage::AlertFired(alert) = msg {
                     let dto = crate::dto::AlertDto {
                         rule_id: alert.rule_id,
@@ -1158,32 +1151,37 @@ impl AppState {
                     };
                     let _ = handle.emit("alert-fired", &dto);
                 }
-            }
-        });
+            },
+            |_| {},
+        ));
 
         // Forward strategy signals
-        let bus = self.bus.clone();
+        let rx = self.bus.subscribe(Topic::StrategySignal("*".into()));
         let handle = app_handle.clone();
-        tokio::spawn(async move {
-            let mut rx = bus.subscribe(Topic::StrategySignal("*".into()));
-            while let Ok(msg) = rx.recv().await {
+        tokio::spawn(consume(
+            rx,
+            "ui signals",
+            move |msg| {
                 if let BusMessage::Signal(signal) = msg {
                     let _ = handle.emit("strategy-signal", &signal);
                 }
-            }
-        });
+            },
+            |_| {},
+        ));
 
         // Forward adapter health
-        let bus = self.bus.clone();
-        let handle = app_handle.clone();
-        tokio::spawn(async move {
-            let mut rx = bus.subscribe(Topic::SystemHealth);
-            while let Ok(msg) = rx.recv().await {
+        let rx = self.bus.subscribe(Topic::SystemHealth);
+        let handle = app_handle;
+        tokio::spawn(consume(
+            rx,
+            "ui health",
+            move |msg| {
                 if let BusMessage::Health(health) = msg {
                     let _ = handle.emit("adapter-health", &health);
                 }
-            }
-        });
+            },
+            |_| {},
+        ));
     }
 }
 
