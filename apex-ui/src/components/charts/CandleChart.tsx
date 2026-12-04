@@ -17,6 +17,7 @@ import { formatPrice, formatVolume } from '../../lib/format';
 import { quoteAge } from '../../lib/quoteAge';
 import { chartTheme, useThemeTick, withAlpha } from '../../lib/chartTheme';
 import { repaintChart } from '../../lib/chartPaint';
+import { applyTick, emptyLiveState, type Bar, type LiveState } from '../../lib/liveBar';
 
 interface CandleChartProps {
   symbol: string;
@@ -115,8 +116,9 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
   // Live-bucket state: each new bucket opens at the first tick's price with
   // volume counted from the day-volume delta — not the day-wide OHLC the
   // quote carries.
-  const bucketRef = useRef<{ time: number; open: number; high: number; low: number; volume: number } | null>(null);
-  const prevVolumeRef = useRef<number | null>(null);
+  const liveRef = useRef<LiveState>(emptyLiveState());
+  /** Last candle from history, which a live tick in the same bucket continues. */
+  const storedBarRef = useRef<Bar | null>(null);
   // Theme-resolved palette; refreshed each render so theme flips repaint.
   const colorsRef = useRef<ChartColors>(chartColors());
   colorsRef.current = chartColors();
@@ -222,6 +224,7 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
       candleSeries.setData([]);
       volumeSeries.setData([]);
       lastBarTimeRef.current = 0;
+      storedBarRef.current = null;
       needsInitialFitRef.current = false;
       return;
     }
@@ -252,7 +255,16 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
 
     candleSeries.setData(candles);
     volumeSeries.setData(volumes);
-    lastBarTimeRef.current = Number(candles[candles.length - 1].time);
+    const newest = candles[candles.length - 1];
+    lastBarTimeRef.current = Number(newest.time);
+    storedBarRef.current = {
+      time: Number(newest.time),
+      open: newest.open,
+      high: newest.high,
+      low: newest.low,
+      close: newest.close,
+      volume: volumes[volumes.length - 1].value,
+    };
     const container = containerRef.current;
     needsInitialFitRef.current = !container || container.clientWidth <= 0 || (height ?? container.clientHeight) <= 0;
     if (!needsInitialFitRef.current) {
@@ -315,8 +327,8 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
   // writer to lastBarTimeRef); deps exclude ohlcvData so a same-series refresh
   // doesn't wipe the live bucket mid-session.
   useEffect(() => {
-    bucketRef.current = null;
-    prevVolumeRef.current = null;
+    liveRef.current = emptyLiveState();
+    storedBarRef.current = null;
     lastBarTimeRef.current = 0;
   }, [symbol, timeframe]);
 
@@ -518,38 +530,27 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
         lastBarTimeRef.current,
       ) as number;
 
-      // New bucket → open it from this tick; existing bucket → extend h/l/c.
-      // Quote OHLC/volume are day-wide, so buckets accumulate their own.
-      // Bucket volume = sum of day-volume deltas; a session reset counts the
-      // quote's volume directly.
-      const volDelta =
-        prevVolumeRef.current !== null && q.volume >= prevVolumeRef.current
-          ? q.volume - prevVolumeRef.current
-          : q.volume;
-      prevVolumeRef.current = q.volume;
-
-      let bucket = bucketRef.current;
-      if (!bucket || bucket.time !== bucketStart) {
-        bucket = { time: bucketStart, open: q.last, high: q.last, low: q.last, volume: volDelta };
-        bucketRef.current = bucket;
-      } else {
-        bucket.high = Math.max(bucket.high, q.last);
-        bucket.low = Math.min(bucket.low, q.last);
-        bucket.volume += volDelta;
-      }
+      liveRef.current = applyTick(liveRef.current, {
+        quote: q,
+        bucket: bucketStart,
+        daily: bucketSecs >= 86400,
+        stored: storedBarRef.current,
+      });
+      const bar = liveRef.current.bar;
+      if (!bar) return;
 
       candleSeriesRef.current.update({
         time: bucketStart as Time,
-        open: bucket.open,
-        high: bucket.high,
-        low: bucket.low,
-        close: q.last,
+        open: bar.open,
+        high: bar.high,
+        low: bar.low,
+        close: bar.close,
       });
 
       volumeSeriesRef.current.update({
         time: bucketStart as Time,
-        value: bucket.volume,
-        color: q.last >= bucket.open ? colorsRef.current.volumeUp : colorsRef.current.volumeDown,
+        value: bar.volume,
+        color: bar.close >= bar.open ? colorsRef.current.volumeUp : colorsRef.current.volumeDown,
       });
     }, 1000);
 

@@ -171,6 +171,7 @@ let mockBrokerConnections: BrokerConnectionDto[] = [
     token_field_label: 'JWT Token',
     message: 'Angel One is configured for live orders, account access, and market data. Paste a JWT Token to enable live connectivity.',
     can_short: false,
+    live_blocked_reason: 'Live orders are disabled for Angel One: the adapter is not safe for live trading.',
   },
   {
     broker_id: 'groww',
@@ -184,6 +185,7 @@ let mockBrokerConnections: BrokerConnectionDto[] = [
     token_field_label: 'Access Token',
     message: 'Groww is configured for live orders, account access, and market data. Paste an Access Token to enable live connectivity.',
     can_short: false,
+    live_blocked_reason: 'Live orders are disabled for Groww: the adapter is not safe for live trading.',
   },
   {
     broker_id: 'robinhood',
@@ -197,6 +199,7 @@ let mockBrokerConnections: BrokerConnectionDto[] = [
     token_field_label: 'Access Token',
     message: 'Robinhood is configured for live orders, account access, and market data. Paste an Access Token to enable live connectivity.',
     can_short: false,
+    live_blocked_reason: 'Live orders are disabled for Robinhood: the adapter is not safe for live trading.',
   },
 ];
 

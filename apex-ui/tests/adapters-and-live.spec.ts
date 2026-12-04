@@ -311,3 +311,20 @@ test.describe('AI provider API keys', () => {
     await expect(page.getByTestId('vault-gate')).toBeVisible();
   });
 });
+
+test.describe('Adapters that are not safe for live orders', () => {
+  test('the order ticket says why and will not send', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForLoadState('networkidle');
+    await page.getByTestId('order-broker-select').selectOption('angel_one');
+    await page.getByTestId('order-symbol-input').fill('RELIANCE.NS');
+    await page.getByTestId('order-quantity-input').fill('1');
+
+    await expect(page.getByTestId('order-broker-blocked')).toContainText('Live orders are disabled for Angel One');
+    await expect(page.getByTestId('order-submit-button')).toBeDisabled();
+
+    await page.getByTestId('order-broker-select').selectOption('paper');
+    await expect(page.getByTestId('order-broker-blocked')).toHaveCount(0);
+    await expect(page.getByTestId('order-submit-button')).toBeEnabled();
+  });
+});
