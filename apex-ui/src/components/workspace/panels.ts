@@ -166,10 +166,13 @@ const tile = (i: PanelId, x: number, y: number, w: number, h: number): TileItem 
 
 /** Below this window width two grid columns are too narrow for the watchlist's table. */
 const SNUG_BELOW_PX = 1600;
+/** Below this one three are too, where the platform draws text wider (Linux does). */
+const TIGHT_BELOW_PX = 1200;
 
-/** The Trade layout; in a narrower window the watchlist takes a column from the chart. */
+/** The Trade layout; in a narrower window the watchlist takes columns from the chart. */
 function tradingTiles(): TileItem[] {
-  const list = typeof window !== 'undefined' && window.innerWidth < SNUG_BELOW_PX ? 3 : 2;
+  const width = typeof window === 'undefined' ? SNUG_BELOW_PX : window.innerWidth;
+  const list = width < TIGHT_BELOW_PX ? 4 : width < SNUG_BELOW_PX ? 3 : 2;
   return [
     tile('watchlist', 0, 0, list, 14),
     tile('chart', list, 0, 9 - list, 14),

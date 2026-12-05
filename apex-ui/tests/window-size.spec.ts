@@ -102,6 +102,14 @@ test.describe('At the smallest window', () => {
     await expect(table).toBeVisible();
     const overflow = await table.evaluate((el) => el.getBoundingClientRect().width - el.parentElement!.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
+    // Linux draws the same text some 24px wider across these columns, so fitting exactly here is not enough.
+    const spare = await table.evaluate((el: HTMLElement) => {
+      el.style.width = 'min-content';
+      const needed = el.getBoundingClientRect().width;
+      el.style.width = '';
+      return el.parentElement!.clientWidth - needed;
+    });
+    expect(spare).toBeGreaterThanOrEqual(32);
   });
 
   for (const section of ['accounts', 'data', 'ai', 'trading', 'general']) {
