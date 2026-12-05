@@ -684,9 +684,14 @@ fn describe_call_inner(name: &str, args: &Value) -> String {
             )
         }
         "run_backtest" => format!(
-            "Backtest {} on {} (runs the file's Python)",
+            "Backtest {} on {}{} (runs the file's Python)",
             s("path"),
-            s("symbol")
+            s("symbol"),
+            if args.get("allow_short").and_then(Value::as_bool) == Some(true) {
+                " with short selling"
+            } else {
+                ""
+            }
         ),
         "export_bars_csv" => format!("Export {} bars to CSV", s("symbol")),
         "add_to_watchlist" | "remove_from_watchlist" => format!(

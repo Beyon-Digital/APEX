@@ -6,8 +6,8 @@ import { mockActivity, recordMockActivity } from './mockMl';
 import { mockRunningSession } from './mockRun';
 import { strategyFileName, strategyId, strategyNameError } from './strategyNames';
 import type {
-  ActivityActor, StrategyBacktestRequestDto, StrategyBacktestResultDto, StrategyEventDto, StrategyExecutionResultDto,
-  StrategyFileDto, StrategyRecordDto, VersionDto,
+  ActivityActor, BacktestMetricsDto, BacktestOpenPositionDto, BacktestSimulationDto, StrategyBacktestRequestDto,
+  StrategyBacktestResultDto, StrategyEventDto, StrategyExecutionResultDto, StrategyFileDto, StrategyRecordDto, VersionDto,
 } from './types';
 
 const TEMPLATE = `"""
@@ -243,7 +243,58 @@ function run(path: string, paramsJson: string): StrategyExecutionResultDto {
   };
 }
 
+/** What a spec wants a later backtest to say in place of the sample figures. */
+export interface MockBacktestPatch {
+  metrics?: Partial<BacktestMetricsDto>;
+  open_position?: BacktestOpenPositionDto | null;
+  warnings?: string[];
+}
+let backtestPatch: MockBacktestPatch = {};
+export const setMockBacktest = (patch: MockBacktestPatch) => { backtestPatch = patch; };
+
+/** What the desktop app says it assumed (`commands/strategy_sim.rs`), in the same words. */
+function simulationOf(request: StrategyBacktestRequestDto, returns: number): BacktestSimulationDto {
+  const symbol = request.symbol.trim().toUpperCase();
+  const india = /\.(NS|BO)$/.test(symbol);
+  const crypto = /^[A-Z0-9]{2,}(-(USD|USDT|USDC|INR|EUR|GBP|BTC|ETH)|\/(USDT|USDC|BTC|ETH)|USDT|USDC)$/.test(symbol);
+  const weekly = request.timeframe === '1w';
+  const perYear = weekly ? 365.25 / 7 : india ? 250 : crypto ? 365 : 252;
+  const commission = request.commission_bps ?? 3;
+  const slippage = request.slippage_bps ?? 2;
+  const market = india ? 'an NSE or BSE symbol' : crypto ? 'a crypto symbol, which trades every day' : 'a symbol read as a weekday market';
+  const fees = (commission > 0 ? `A flat commission of ${commission} basis points of each fill's value, on both sides, as entered.` : 'No commission.')
+    + ' Taxes, exchange, regulatory and depository charges are not modelled.'
+    + (india ? ' Include Indian statutory charges in the commission if they matter.' : '');
+  const assumption = (id: string, label: string, text: string) => ({ id, label, text });
+  return {
+    engine: 'apex-sim',
+    assumptions: [
+      assumption('simulation', 'Simulation', 'Run on the apex-sim engine over historical bars: no order was sent anywhere. It is not a record or a forecast of trading.'),
+      assumption('fill', 'Fills', 'Market orders. A signal given when a bar closes fills at the open of the next bar, never at the close it was decided on. An order fills whole whatever the bar\'s volume: market impact, latency and partial fills are not modelled.'),
+      assumption('fees', 'Fees', fees),
+      assumption('slippage', 'Slippage', slippage > 0 ? `${slippage} basis points against every fill: buys fill above the next open, sells below it.` : 'None: fills are at the next open exactly.'),
+      assumption('size', 'Position size', `One fixed size of ${request.quantity ?? 10}: long holds it, flat holds nothing, and a repeated signal adds nothing. An order the account cannot cover at the signal bar's close is refused.`),
+      assumption('short_selling', 'Short selling', request.allow_short
+        ? 'Allowed: a short signal holds minus the trade size. A short sets aside its full value and the venue closes it if equity falls below half of it. Borrowing cost and availability are not modelled, and whether the market allows the short is not checked.'
+        : 'Not allowed: the strategy trades long or flat.'),
+      assumption('annualisation', 'Annualisation', `Sharpe ratio from ${returns} ${weekly ? 'weekly' : 'daily'} returns, annualised over ${weekly ? `${perYear.toFixed(2)} weeks a year` : `${perYear} trading days a year`} (${market}), with a risk-free rate of zero. Annualised return compounds the total return to a year.`),
+    ],
+    warnings: backtestPatch.warnings ?? ['A signal on the last bar had no next bar to fill on, so it did nothing.'],
+    open_position: backtestPatch.open_position ?? null,
+    return_periods: returns,
+    periods_per_year: perYear,
+    journal_hash: '5f0c1d9a7e3b4c62a18d4f7b9c0e2d6a5f0c1d9a7e3b4c62a18d4f7b9c0e2d6a',
+  };
+}
+
+/** Whether the sample strategy asks to sell short, which the mock reads off its text. */
+const SHORTS = /(Signal\([^)]*|direction\s*=\s*)["']short["']/;
+
 function backtestResult(request: StrategyBacktestRequestDto): StrategyBacktestResultDto {
+  const shorts = SHORTS.test(find(normalize(request.path))?.content ?? '');
+  if (shorts && !request.allow_short) {
+    throw new Error("ValueError: This run takes long and flat signals only (a backtest takes short signals when short selling is allowed for it); got 'short'");
+  }
   const baseEquity = request.initial_capital ?? 100_000;
   const symbol = request.symbol || 'RELIANCE.NS';
   const now = Date.now();
@@ -256,7 +307,7 @@ function backtestResult(request: StrategyBacktestRequestDto): StrategyBacktestRe
   return {
     strategy_name: fileName(request.path),
     strategy_path: request.path,
-    inferred_strategy: 'Price vs SMA(20)',
+    inferred_strategy: 'Authored Python strategy',
     symbol,
     timeframe: request.timeframe || '1d',
     bars_analyzed: 180,
@@ -265,8 +316,15 @@ function backtestResult(request: StrategyBacktestRequestDto): StrategyBacktestRe
       max_drawdown: 4_250, max_drawdown_pct: 4.25, total_trades: 2, winning_trades: 2, losing_trades: 0, win_rate: 100,
       profit_factor: null, avg_trade_pnl: 861.75, avg_win: 861.75, avg_loss: 0, max_consecutive_wins: 2, max_consecutive_losses: 0,
       final_equity: baseEquity + 1_723.5,
+      ...backtestPatch.metrics,
     },
-    trades: [
+    // A short is opened by a sale and covered by a purchase.
+    trades: shorts ? [
+      trade('Sell', 20, 2518.4, null, null, 0, 7.6),
+      trade('Buy', 20, 2518.4, 15, 2430.25, 866.7, 7.3),
+      trade('Sell', 10, 2587.9, null, null, 0, 7.8),
+      trade('Buy', 10, 2587.9, 4, 2498.6, 877.9, 7.5),
+    ] : [
       trade('Buy', 20, 2430.25, null, null, 0, 7.3),
       trade('Sell', 20, 2430.25, 15, 2518.4, 852.1, 17.8),
       trade('Sell', 10, 2498.6, 4, 2587.9, 871.4, 18.2),
@@ -280,6 +338,7 @@ function backtestResult(request: StrategyBacktestRequestDto): StrategyBacktestRe
       'Browser-mode mock backtest: using deterministic sample historical bars.',
       'In the desktop app, this runs against cached or live Yahoo Finance OHLCV data.',
     ],
+    simulation: simulationOf(request, 179),
   };
 }
 
@@ -289,7 +348,7 @@ function backtest(request: StrategyBacktestRequestDto): StrategyBacktestResultDt
   const result = backtestResult(request);
   const symbol = request.symbol.trim().toUpperCase();
   recordMockActivity('user', 'strategy.backtest', 'strategy', id,
-    `Backtested ${id} on ${symbol}: return ${result.metrics.total_return_pct.toFixed(2)}%, Sharpe ${result.metrics.sharpe_ratio.toFixed(2)}, ${result.trades.length} trades`,
+    `Backtested ${id} on ${symbol}: return ${result.metrics.total_return_pct.toFixed(2)}%, Sharpe ${result.metrics.sharpe_ratio?.toFixed(2) ?? 'not defined'}, ${result.trades.length} trades`,
     true, provenance(id), true);
   return result;
 }

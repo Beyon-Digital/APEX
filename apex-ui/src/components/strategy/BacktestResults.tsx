@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { TriangleAlert } from 'lucide-react';
 import { createChart } from 'lightweight-charts';
 import type { IChartApi, UTCTimestamp } from 'lightweight-charts';
 import { chartTheme, useThemeTick, withAlpha } from '../../lib/chartTheme';
@@ -66,14 +67,47 @@ const EquityChart: React.FC<{ result: StrategyBacktestResultDto }> = ({ result }
 
 const tone = (value: number) => (value > 0 ? 'text-success' : value < 0 ? 'text-danger' : 'text-text');
 
+/** A figure the run does not define is said to be so, never shown as zero. */
+const defined = (value: number | null, show: (value: number) => string) => (value === null ? 'Not defined' : show(value));
+
+/** What the reader has to know about the figures: what to be careful of, then what was assumed. */
+const Caveats: React.FC<{ simulation: StrategyBacktestResultDto['simulation'] }> = ({ simulation }) => (
+  <>
+    {simulation.warnings.length > 0 && (
+      <div data-testid="backtest-warnings">
+        <h4 className="mb-1 flex items-center gap-2 text-sm font-semibold">
+          <TriangleAlert className="h-4 w-4 shrink-0 text-text-2" strokeWidth={1.5} aria-hidden="true" />
+          Read these figures with care
+        </h4>
+        <ul className="flex flex-col gap-1 text-xs text-text">
+          {simulation.warnings.map((warning) => <li key={warning} className="max-w-reading break-words">{warning}</li>)}
+        </ul>
+      </div>
+    )}
+    <div data-testid="backtest-assumptions">
+      <h4 className="mb-2 text-sm font-semibold">Assumptions</h4>
+      <dl className="flex flex-col gap-2 text-xs">
+        {simulation.assumptions.map((assumption) => (
+          <div key={assumption.id} className="min-w-0" data-testid={`backtest-assumption-${assumption.id}`}>
+            <dt className="font-medium text-text-2">{assumption.label}</dt>
+            <dd className="max-w-reading break-words">{assumption.text}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  </>
+);
+
 /** Everything one backtest returned. */
 export const BacktestResults: React.FC<{ result: StrategyBacktestResultDto }> = ({ result }) => {
   const m = result.metrics;
+  const open = result.simulation.open_position;
   const price = (value: number) => formatPrice(value, result.symbol);
+  const annualised = m.annualized_return_pct;
   const metrics: { label: string; value: string; className?: string; testId?: string }[] = [
     { label: 'Return', value: formatPct(m.total_return_pct), className: tone(m.total_return_pct), testId: 'backtest-total-return' },
-    { label: 'Annualised return', value: formatPct(m.annualized_return_pct), className: tone(m.annualized_return_pct) },
-    { label: 'Sharpe ratio', value: m.sharpe_ratio.toFixed(2) },
+    { label: 'Annualised return', value: defined(annualised, formatPct), className: tone(annualised ?? 0), testId: 'backtest-annualised' },
+    { label: 'Sharpe ratio', value: defined(m.sharpe_ratio, (v) => v.toFixed(2)), testId: 'backtest-sharpe' },
     { label: 'Largest drawdown', value: `${m.max_drawdown_pct.toFixed(2)}%` },
     { label: 'Closed trades', value: `${m.total_trades}` },
     { label: 'Win rate', value: `${m.win_rate.toFixed(1)}%` },
@@ -87,6 +121,7 @@ export const BacktestResults: React.FC<{ result: StrategyBacktestResultDto }> = 
   return (
     <div className="flex flex-col gap-4" data-testid="backtest-results">
       <p className="text-sm text-text-2" data-testid="backtest-meta">
+        <span className="mr-2 inline-block rounded-full border border-border-strong px-2 text-xs font-medium text-text" data-testid="backtest-simulated">Simulation</span>
         <span className="font-medium text-text">{result.strategy_name}</span> on {result.symbol}, {result.timeframe} bars. {result.inferred_strategy}.
         {' '}<span data-testid="backtest-trade-count">{m.total_trades} closed trades</span>.
       </p>
@@ -98,6 +133,13 @@ export const BacktestResults: React.FC<{ result: StrategyBacktestResultDto }> = 
           </div>
         ))}
       </dl>
+      {open && (
+        <p className="max-w-reading text-sm" data-testid="backtest-open-position">
+          Still open at the end: {open.side === 'Buy' ? 'Long' : 'Short'} {formatQuantity(open.quantity)} from {price(open.entry_price)}, valued at {price(open.mark_price)},{' '}
+          <span className={cn('tabular-nums', tone(open.unrealized_pnl))}>{formatPnl(open.unrealized_pnl)}</span> unrealised. It is not counted as a trade.
+        </p>
+      )}
+      <Caveats simulation={result.simulation} />
       <EquityChart result={result} />
       <div data-testid="backtest-trades">
         <h4 className="mb-1 text-sm font-semibold">Closed trades ({closed.length})</h4>
@@ -131,6 +173,7 @@ export const BacktestResults: React.FC<{ result: StrategyBacktestResultDto }> = 
       {result.notes.length > 0 && (
         <ul className="flex flex-col gap-1 text-xs text-text-2" data-testid="backtest-notes">
           {result.notes.map((note) => <li key={note} className="max-w-reading break-words">{note}</li>)}
+          <li>Run fingerprint {result.simulation.journal_hash.slice(0, 16)}.</li>
         </ul>
       )}
     </div>

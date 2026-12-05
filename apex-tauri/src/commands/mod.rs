@@ -36,6 +36,7 @@ pub mod settings;
 pub mod signal_policy;
 pub mod strategy;
 pub mod strategy_manage;
+pub mod strategy_sim;
 pub mod vault;
 pub mod versioned_files;
 

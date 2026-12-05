@@ -20,6 +20,7 @@ export interface BacktestInputs {
   capital: number;
   commissionBps: number;
   slippageBps: number;
+  allowShort: boolean;
 }
 
 export interface BacktestState {
@@ -53,7 +54,7 @@ const dateInput = (date: Date) => new Date(date.getTime() - date.getTimezoneOffs
 function defaultInputs(): BacktestInputs {
   const from = new Date();
   from.setFullYear(from.getFullYear() - 2);
-  return { symbol: 'RELIANCE.NS', timeframe: '1d', from: dateInput(from), to: dateInput(new Date()), quantity: 10, capital: 100_000, commissionBps: 3, slippageBps: 2 };
+  return { symbol: 'RELIANCE.NS', timeframe: '1d', from: dateInput(from), to: dateInput(new Date()), quantity: 10, capital: 100_000, commissionBps: 3, slippageBps: 2, allowShort: false };
 }
 
 const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : typeof err === 'string' ? err : fallback);
@@ -358,6 +359,7 @@ export const useStrategyStore = create<StrategyState>((set, get) => {
           initial_capital: inputs.capital,
           commission_bps: inputs.commissionBps,
           slippage_bps: inputs.slippageBps,
+          allow_short: inputs.allowShort,
         });
         patchBacktest(path, { busy: false, result, key: backtestKey(tested, inputs) });
         get().note(`[${clock()}] Backtest complete: ${formatPct(result.metrics.total_return_pct)} total return over ${result.bars_analyzed} bars`);

@@ -1,5 +1,6 @@
 import React from 'react';
 import { backtestInputError, backtestKey, isDirty, NO_BACKTEST, TIMEFRAMES, useStrategyStore } from '../../stores/strategyStore';
+import { cn } from '../../lib/cn';
 import { SymbolField } from '../common/SymbolField';
 import { Button } from '../ui/button';
 import { fieldVariants } from '../ui/fieldStyles';
@@ -70,6 +71,13 @@ export const BacktestRunner: React.FC<Props> = ({ path, picker }) => {
           <label className={label}>Slippage, basis points
             <Input size="compact" type="number" min="0" step="any" className="tabular-nums" value={shownNumber(inputs.slippageBps)} onChange={(e) => setInputs({ slippageBps: number(e.target.value) })} data-testid="backtest-slippage" />
           </label>
+          {/* Two columns wide: the longer choice is cut off in one where text is drawn wider. */}
+          <label className={cn(label, 'col-span-2')}>Positions
+            <Select size="compact" value={inputs.allowShort ? 'long-short' : 'long'} onChange={(e) => setInputs({ allowShort: e.target.value === 'long-short' })} data-testid="backtest-positions">
+              <option value="long">Long or flat</option>
+              <option value="long-short">Long, short or flat</option>
+            </Select>
+          </label>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" size="compact" variant="primary" disabled={blocked} data-testid="backtest-run">
@@ -82,7 +90,7 @@ export const BacktestRunner: React.FC<Props> = ({ path, picker }) => {
           )}
           {invalid
             ? <p className="text-xs text-text-2" data-testid="backtest-validation">{invalid}</p>
-            : <p className="text-xs text-text-3">Long or flat, one fixed trade size. Places no orders.</p>}
+            : <p className="text-xs text-text-3">A simulation. Places no orders.</p>}
         </div>
       </form>
       {state.error && <p role="alert" className="break-words text-sm text-danger" data-testid="backtest-error">{state.error}</p>}

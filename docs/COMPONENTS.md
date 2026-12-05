@@ -247,6 +247,10 @@ sequenceDiagram
 
 ## 8. BacktestEngine
 
+> The app's backtests no longer use this engine: they run on `apex-sim`
+> (`docs/superpowers/specs/2026-12-06-phase8-wiring-design.md`). Contrary to what follows, this
+> engine fills at the close of the bar that gave the signal.
+
 ### Purpose
 Simulates trading strategy execution against historical **OHLCV** data to calculate performance metrics (Sharpe ratio, Max Drawdown, Win Rate). It strictly steps through time to prevent lookahead bias and applies configurable commission and slippage models.
 

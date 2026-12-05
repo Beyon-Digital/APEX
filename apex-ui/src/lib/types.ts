@@ -230,13 +230,16 @@ export interface StrategyBacktestRequestDto {
   commission_bps?: number;
   slippage_bps?: number;
   quantity?: number;
+  /** Absent means no: a short signal then fails the backtest. */
+  allow_short?: boolean;
 }
 
 export interface BacktestMetricsDto {
   total_return: number;
   total_return_pct: number;
-  annualized_return_pct: number;
-  sharpe_ratio: number;
+  /** A figure that is not defined for a run is null. */
+  annualized_return_pct: number | null;
+  sharpe_ratio: number | null;
   max_drawdown: number;
   max_drawdown_pct: number;
   total_trades: number;
@@ -281,6 +284,34 @@ export interface StrategyBacktestResultDto {
   trades: BacktestTradeDto[];
   equity_curve: EquityPointDto[];
   notes: string[];
+  simulation: BacktestSimulationDto;
+}
+
+export interface BacktestAssumptionDto {
+  id: string;
+  label: string;
+  text: string;
+}
+
+export interface BacktestOpenPositionDto {
+  /** The side that opened it: `Buy` is long. */
+  side: 'Buy' | 'Sell';
+  quantity: number;
+  entry_time: string;
+  entry_price: number;
+  mark_price: number;
+  unrealized_pnl: number;
+}
+
+/** That a backtest is a simulation, what it assumed and what to be careful of. */
+export interface BacktestSimulationDto {
+  engine: string;
+  assumptions: BacktestAssumptionDto[];
+  warnings: string[];
+  open_position: BacktestOpenPositionDto | null;
+  return_periods: number;
+  periods_per_year: number;
+  journal_hash: string;
 }
 
 export interface NotebookCellDto {

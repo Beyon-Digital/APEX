@@ -649,7 +649,73 @@ async fn an_approved_backtest_runs_the_approved_strategy() {
     let (out, _, _) = run(&state, &paths, ChatMode::Agent, "run_backtest", args).await;
     let out = out.unwrap();
     assert!(out["metrics"].is_object(), "{out}");
+    assert_eq!(out["simulation"]["engine"], "apex-sim", "{out}");
     assert_eq!(runs(&paths), 1);
+}
+
+/// A strategy that leaves a mark when it starts, and sells short.
+const SHORTING: &str = "from apex_sdk import Strategy, Signal\n\nclass S(Strategy):\n    def on_init(self, params):\n        open('ran.txt', 'a').write('x')\n\n    def on_bar(self, symbol, bar):\n        self.emit(Signal(symbol, 'short', 1.0))\n";
+
+/// Short selling is part of what is approved: a yes to a long or flat backtest does not cover one
+/// that sells short.
+#[tokio::test]
+async fn an_approval_without_short_selling_does_not_cover_a_backtest_with_it() {
+    let Some((state, paths)) = copilot_tools::test_support::state_with_python("py-bt-short").await
+    else {
+        return;
+    };
+    write(&paths, "strategies/shorting.py", SHORTING);
+    let bars = super::super::ml_features::tests::synthetic_bars(30);
+    let symbol = bars[0].symbol.0.clone();
+    state.storage.write_ohlcv(&bars).await.unwrap();
+    let args =
+        json!({"path": "shorting.py", "symbol": symbol, "from": "1990-01-01", "to": "2100-01-01"});
+    let mut shorting = args.clone();
+    shorting["allow_short"] = json!(true);
+
+    let (_, _, pending) = run(&state, &paths, ChatMode::Agent, "run_backtest", args).await;
+    approve(&state, &pending).unwrap();
+    let (out, _, again) = run(
+        &state,
+        &paths,
+        ChatMode::Agent,
+        "run_backtest",
+        shorting.clone(),
+    )
+    .await;
+    assert!(out.is_none() && again.len() == 1, "{out:?}");
+    assert_eq!(runs(&paths), 0, "nothing ran on the other approval");
+    assert!(
+        again[0].detail.contains("short selling"),
+        "the card says so: {}",
+        again[0].detail
+    );
+
+    approve(&state, &again).unwrap();
+    let (out, _, _) = run(&state, &paths, ChatMode::Agent, "run_backtest", shorting).await;
+    let out = out.unwrap();
+    assert_eq!(out["simulation"]["open_position"]["side"], "Sell", "{out}");
+    assert_eq!(runs(&paths), 1);
+}
+
+/// Whoever calls the backtest with an approved source gets that source or nothing.
+#[tokio::test]
+async fn a_backtest_refuses_a_file_that_is_not_the_approved_source() {
+    let Some((state, paths)) =
+        copilot_tools::test_support::state_with_python("py-bt-changed").await
+    else {
+        return;
+    };
+    write(&paths, "strategies/swapped.py", SHORTING);
+    let bars = super::super::ml_features::tests::synthetic_bars(30);
+    let symbol = bars[0].symbol.0.clone();
+    state.storage.write_ohlcv(&bars).await.unwrap();
+    let args = json!({"path": "swapped.py", "symbol": symbol, "from": "1990-01-01", "to": "2100-01-01", "allow_short": true});
+    let error = super::run_backtest(&args, &state, &paths, STRATEGY)
+        .await
+        .unwrap_err();
+    assert!(error.contains("changed after it was approved"), "{error}");
+    assert_eq!(runs(&paths), 0);
 }
 
 #[tokio::test]
