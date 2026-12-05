@@ -110,9 +110,15 @@ fn refuses_encodings_a_server_might_decode_into_another_path() {
         "https://api.acme.example/v1/history/..%5corders",
         "https://api.acme.example/v1/history/a%2eb",
         "https://api.acme.example/v1/history/%252e%252e%252forders",
+        "https://api.acme.example/v1/history/a%00",
+        // Some servers drop what follows ';' in a segment, and then resolve the dots.
+        "https://api.acme.example/v1/history/..;/orders",
+        "https://api.acme.example/v1/history/..;x=1/orders",
+        "https://api.acme.example/v1/history/.;/orders",
     ] {
         assert_eq!(ask(url), Err(Refusal::EncodedPath), "{url}");
     }
+    ask("https://api.acme.example/v1/history/a;b..;").expect("a parameter after a name");
 }
 
 #[test]

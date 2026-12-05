@@ -161,7 +161,7 @@ fn place(
 
 /// Headers that frame the message, route it, change what it means, or would let a secret come back
 /// compressed or in pieces and so slip past redaction.
-const HOSTS_HEADERS: [&str; 15] = [
+const HOSTS_HEADERS: [&str; 17] = [
     "host",
     "content-length",
     "transfer-encoding",
@@ -177,6 +177,9 @@ const HOSTS_HEADERS: [&str; 15] = [
     "x-http-method-override",
     "x-method-override",
     "x-http-method",
+    // Some servers route by these in place of the path that was checked.
+    "x-original-url",
+    "x-rewrite-url",
 ];
 
 /// Why a header may not be set, by a plugin or by a directive.
@@ -473,6 +476,8 @@ mod tests {
             "x-http-method-override",
             "x-method-override",
             "x-http-method",
+            "X-Original-URL",
+            "x-rewrite-url",
             "",
             "a b",
             "a:b",

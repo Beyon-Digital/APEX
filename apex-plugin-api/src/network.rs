@@ -180,7 +180,7 @@ pub enum Refusal {
     Scheme,
     #[error("a URL may not carry a user name or password")]
     UserInfo,
-    #[error("the path has an encoded '/', '\\', '.' or '%'")]
+    #[error("the path could be read as another one by a server")]
     EncodedPath,
     #[error("the query asks to override the method")]
     MethodOverride,
@@ -224,10 +224,15 @@ pub fn authorise<'p>(
     }
     // Dot segments are already resolved; what is left encoded a server might still decode.
     let path = url.path().to_ascii_lowercase();
-    if ["%2f", "%5c", "%2e", "%25"]
+    let encoded = ["%2f", "%5c", "%2e", "%25", "%00"]
         .iter()
-        .any(|e| path.contains(e))
-    {
+        .any(|e| path.contains(e));
+    // Some servers drop what follows ';' in a segment, which would uncover a dot segment.
+    let hidden_dots = path
+        .split('/')
+        .filter_map(|segment| segment.split_once(';'))
+        .any(|(name, _)| name == "." || name == "..");
+    if encoded || hidden_dots {
         return Err(Refusal::EncodedPath);
     }
     if url

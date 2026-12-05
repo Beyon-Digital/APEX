@@ -63,6 +63,14 @@ fn a_secret_is_put_into_the_request_and_taken_out_of_the_echo() {
 }
 
 #[test]
+fn a_granted_secret_is_redacted_even_from_a_request_that_did_not_carry_it() {
+    let server = Server::start(|_| reply(200, format!("last seen: {SECRET}")));
+    let mut plugin = keyed(&server);
+    let report = fetch(&mut plugin, &server.url("/allowed"));
+    assert!(report.ends_with("last seen: [redacted]"), "{report}");
+}
+
+#[test]
 fn a_signature_is_made_by_the_host() {
     let server = mirror();
     let mut plugin = keyed(&server);

@@ -115,9 +115,9 @@ impl Gate {
             .collect()
     }
 
-    /// Every secret the plugin has been granted, whichever request a server sends it back in.
-    fn redactor(&self) -> Redactor {
-        let mut redactor = Redactor::default();
+    /// Adds every secret the plugin has been granted: a server may send one back in answer to a
+    /// request that did not carry it.
+    fn note_granted(&self, redactor: &mut Redactor) {
         for permission in &self.handles {
             for field in &permission.fields {
                 if let Some(secret) = self.value(&permission.name, field) {
@@ -125,7 +125,6 @@ impl Gate {
                 }
             }
         }
-        redactor
     }
 
     fn within_budget(&mut self, now: Instant) -> Result<(), http::Error> {
@@ -151,7 +150,7 @@ impl Gate {
             return Err(http::Error::Timeout);
         }
         self.within_budget(now)?;
-        let mut redactor = self.redactor();
+        let mut redactor = Redactor::default();
         let (head, outgoing) = match self.prepare(request, &mut redactor) {
             Ok(prepared) => prepared,
             Err(error) => {
@@ -189,6 +188,7 @@ impl Gate {
             SendError::Failed => http::Error::Transport("the request failed".into()),
             SendError::TooLarge => http::Error::Limit("the response is too large".into()),
         })?;
+        self.note_granted(&mut redactor);
         Ok(http::Response {
             status: response.status,
             headers: response
