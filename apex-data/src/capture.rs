@@ -73,7 +73,7 @@ pub(crate) fn begin_segment(header: &Header) -> Result<Vec<u8>, DataError> {
 }
 
 /// The seal frame to follow `before`, which holds `frames` frames.
-fn seal_frame(before: Sha256, frames: u64, recovered: u64) -> Vec<u8> {
+pub(crate) fn seal_frame(before: Sha256, frames: u64, recovered: u64) -> Vec<u8> {
     let payload = segment::encode_seal(frames - 1, recovered, before.finalize().into());
     let mut out = Vec::new();
     segment::push_frame(&mut out, kind::SEAL, frames, &payload);
@@ -171,7 +171,10 @@ fn recover(store: &Store, source: &str) -> Result<Option<Recovery>, DataError> {
         let aside = store.source_dir(source)?.join("quarantine");
         std::fs::create_dir_all(&aside)?;
         let copy = aside.join(format!("{number:08}.{good}.{}", unix_nanos()));
-        let mut file = OpenOptions::new().write(true).create_new(true).open(&copy)?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&copy)?;
         file.write_all(&bytes[good..])?;
         file.sync_all()?;
         sync_dir(&aside)?;

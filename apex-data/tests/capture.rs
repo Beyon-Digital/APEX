@@ -59,10 +59,7 @@ fn replay_names_instruments_by_key_and_can_leave_some_out() {
             |key, event| seen.push((key.clone(), event.instrument(), event.price())),
         )
         .unwrap();
-    assert_eq!(
-        seen,
-        [(equity("TCS"), InstrumentId(99), Some(px("20")))]
-    );
+    assert_eq!(seen, [(equity("TCS"), InstrumentId(99), Some(px("20")))]);
     assert_eq!((report.records, report.left_out), (1, 1));
 }
 

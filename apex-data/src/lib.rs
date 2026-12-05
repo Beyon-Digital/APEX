@@ -6,7 +6,10 @@
 #![forbid(unsafe_code)]
 
 mod capture;
+mod csv_import;
 mod error;
+mod import;
+mod read;
 mod record;
 mod replay;
 mod retention;
@@ -14,7 +17,12 @@ mod segment;
 mod store;
 
 pub use capture::{CaptureOptions, CaptureWriter, Recovery};
+pub use csv_import::{
+    read_csv, AmbiguousTime, BarColumns, BarTiming, CsvSpec, InstrumentFrom, Layout, SideColumn,
+    Stamp, TimeFormat, TimeSpec, Zone,
+};
 pub use error::DataError;
+pub use import::{ImportOptions, ImportReport, InstrumentSummary, Parsed, RowIssue};
 pub use record::{Bar, BarSize, StoredBar};
 pub use replay::{ReplayReport, Unfinished, Window};
 pub use retention::LogEntry;

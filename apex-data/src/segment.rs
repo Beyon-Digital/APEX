@@ -170,8 +170,7 @@ fn array<const N: usize>(bytes: &[u8]) -> [u8; N] {
 /// Whether a good frame that belongs at or after `index` starts anywhere past `from`. Then damage
 /// at `from` is not the end of an interrupted write.
 fn frame_follows(bytes: &[u8], from: usize, index: u64) -> bool {
-    (from + 1..bytes.len())
-        .any(|at| frame(&bytes[at..]).is_ok_and(|found| found.index >= index))
+    (from + 1..bytes.len()).any(|at| frame(&bytes[at..]).is_ok_and(|found| found.index >= index))
 }
 
 fn kind_code(kind: EventKind) -> u8 {

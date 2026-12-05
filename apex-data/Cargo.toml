@@ -8,7 +8,10 @@ apex-md = { path = "../apex-md" }
 apex-model = { path = "../apex-model" }
 apex-refdata = { path = "../apex-refdata" }
 chrono = { workspace = true }
+# The IANA time zone database, so that an import can name a zone with daylight saving.
+chrono-tz = "0.10"
 crc32fast = "1"
+csv = "1"
 hex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
