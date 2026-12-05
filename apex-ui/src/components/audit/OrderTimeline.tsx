@@ -1,70 +1,94 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useCallback, useMemo, useState } from 'react';
+import { cn } from '../../lib/cn';
+import { formatTimestamp } from '../../lib/format';
+import { exactTime } from '../ml/modelUtils';
 import { listOrderEvents } from '../../lib/tauri';
 import type { OrderEventDto } from '../../lib/types';
-import { exactTime } from '../ml/modelUtils';
+import { usePolled } from '../../hooks/usePolled';
+import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { Modal } from '../app/Modal';
+import { StatusLabel, type Tone } from '../app/StatusLabel';
+import { EmptyState, ErrorNotice, Skeleton } from '../app/states';
+import { useRovingList } from '../app/useRovingList';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Select } from '../ui/select';
 import {
-  STATE_LABEL, STATE_TONE, eventFacts, eventLabel, groupOrderEvents, shortHash, sourceLabel, sourceTarget,
+  STATE_LABEL, eventFacts, eventLabel, groupOrderEvents, shortHash, sourceLabel, sourceTarget,
   type OrderGroup, type OrderState,
 } from './auditUtils';
 import { VersionHistory } from './VersionHistory';
 
 const POLL_MS = 3000;
-const selectCls = 'border border-[var(--border-color)] bg-surface-0 px-1.5 py-1 text-[11px] text-text-primary focus:border-accent focus:outline-none';
-const btnCls = 'border border-[var(--border-color)] bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-text-secondary hover:text-text-primary hover:border-accent disabled:opacity-40';
+const EVENT_LIMIT = 1000;
 
-const SOURCE_TONE: Record<string, string> = {
-  manual: 'border-[var(--border-color)] bg-surface-2 text-text-secondary',
-  copilot: 'border-accent/50 bg-surface-2 text-accent',
-  automation: 'border-warning/40 bg-warning/10 text-warning',
-  strategy: 'border-bull/40 bg-bull/10 text-bull',
-  kill_switch: 'border-bear/50 bg-bear/10 text-bear',
+const STATE_TONES: Record<OrderState, Tone> = {
+  submitted: 'off', unknown: 'attention', open: 'attention', partially_filled: 'attention', filled: 'ok', cancelled: 'off', rejected: 'bad', system: 'off',
 };
+const FILTER_STATES: OrderState[] = ['submitted', 'unknown', 'open', 'partially_filled', 'filled', 'cancelled', 'rejected'];
+const badge = 'inline-block shrink-0 rounded border px-1 text-xs leading-4 first-letter:capitalize';
 
-const GroupCard: React.FC<{ group: OrderGroup }> = ({ group }) => {
-  // The strategy / automation version that produced the order, opened in the history viewer.
-  const [viewing, setViewing] = useState(false);
+const sentence = (text: string) => (text === 'copilot' ? 'Copilot' : `${text.charAt(0).toUpperCase()}${text.slice(1).replace(/_/g, ' ')}`);
+
+interface GroupProps {
+  group: OrderGroup;
+  active: boolean;
+  itemProps: React.LiHTMLAttributes<HTMLLIElement> & { ref: (element: HTMLElement | null) => void };
+  viewing: boolean;
+  onView: (open: boolean) => void;
+  inDrawer: boolean;
+}
+
+/** One order from request to final state: every event, who caused it and the hash that chains it. */
+const Group: React.FC<GroupProps> = ({ group, active, itemProps, viewing, onView, inDrawer }) => {
   const target = sourceTarget(group.source);
   const system = group.state === 'system';
   return (
-    <section className="border border-[var(--border-color)] bg-surface-1" data-testid="order-timeline-group" data-order-id={group.orderId} data-state={group.state} data-broker={group.brokerId}>
-      <header className="flex flex-wrap items-center gap-2 border-b border-[var(--border-color)] px-2 py-1.5">
+    <li
+      {...itemProps}
+      className={cn('border-b border-border py-3 focus-visible:-outline-offset-2', inDrawer ? 'px-1' : 'px-3')}
+      data-testid="order-timeline-group" data-order-id={group.orderId} data-state={group.state} data-broker={group.brokerId}
+    >
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
         {system ? (
-          <span className="font-semibold text-text-primary" data-testid="order-group-title">System events</span>
+          <h3 className="font-medium" data-testid="order-group-title">System events</h3>
         ) : (
           <>
-            <span className="font-mono text-[11px] text-text-primary" data-testid="order-group-id" title={group.orderId || 'This request never became a broker order'}>
+            {group.symbol && <h3 className="font-medium">{group.side} {group.quantity ?? ''} {group.symbol}</h3>}
+            <span className="min-w-0 break-all font-mono text-xs text-text-2" data-testid="order-group-id" title={group.orderId || 'This request never became a broker order'}>
               {group.orderId ? `order ${group.orderId.length > 14 ? `${group.orderId.slice(0, 14)}…` : group.orderId}` : 'not sent to a broker'}
             </span>
-            {group.symbol && <span className="font-mono text-[11px] text-text-secondary">{group.side} {group.quantity ?? ''} {group.symbol}</span>}
-            <span className="font-mono text-[10px] text-text-muted" data-testid="order-group-broker">{group.brokerId}</span>
-            <span className={`font-mono text-[10px] uppercase ${STATE_TONE[group.state]}`} data-testid="order-final-status">{STATE_LABEL[group.state]}</span>
+            <span className="text-xs text-text-3" data-testid="order-group-broker">{group.brokerId}</span>
+            <span className="text-xs tabular-nums text-text-3">{formatTimestamp(group.events[0].ts)}</span>
+            <StatusLabel tone={STATE_TONES[group.state]} className="inline-block text-xs first-letter:capitalize" testId="order-final-status">{STATE_LABEL[group.state]}</StatusLabel>
             <span className="flex-1" />
-            <span className={`border px-1.5 py-px font-mono text-[10px] ${SOURCE_TONE[group.source?.kind ?? ''] ?? SOURCE_TONE.manual}`} data-testid="order-source-badge" title={group.source?.hash ? `content ${group.source.hash}` : undefined}>
-              {sourceLabel(group.source)}
+            <span className={cn(badge, group.source?.kind === 'kill_switch' ? 'border-danger text-text' : 'border-border-strong text-text-2')} data-testid="order-source-badge" title={group.source?.hash ? `content ${group.source.hash}` : undefined}>
+              {group.source ? sourceLabel(group.source) : 'source not recorded'}
             </span>
             {target && (
               <>
-                <button type="button" className={btnCls} onClick={() => setViewing(true)} title={`Open version ${target.version} of ${target.id} in the history viewer`} data-testid="order-source-link">
+                <Button size="compact" variant="ghost" tabIndex={active ? 0 : -1} className="h-6 px-2 text-xs text-accent hover:text-accent" onClick={() => onView(true)} title={`Open version ${target.version} of ${target.id} in the history viewer`} data-testid="order-source-link">
                   View {target.kind} v{target.version}
-                </button>
-                <VersionHistory kind={target.kind} id={target.id} open={viewing} onClose={() => setViewing(false)} initialVersion={target.version} />
+                </Button>
+                <VersionHistory kind={target.kind} id={target.id} open={viewing} onClose={() => onView(false)} initialVersion={target.version} />
               </>
             )}
           </>
         )}
-      </header>
-      <ol className="px-2 py-1">
+      </div>
+      <ol className="mt-2 flex flex-col gap-2 border-l border-border pl-3">
         {group.events.map((e) => (
-          <li key={e.seq} className="flex flex-wrap items-baseline gap-x-2 border-b border-[var(--border-color)]/50 py-1 last:border-b-0" data-testid="order-event" data-event={e.event} data-seq={e.seq}>
-            <span className="w-16 shrink-0 font-mono text-[10px] text-text-muted" title={exactTime(e.ts)}>{new Date(e.ts).toLocaleTimeString()}</span>
-            <span className={`w-36 shrink-0 font-mono text-[11px] ${e.event.includes('reject') ? 'text-bear' : 'text-text-primary'}`} data-testid="order-event-name">{eventLabel(e.event)}</span>
-            <span className="min-w-0 flex-1 break-words text-[11px] text-text-secondary" data-testid="order-event-facts">{eventFacts(e)}</span>
-            <span className="font-mono text-[10px] text-text-muted" title={`event hash ${e.hash}`}>{e.actor} {shortHash(e.hash)}</span>
+          <li key={e.seq} className="flex items-baseline gap-2 text-xs" data-testid="order-event" data-event={e.event} data-seq={e.seq}>
+            <time className="w-16 shrink-0 tabular-nums text-text-3" dateTime={e.ts} title={exactTime(e.ts)}>{new Date(e.ts).toLocaleTimeString([], { hour12: false })}</time>
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+              <span className={cn('text-sm', /reject|failed/.test(e.event) && 'text-danger', e.event === 'outcome_unknown' && 'font-medium')} data-testid="order-event-name">{eventLabel(e.event)}</span>
+              <span className="min-w-0 break-words text-text-2" data-testid="order-event-facts">{eventFacts(e)}</span>
+              <span className="ml-auto font-mono text-text-3" title={`event hash ${e.hash}`}>{e.actor} {shortHash(e.hash)}</span>
+            </div>
           </li>
         ))}
       </ol>
-    </section>
+    </li>
   );
 };
 
@@ -77,32 +101,20 @@ interface Props {
 /** Order events grouped into one timeline per order: submitted, risk, ack, fills, final state, and what produced it. */
 export const OrderTimeline: React.FC<Props> = ({ orderId, brokerId }) => {
   const single = Boolean(orderId);
-  const [events, setEvents] = useState<OrderEventDto[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const read = useCallback(async (): Promise<OrderEventDto[]> => {
+    const events = await listOrderEvents({ ...(orderId ? { orderId } : {}), ...(brokerId ? { brokerId } : {}), limit: EVENT_LIMIT });
+    if (!Array.isArray(events)) throw new Error('The app did not list order events.');
+    return events;
+  }, [orderId, brokerId]);
+  const { data, error, refresh } = usePolled(read, POLL_MS);
   const [broker, setBroker] = useState('');
   const [idQuery, setIdQuery] = useState('');
   const [sourceKind, setSourceKind] = useState('');
   const [state, setState] = useState<'' | OrderState>('');
+  /** Which order's source version is open. */
+  const [viewing, setViewing] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setEvents(await listOrderEvents({ ...(orderId ? { orderId } : {}), ...(brokerId ? { brokerId } : {}), limit: 1000 }));
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoaded(true);
-    }
-  }, [orderId, brokerId]);
-
-  useEffect(() => {
-    void load();
-    const t = setInterval(() => void load(), POLL_MS);
-    return () => clearInterval(t);
-  }, [load]);
-
-  const groups = useMemo(() => groupOrderEvents(events), [events]);
+  const groups = useMemo(() => groupOrderEvents(data ?? []), [data]);
   const brokers = useMemo(() => Array.from(new Set(groups.map((g) => g.brokerId).filter(Boolean))).sort(), [groups]);
   const sources = useMemo(() => Array.from(new Set(groups.map((g) => g.source?.kind).filter((k): k is string => Boolean(k)))).sort(), [groups]);
   const shown = useMemo(() => {
@@ -114,71 +126,79 @@ export const OrderTimeline: React.FC<Props> = ({ orderId, brokerId }) => {
       && (!state || g.state === state));
   }, [groups, broker, idQuery, sourceKind, state]);
   const filtersActive = Boolean(broker || idQuery || sourceKind || state);
+  const clear = () => { setBroker(''); setIdQuery(''); setSourceKind(''); setState(''); };
+  const list = useRovingList(shown.map((g) => g.key));
+  const select = 'flex-1 basis-32';
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col text-xs" data-testid={single ? 'order-timeline-single' : 'order-timeline'}>
+    <div className={cn('flex flex-col', !single && 'min-h-0 flex-1 overflow-y-auto')} data-testid={single ? 'order-timeline-single' : 'order-timeline'}>
       {!single && (
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-color)] bg-surface-1 px-2 py-1.5">
-          <input className={`${selectCls} min-w-[7rem] flex-1`} placeholder="Order id" aria-label="Filter by order id" value={idQuery} onChange={(e) => setIdQuery(e.target.value)} data-testid="orders-filter-id" />
-          <select className={selectCls} value={broker} onChange={(e) => setBroker(e.target.value)} aria-label="Filter by broker" data-testid="orders-filter-broker">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+          <Input size="compact" className="basis-full" placeholder="Order id" aria-label="Filter by order id" value={idQuery} onChange={(e) => setIdQuery(e.target.value)} data-testid="orders-filter-id" />
+          <Select size="compact" className={select} value={broker} onChange={(e) => setBroker(e.target.value)} aria-label="Filter by broker" data-testid="orders-filter-broker">
             <option value="">All brokers</option>
             {brokers.map((b) => <option key={b} value={b}>{b}</option>)}
-          </select>
-          <select className={selectCls} value={sourceKind} onChange={(e) => setSourceKind(e.target.value)} aria-label="Filter by source" data-testid="orders-filter-source">
+          </Select>
+          <Select size="compact" className={select} value={sourceKind} onChange={(e) => setSourceKind(e.target.value)} aria-label="Filter by source" data-testid="orders-filter-source">
             <option value="">All sources</option>
-            {sources.map((s) => <option key={s} value={s}>{s === 'copilot' ? 'Copilot' : s}</option>)}
-          </select>
-          <select className={selectCls} value={state} onChange={(e) => setState(e.target.value as '' | OrderState)} aria-label="Filter by status" data-testid="orders-filter-status">
+            {sources.map((s) => <option key={s} value={s}>{sentence(s)}</option>)}
+          </Select>
+          <Select size="compact" className={select} value={state} onChange={(e) => setState(e.target.value as '' | OrderState)} aria-label="Filter by status" data-testid="orders-filter-status">
             <option value="">Any status</option>
-            {(['submitted', 'open', 'partially_filled', 'filled', 'cancelled', 'rejected'] as OrderState[]).map((s) => <option key={s} value={s}>{STATE_LABEL[s]}</option>)}
-          </select>
-          {filtersActive && <button type="button" className={btnCls} onClick={() => { setBroker(''); setIdQuery(''); setSourceKind(''); setState(''); }} data-testid="orders-filter-clear">Clear</button>}
-          <span className="flex-1" />
-          <span className="text-text-muted" data-testid="orders-count">{shown.length === groups.length ? `${groups.length} order${groups.length === 1 ? '' : 's'}` : `${shown.length} of ${groups.length} orders`}</span>
+            {FILTER_STATES.map((s) => <option key={s} value={s}>{sentence(STATE_LABEL[s])}</option>)}
+          </Select>
+          {filtersActive && <Button size="compact" variant="ghost" onClick={clear} data-testid="orders-filter-clear">Clear</Button>}
+          <span className="basis-full text-xs tabular-nums text-text-2" data-testid="orders-count">
+            {data === null ? (error ? 'Not read' : 'Reading') : shown.length === groups.length ? `${groups.length} order${groups.length === 1 ? '' : 's'}` : `${shown.length} of ${groups.length} orders`}
+          </span>
         </div>
       )}
-      <div className="min-h-0 flex-1 space-y-2 overflow-auto p-2">
-        {error && <div className="border border-bear/40 bg-bear/10 px-2 py-1.5 text-bear" role="alert" data-testid="orders-error">Could not load order events: {error}</div>}
-        {!loaded && !error && <div className="p-4 text-text-muted">Loading order events…</div>}
-        {loaded && !error && groups.length === 0 && (
-          <div className="p-6 text-center text-text-muted" data-testid="orders-empty">
-            {single ? 'No audit events were recorded for this order.' : 'No orders recorded yet. Every order, and every state it goes through, is recorded here as a separate event that is never changed.'}
-          </div>
+      {error && (
+        <ErrorNotice onRetry={() => void refresh()} testId="orders-error" retryTestId="orders-retry">
+          {data ? `These timelines may be out of date: ${error}` : `Could not load order events: ${error}`}
+        </ErrorNotice>
+      )}
+      <div className={cn(!single && 'min-h-48 flex-1 overflow-y-auto')}>
+        {data === null && !error && <Skeleton label="Loading order events" lines={5} testId="orders-loading" />}
+        {data !== null && !error && groups.length === 0 && (single
+          ? <EmptyState message="No audit events were recorded for this order." actionLabel="Check again" onAction={() => void refresh()} testId="orders-empty" actionTestId="orders-empty-action" />
+          : <EmptyState message="No orders recorded yet. Every state an order goes through is kept here as its own event." actionLabel="Open Trade" onAction={() => useWorkspaceStore.getState().setCommandTab('chart')} testId="orders-empty" actionTestId="orders-empty-action" />)}
+        {groups.length > 0 && shown.length === 0 && (
+          <EmptyState message="Nothing matches these filters." actionLabel="Clear filters" onAction={clear} testId="orders-no-match" actionTestId="orders-no-match-clear" />
         )}
-        {groups.length > 0 && shown.length === 0 && <div className="p-6 text-center text-text-muted" data-testid="orders-no-match">Nothing matches these filters.</div>}
-        {shown.map((g) => <GroupCard key={g.key} group={g} />)}
+        {shown.length > 0 && (
+          <ul aria-label="Order timelines, newest first">
+            {shown.map((g) => (
+              <Group
+                key={g.key}
+                group={g}
+                active={list.isActive(g.key)}
+                itemProps={list.itemProps(g.key, sourceTarget(g.source) ? () => setViewing(g.key) : undefined)}
+                viewing={viewing === g.key}
+                onView={(open) => setViewing(open ? g.key : null)}
+                inDrawer={single}
+              />
+            ))}
+          </ul>
+        )}
+        {(data?.length ?? 0) >= EVENT_LIMIT && (
+          <p className="px-3 py-2 text-xs text-text-3" data-testid="orders-truncated">Only the newest 1,000 events are read, so the oldest orders here may be missing their first events.</p>
+        )}
       </div>
     </div>
   );
 };
 
-/** A drawer with the audit trail of one order (opened from the blotter). */
-export const OrderAuditDrawer: React.FC<{ orderId: string; brokerId: string; onClose: () => void }> = ({ orderId, brokerId, onClose }) => {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  // Focus moves into the drawer, and goes back where it came from when it closes.
-  const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const from = document.activeElement;
-    close.current?.focus();
-    return () => { if (from instanceof HTMLElement && from.isConnected) from.focus(); };
-  }, []);
-  return createPortal(
-    <div className="fixed inset-0 z-[80] flex justify-end bg-scrim/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-label={`Audit trail of order ${orderId}`} className="flex h-full w-full max-w-[36rem] flex-col border-l border-[var(--border-color)] bg-surface-0 shadow-xl" data-testid="order-audit-drawer">
-        <div className="flex items-center gap-2 border-b border-[var(--border-color)] bg-surface-1 px-3 py-2">
-          <div className="min-w-0 flex-1">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-text-muted">Audit trail</div>
-            <div className="truncate font-mono text-sm text-text-primary" title={orderId}>order {orderId}</div>
-          </div>
-          <button ref={close} type="button" className={btnCls} onClick={onClose} aria-label="Close audit trail" data-testid="order-audit-close">×</button>
-        </div>
-        <OrderTimeline orderId={orderId} brokerId={brokerId} />
-      </div>
-    </div>,
-    document.body,
-  );
-};
+/** The audit trail of one order, beside the work (opened from the blotter). */
+export const OrderAuditDrawer: React.FC<{ orderId: string; brokerId: string; onClose: () => void }> = ({ orderId, brokerId, onClose }) => (
+  <Modal
+    side
+    title={<>Audit trail <span className="block break-all font-mono text-sm font-normal text-text-2">order {orderId}</span></>}
+    onClose={onClose}
+    testId="order-audit-drawer"
+    closeLabel="Close audit trail"
+    closeTestId="order-audit-close"
+  >
+    <OrderTimeline orderId={orderId} brokerId={brokerId} />
+  </Modal>
+);

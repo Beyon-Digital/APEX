@@ -133,6 +133,46 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(found).toEqual({});
     });
 
+    test('first-run checklist, a halt and the integrity problems', async ({ page }) => {
+      await page.addInitScript(() => { (window as unknown as { __mockVaultStart: string }).__mockVaultStart = 'uninitialized'; });
+      await start(page, scheme);
+      const found: Record<string, string[]> = {};
+      await expect(page.getByTestId('vault-gate')).toBeVisible();
+      await check(page, 'vault question', found);
+      await page.getByTestId('vault-skip').click();
+      await expect(page.getByTestId('setup-checklist')).toBeVisible();
+      await check(page, 'setup checklist', found);
+      await page.getByTestId('setup-collapse').click();
+      await check(page, 'setup checklist the other way', found);
+
+      await page.evaluate(async () => {
+        const path = '/src/lib/tauri.ts';
+        const api = await import(/* @vite-ignore */ path);
+        await api.placeOrder({ symbol: 'RELIANCE.NS', side: 'BUY', order_type: 'Market', quantity: 1, price: null, stop_price: null, broker_id: 'paper', tag: null }, null);
+        await api.killSwitch();
+        const hooks = (window as unknown as { __apexMock: { ledger: { tamperEvent: (s: string, n: number) => void }; recordActivity: (...a: unknown[]) => void } }).__apexMock;
+        hooks.ledger.tamperEvent('orders', 1);
+        hooks.recordActivity('external', 'settings.external_edit', 'system', 'config/apex.toml', 'Settings file changed outside APEX', false, 'detail');
+      });
+      await page.getByTestId('tab-health').click();
+      await expect(page.getByTestId('health-reset-halt')).toBeEnabled({ timeout: 10000 });
+      await check(page, 'halted', found);
+      await page.getByTestId('health-reset-halt').click();
+      await check(page, 'reset question', found);
+      await page.keyboard.press('Escape');
+
+      await page.getByTestId('tab-activity').click();
+      await page.locator('[data-testid="activity-row"][data-ok="false"] [data-testid="activity-row-toggle"]').first().click();
+      await check(page, 'failed entry open', found);
+      await page.getByTestId('activity-view-orders').click();
+      await check(page, 'order timelines', found);
+      await page.getByTestId('activity-view-integrity').click();
+      await page.getByTestId('ledger-verify').click();
+      await expect(page.getByTestId('ledger-problem').first()).toBeVisible();
+      await check(page, 'integrity problems', found);
+      expect(found).toEqual({});
+    });
+
     test('overlays', async ({ page }) => {
       await start(page, scheme);
       const found: Record<string, string[]> = {};

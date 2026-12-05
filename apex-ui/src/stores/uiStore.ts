@@ -21,6 +21,10 @@ export type ShellDialog = 'save-layout' | 'load-layout';
 interface UiState {
   dialog: ShellDialog | null;
   paletteOpen: boolean;
+  /** Non-zero while the watchlist has been asked to open its add field. */
+  addSymbolAsked: number;
+  askToAddSymbol: () => void;
+  addSymbolOpened: () => void;
   openPalette: () => void;
   closePalette: () => void;
   /** Settings is a page that takes the place of the workspace. */
@@ -39,6 +43,9 @@ interface UiState {
 export const useUiStore = create<UiState>((set) => ({
   dialog: null,
   paletteOpen: false,
+  addSymbolAsked: 0,
+  askToAddSymbol: () => set((state) => ({ addSymbolAsked: state.addSymbolAsked + 1 })),
+  addSymbolOpened: () => set({ addSymbolAsked: 0 }),
   openPalette: () => set({ paletteOpen: true }),
   closePalette: () => set({ paletteOpen: false }),
   settingsOpen: false,

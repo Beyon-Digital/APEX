@@ -80,8 +80,9 @@ function mockOrderSource(tag: string | null | undefined): OrderSourceDto {
 const SOURCE_ACTOR: Record<string, string> = { manual: 'user', copilot: 'copilot', automation: 'automation', strategy: 'strategy', kill_switch: 'user' };
 const mockFeedPrefs = new Map<string, string>();
 let mockChatGpt: ChatGptStatusDto = { state: 'signed_out', email: null, plan_usage: false, message: null, use_for_copilot: false, model: null };
-// Browser mock: vault starts unlocked so web-mode specs are not gated.
-let mockVaultStatus: VaultStatusDto['status'] = 'unlocked';
+// Browser mock: vault starts unlocked so web-mode specs are not gated. A first-run spec asks for
+// another start with `window.__mockVaultStart`.
+let mockVaultStatus: VaultStatusDto['status'] = (import.meta.env.DEV && (globalThis as { __mockVaultStart?: VaultStatusDto['status'] }).__mockVaultStart) || 'unlocked';
 const mockAdapterConfigs = new Map<string, AdapterConfigDto>();
 const mockLive: LiveStatusDto = { armed: false, orders_today: 0, max_orders_per_day: 50, max_qty_per_order: 1000, halted: false };
 const mockConfirmations = new Map<string, { order: string; expiresAt: number }>();
@@ -1150,7 +1151,10 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
       memory_usage_mb: 128,
       active_subscriptions: 5,
       open_orders: mockOrders.length,
+      // The desktop app always sends 0 here.
       active_strategies: 0,
+      // Web-mode test hook: what a spec wants health to answer instead.
+      ...(globalThis as { __mockHealthPatch?: Partial<SystemHealthDto> }).__mockHealthPatch,
     } as any;
   }
   if (cmd === 'get_orders') {

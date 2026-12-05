@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, CircleAlert, CircleCheck, Play, Radio } from 'lucide-react';
-import { getRiskStatus, listAutomations, listStrategySessionDetails, resetHalt } from '../../lib/tauri';
+import { getRiskStatus, listAutomations, listStrategySessionDetails } from '../../lib/tauri';
 import { formatPrice } from '../../lib/format';
 import { cn } from '../../lib/cn';
 import { useArtifactStore } from '../../stores/artifactStore';
@@ -8,9 +8,9 @@ import { useBrokerStore } from '../../stores/brokerStore';
 import { useMarketStore } from '../../stores/marketStore';
 import { useRiskStore } from '../../stores/riskStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
-import { ConfirmDialog } from '../app/ConfirmDialog';
 import { NotificationCentre } from '../app/NotificationCentre';
 import { PnlValue } from '../common/PnlValue';
+import { ResetHaltDialog } from '../monitor/ResetHaltDialog';
 import { LiveControls } from '../trading/LiveControls';
 import { Button } from '../ui/button';
 
@@ -54,18 +54,6 @@ const RiskState: React.FC = () => {
   const risk = useRiskStore((s) => s.status);
   const setRisk = useRiskStore((s) => s.setStatus);
   const [asking, setAsking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const reset = async () => {
-    try {
-      await resetHalt();
-      setRisk(await getRiskStatus());
-      setError(null);
-      setAsking(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
 
   // Show a halt as soon as anything reports it, without waiting for the next poll.
   const changes = useArtifactStore((s) => s.activityVersion);
@@ -83,21 +71,7 @@ const RiskState: React.FC = () => {
         </span>
       </span>
       {risk.is_halted && <Button size="compact" onClick={() => setAsking(true)} data-testid="risk-reset">Reset</Button>}
-      <ConfirmDialog
-        open={asking}
-        onOpenChange={(open) => { setAsking(open); if (!open) setError(null); }}
-        title="Reset the trading halt?"
-        description={
-          <>
-            <p>This sets today&rsquo;s realised P&amp;L ({formatPrice(risk.session_pnl)}) back to zero and allows orders again.</p>
-            {risk.halt_reason && <p className="mt-2">Halted because: {risk.halt_reason}</p>}
-          </>
-        }
-        confirmLabel="Reset halt"
-        dangerous
-        error={error}
-        onConfirm={() => void reset()}
-      />
+      <ResetHaltDialog open={asking} onOpenChange={setAsking} />
     </div>
   );
 };

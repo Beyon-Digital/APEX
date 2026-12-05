@@ -20,7 +20,8 @@ Rules that hold throughout:
 | Phase 2: Trade blotter, positions, order ticket | merged | #27 |
 | Phase 2: Run area, watchlist, alerts | merged | #33 |
 | Phase 2: Build area, one page per strategy | merged | #35 |
-| Phase 2: ML job API, Research, Monitor, onboarding, Copilot streaming | not started | |
+| Phase 2: Monitor area and first-run checklist | built on `feat/phase2-monitor`, interface only | not yet opened |
+| Phase 2: ML job API, Research, Copilot streaming, the rest of Settings | not started | |
 | Safe position closing, by hand and from automations, strategies and the Copilot | merged | #29, #32 |
 | Backend confirmation before a live automation switches on | merged; rules already on at upgrade stay on | #34 |
 | Copilot asks before running Python | this change; an external ACP agent is not gated | |
