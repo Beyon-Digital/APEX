@@ -155,7 +155,8 @@ function mockAdapter(
 }
 const mockFeed = (feed_id: string, feed_name: string, quality: 'delayed' | 'live' | 'exchange', depth = false) => ({ feed_id, feed_name, quality, depth });
 const mockExecution = (order_types: string[], time_in_force: 'day'[], simulated = false) => ({ simulated, order_types, time_in_force, order_fields: [] });
-const MOCK_CAPABILITIES: AdapterCapabilities[] = [
+// A function rather than a constant: calls at the top level would keep the mock in release builds.
+const mockRegistry = (): AdapterCapabilities[] => [
   mockAdapter('yahoo_finance', 'Yahoo Finance', 'YF', ['equity', 'etf', 'fund', 'index', 'future', 'currency', 'crypto'], {
     configurable: false, market_data: mockFeed('yahoo', 'Yahoo Finance', 'delayed'),
     blocked: 'Live orders are disabled for Yahoo Finance: it is a data feed and takes no orders.',
@@ -203,12 +204,11 @@ const MOCK_CAPABILITIES: AdapterCapabilities[] = [
 /** The registry, with any change a spec asked for before the app started (`window.__mockCapabilityPatch`). */
 function mockCapabilities(): AdapterCapabilities[] {
   const patches = (globalThis as { __mockCapabilityPatch?: Record<string, Record<string, any> | null> }).__mockCapabilityPatch ?? {};
-  return MOCK_CAPABILITIES.flatMap((entry) => {
+  return mockRegistry().flatMap((entry) => {
     const patch = patches[entry.id];
     if (patch === null) return [];
-    const copy = JSON.parse(JSON.stringify(entry)) as AdapterCapabilities;
-    if (!patch) return [copy];
-    return [{ ...copy, ...patch, execution: patch.execution ? { ...copy.execution!, ...patch.execution } : copy.execution }];
+    if (!patch) return [entry];
+    return [{ ...entry, ...patch, execution: patch.execution ? { ...entry.execution!, ...patch.execution } : entry.execution }];
   });
 }
 

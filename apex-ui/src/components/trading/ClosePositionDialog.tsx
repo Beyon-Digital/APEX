@@ -105,9 +105,16 @@ export const ClosePositionDialog: React.FC<Props> = ({ position, current, access
           {problem && <p className="col-span-2 text-sm text-danger">{problem}</p>}
         </form>
       }
-      note={working > 0 ? (
-        <p className="mt-3 text-sm text-text">{working === 1 ? '1 order' : `${working} orders`} on {position.symbol} {working === 1 ? 'is' : 'are'} still working and {working === 1 ? 'is' : 'are'} not cancelled by this.</p>
-      ) : undefined}
+      note={
+        <>
+          {fields.length > 0 && (
+            <p className="mt-3 text-sm text-text">A position does not say how it was opened. Check {fields.map((f) => f.label.toLowerCase()).join(' and ')} with {access.name}: the wrong choice opens a new position instead of closing this one.</p>
+          )}
+          {working > 0 && (
+            <p className="mt-3 text-sm text-text">{working === 1 ? '1 order' : `${working} orders`} on {position.symbol} {working === 1 ? 'is' : 'are'} still working and {working === 1 ? 'is' : 'are'} not cancelled by this.</p>
+          )}
+        </>
+      }
     />
   );
 };

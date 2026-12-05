@@ -123,6 +123,7 @@ test.describe('Closing a position', () => {
     await expect(dialog(page).getByRole('heading')).toContainText('Close live position');
     const product = dialog(page).getByLabel('Product');
     await expect(product).toHaveValue('');
+    await expect(dialog(page)).toContainText('the wrong choice opens a new position');
     await expect(dialog(page).getByTestId('confirm-accept')).toBeDisabled();
     await product.selectOption('MIS');
     await dialog(page).getByTestId('confirm-accept').click(); // Preview

@@ -76,8 +76,13 @@ have a last price.
 Close builds a market order on the opposite side at the position's broker, previews it and asks.
 The quantity starts at the whole position and can be lowered (a live per-order cap may require it),
 never raised. The broker's extra order fields must be chosen by hand when closing, because a
-position does not say which product it was opened with. If the position changes while the dialog is
-open, the preview is void. Working orders on the symbol are pointed out; they are not cancelled.
+position does not say which product it was opened with (and the Zerodha adapter merges products into
+one position); the dialog says so. If the position changes while the dialog is open, the preview is
+void. Working orders on the symbol are pointed out; they are not cancelled. A live broker without a
+session token cannot be sent a close.
+
+Beside the chart, windows narrower than 1280px give the ticket and positions four of the twelve
+columns instead of three, and the positions panel keeps at least 160px.
 
 ## Order ticket
 
@@ -86,9 +91,11 @@ supplies order types, time in force and `order_fields`; the field's `key` is the
 ticket knows how to label and fill market, limit, stop and stop-limit; a type it cannot express
 (trailing stop has no input in `place_order`) is not offered. No broker id is compared in the ticket.
 
-Both paper and live orders are previewed before sending. Live: the whole ticket carries a 2px danger
-frame and a "Live" heading with the broker, the button reads "… live", and the final button is filled
-danger. Paper: a neutral "Paper, simulated" line and an accent button.
+Both paper and live orders are previewed before sending (the second click of a double click is
+ignored by every confirmation). Live: the whole ticket carries a 2px danger frame and a "Live"
+heading with the broker, the button reads "… live", and the final button is filled danger. Paper: a
+neutral "Paper, simulated" line and an accent button. Why the button is off (a blocked adapter, a
+missing session token) stays beside it, in view however short the ticket is.
 
 ## Mock backend
 

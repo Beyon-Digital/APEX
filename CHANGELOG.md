@@ -17,6 +17,12 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 - Positions are on the same grid, with the last price (marked when old), value in the instrument's currency, side in words and the broker.
 - A position can be closed with a market order that is previewed and confirmed first. A live close needs the broker's extra fields chosen by hand, live trading armed and a confirmation that still holds; a change in the position voids the preview.
 
+### Changed (trade: order ticket)
+- The ticket takes its order types, time in force and extra fields from what each adapter declares, instead of a list of broker ids, and sends nothing for an adapter that is unknown or not allowed live orders, saying why.
+- Every order, paper or live, is previewed and confirmed before it is sent. A live preview shows how long its confirmation lasts and is void once it expires or live trading is disarmed.
+- A live ticket and its confirmation carry a danger frame, the word "Live" and the broker's name.
+- Confirmation dialogs return focus where it came from, and ignore the second click of a double click.
+
 ### Changed (trade: layout)
 - In windows narrower than 1280px the order ticket and positions beside the chart are wider.
 

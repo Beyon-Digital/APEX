@@ -54,7 +54,8 @@ export function useOrderPreview() {
     setHeld(null);
     setVoided(reason);
     setError(null);
-    setBusy(null);
+    // A send on its way cannot be taken back: it stays busy until it answers.
+    setBusy(sending.current ? 'sending' : null);
   }, []);
 
   /** Ask what the order would do. Resolves to what was held, or `null` if it failed or was overtaken. */

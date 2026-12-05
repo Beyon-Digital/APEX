@@ -21,7 +21,10 @@ export function brokerAccess(
 ): BrokerAccess {
   const connection = connections.find((c) => c.broker_id === id) ?? null;
   const adapter = capabilities.status === 'ready' ? capabilities.capabilities.find((a) => a.id === id) ?? null : null;
-  const simulated = adapter?.execution?.simulated === true && connection?.mode !== 'live';
+  // Until the adapter is known nothing can be sent, and only the connection says what it looks like.
+  const simulated = adapter
+    ? adapter.execution?.simulated === true && connection?.mode !== 'live'
+    : connection?.mode === 'paper';
   let blocked: string | null = null;
   if (!adapter) {
     blocked = capabilities.status === 'ready' ? 'Orders are disabled: this adapter is not registered.'
