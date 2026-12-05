@@ -8,6 +8,7 @@ use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 
 use super::{parse_symbol, Bucket, KiteSession};
+use apex_core::domain::instrument::{AssetClass, InstrumentRef};
 use apex_core::domain::models::Symbol;
 
 const REFRESH_AFTER_HOURS: i64 = 12;
@@ -20,8 +21,9 @@ pub struct Instrument {
     pub exchange: String,
     pub segment: String,
     pub instrument_type: String,
-    pub lot_size: u32,
-    pub tick_size: f64,
+    /// `None` when the master states none (or states zero, as for indices).
+    pub lot_size: Option<u32>,
+    pub tick_size: Option<f64>,
 }
 
 impl Instrument {
@@ -32,6 +34,29 @@ impl Instrument {
     /// The APEX-facing symbol: `RELIANCE.NS`, `TCS.BO`, or `NFO:NIFTY…`.
     pub fn apex_symbol(&self) -> String {
         super::to_apex_symbol(&self.exchange, &self.tradingsymbol)
+    }
+
+    /// The broker-neutral reference to this instrument.
+    pub fn to_ref(&self) -> InstrumentRef {
+        let asset_class = if self.segment == "INDICES" {
+            Some(AssetClass::Index)
+        } else {
+            match self.instrument_type.as_str() {
+                "EQ" => Some(AssetClass::Equity),
+                "FUT" => Some(AssetClass::Future),
+                "CE" | "PE" => Some(AssetClass::Option),
+                _ => None,
+            }
+        };
+        let stated = |text: &str| (!text.is_empty()).then(|| text.to_string());
+        InstrumentRef {
+            name: stated(&self.name),
+            venue: stated(&self.exchange),
+            asset_class,
+            lot_size: self.lot_size.map(f64::from),
+            ..InstrumentRef::new(self.apex_symbol(), "zerodha")
+        }
+        .with_tick_size(self.tick_size)
     }
 
     /// Kite price divisor for binary ticker packets (currency pairs use 1e7).
@@ -113,8 +138,11 @@ impl InstrumentMaster {
                 exchange: fields.get(i_exch).cloned().unwrap_or_default(),
                 segment: get(i_seg),
                 instrument_type: get(i_type),
-                lot_size: get(i_lot).parse().unwrap_or(1),
-                tick_size: get(i_tick).parse().unwrap_or(0.05),
+                lot_size: get(i_lot).parse().ok().filter(|lot| *lot > 0),
+                tick_size: get(i_tick)
+                    .parse()
+                    .ok()
+                    .filter(|tick: &f64| tick.is_finite() && *tick > 0.0),
             };
             if instrument.tradingsymbol.is_empty() {
                 continue;
@@ -245,6 +273,59 @@ mod tests {
         assert_eq!(hits[0].exchange, "NSE");
         assert_eq!(hits.len(), 2);
         assert!(master.search("industries", 5).len() == 2);
+    }
+
+    #[test]
+    fn a_reference_carries_what_kite_states() {
+        use apex_core::domain::instrument::AssetClass;
+        let master = InstrumentMaster::new();
+        master.load_csv(CSV);
+        let reference = master
+            .resolve(&Symbol("RELIANCE.NS".into()))
+            .unwrap()
+            .to_ref();
+        assert_eq!(reference.key, "RELIANCE.NS");
+        assert_eq!(reference.name.as_deref(), Some("RELIANCE INDUSTRIES, LTD"));
+        assert_eq!(reference.venue.as_deref(), Some("NSE"));
+        assert_eq!(reference.asset_class, Some(AssetClass::Equity));
+        assert_eq!(reference.tick_size, Some(0.05));
+        assert_eq!(reference.lot_size, Some(1.0));
+        assert_eq!(reference.price_precision, Some(2));
+        assert_eq!(reference.source, "zerodha");
+        // An index has no tick: Kite writes 0.
+        let index = master.by_token(256265).unwrap().to_ref();
+        assert_eq!(index.asset_class, Some(AssetClass::Index));
+        assert_eq!((index.tick_size, index.price_precision), (None, None));
+    }
+
+    #[test]
+    fn fields_kite_leaves_out_are_not_defaulted() {
+        use apex_core::domain::instrument::AssetClass;
+        let master = InstrumentMaster::new();
+        master.load_csv(
+            "instrument_token,tradingsymbol,name,tick_size,lot_size,instrument_type,segment,exchange\n\
+             1,NOTICK,,,,EQ,NSE,NSE\n\
+             2,NIFTY24DECFUT,NIFTY,0.05,25,FUT,NFO-FUT,NFO\n\
+             3,NIFTY24DEC24000CE,NIFTY,0.05,25,CE,NFO-OPT,NFO\n\
+             4,ODD,ODD,x,0,ZZ,NSE,NSE\n",
+        );
+        let bare = master.by_token(1).unwrap().to_ref();
+        assert_eq!(
+            (bare.name, bare.tick_size, bare.lot_size),
+            (None, None, None)
+        );
+        let future = master.by_token(2).unwrap().to_ref();
+        assert_eq!(future.asset_class, Some(AssetClass::Future));
+        assert_eq!(future.lot_size, Some(25.0));
+        assert_eq!(
+            master.by_token(3).unwrap().to_ref().asset_class,
+            Some(AssetClass::Option)
+        );
+        let odd = master.by_token(4).unwrap().to_ref();
+        assert_eq!(
+            (odd.asset_class, odd.tick_size, odd.lot_size),
+            (None, None, None)
+        );
     }
 
     #[test]
