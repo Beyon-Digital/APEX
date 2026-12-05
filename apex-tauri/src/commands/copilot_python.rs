@@ -170,6 +170,10 @@ fn strategy_run(name: &str, args: &Value, paths: &RuntimePaths) -> Result<CodeRu
                 .and_then(Value::as_u64)
                 .unwrap_or(30)
         )
+    } else if args.get("allow_short").and_then(Value::as_bool) == Some(true) {
+        "Backtests, with short selling allowed, by running this Python on your computer with your \
+         full file access."
+            .to_string()
     } else {
         "Backtests by running this Python on your computer with your full file access.".to_string()
     };

@@ -347,6 +347,8 @@ dependencies = [
  "apex-journal",
  "apex-model",
  "apex-oms",
+ "apex-refdata",
+ "apex-sim",
  "argon2",
  "async-trait",
  "base64 0.22.1",
