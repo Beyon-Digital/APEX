@@ -1,0 +1,2 @@
+scripts/fetch-python.sh puts the bundled interpreter here, one folder per architecture.
+This file keeps the folder in place so that builds without the interpreter still compile.

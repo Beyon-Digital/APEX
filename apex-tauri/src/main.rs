@@ -33,10 +33,6 @@ fn startup_error(stage: &str, detail: &str) -> Box<dyn std::error::Error> {
 }
 
 fn main() {
-    tracing_setup::init();
-
-    tracing::info!("APEX Terminal starting...");
-
     // The window reopens at the size and place it was left. Whether it is shown or framed
     // stays with the configuration.
     let window_state = tauri_plugin_window_state::Builder::default()
@@ -51,6 +47,10 @@ fn main() {
     tauri::Builder::default()
         .plugin(window_state)
         .setup(|app| {
+            // First, so that everything after it can be logged. Tauri knows the OS log folder.
+            tracing_setup::init(app.path().app_log_dir().ok().as_deref());
+            tracing::info!("APEX Terminal starting...");
+
             let app_handle = app.handle().clone();
             let runtime_paths = match commands::python_runtime::RuntimePaths::resolve(&app_handle) {
                 Ok(paths) => paths,

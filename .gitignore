@@ -25,3 +25,6 @@ strategies/
 notebooks/
 # The live settings file: the app writes to it and it can hold a database password.
 config/apex.toml
+# The bundled interpreter, downloaded by scripts/fetch-python.sh.
+apex-tauri/resources/python/*
+!apex-tauri/resources/python/.gitkeep

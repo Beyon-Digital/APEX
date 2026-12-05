@@ -142,6 +142,8 @@ else
     # ── Full packaged app (DMG / deb / NSIS) ─────────────────────────
     log "Building Tauri app bundle (this will take a few minutes)..."
     cd "${ROOT_DIR}/apex-tauri"
+    compgen -G "resources/python/*/" >/dev/null ||
+        warn "No bundled Python: without scripts/fetch-python.sh first, the installed app cannot run strategies or backtests."
 
     TAURI_ARGS="--config tauri.conf.json"
     [[ -n "${TARGET_FLAG}" ]] && TAURI_ARGS="${TAURI_ARGS} --target ${TARGET_FLAG}"

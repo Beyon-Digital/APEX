@@ -1195,12 +1195,9 @@ pub(crate) async fn train_core_with(
     )?;
 
     let mut command = Command::new(&python);
+    python_runtime::apply_python_env(&mut command, runtime_paths, &python)?;
     command
         .current_dir(runtime_paths.work_root())
-        .env(
-            "PYTHONPATH",
-            python_runtime::build_python_path(runtime_paths)?,
-        )
         .env("PYTHONIOENCODING", "utf-8")
         .kill_on_drop(true)
         .arg("-m")
@@ -1415,12 +1412,9 @@ async fn run_predictor(
         &["APEX_STRATEGY_PYTHON_PATH"],
     )?;
     let mut command = Command::new(&python);
+    python_runtime::apply_python_env(&mut command, runtime_paths, &python)?;
     command
         .current_dir(runtime_paths.work_root())
-        .env(
-            "PYTHONPATH",
-            python_runtime::build_python_path(runtime_paths)?,
-        )
         .env("PYTHONIOENCODING", "utf-8")
         .arg("-m")
         .arg("ml.predict")
@@ -1448,7 +1442,10 @@ async fn run_predictor(
             .find(|l| !l.trim().is_empty())
             .or_else(|| stdout.lines().rev().find(|l| !l.trim().is_empty()))
             .unwrap_or("prediction failed without an error message");
-        return Err(format!("Predictor error for {context}: {message}"));
+        return Err(python_runtime::enrich_python_error(
+            &format!("Predictor error for {context}: {message}"),
+            &["APEX_ML_PYTHON_PATH", "APEX_STRATEGY_PYTHON_PATH"],
+        ));
     }
     stdout
         .lines()

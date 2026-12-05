@@ -35,6 +35,8 @@ tauri-plugin-window-state = "~2.4"
 [dev-dependencies]
 wiremock = "0.6"
 ring = "0.17"
+# Tests lay out `bundle.resources` with the same path rules the bundler uses.
+tauri-utils = { version = "2", features = ["resources"] }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

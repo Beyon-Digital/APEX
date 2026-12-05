@@ -39,18 +39,21 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": [
-      "../apex-python/**/*",
-      "../config/apex.example.toml",
-      "../migrations/*.sql"
-    ],
+    "resources": {
+      "resources/python/": "pyruntime/python/",
+      "../apex-python/apex_sdk/*.py": "pyruntime/apex-python/apex_sdk/",
+      "../apex-python/runtime/*.py": "pyruntime/apex-python/runtime/",
+      "../apex-python/ml/*.py": "pyruntime/apex-python/ml/",
+      "../config/apex.example.toml": "config/apex.example.toml",
+      "../migrations/*.sql": "migrations/"
+    },
     "shortDescription": "Professional algorithmic trading terminal",
     "longDescription": "APEX is a professional-grade algorithmic trading terminal built with Rust and React. It features real-time market data, strategy development with Python, ML model training, and comprehensive risk management.",
     "copyright": "2024 APEX Contributors",
     "category": "Finance",
     "linux": {
       "deb": {
-        "depends": ["libwebkit2gtk-4.1-0", "libssl3", "libsqlite3-0", "python3"]
+        "depends": ["libwebkit2gtk-4.1-0", "libssl3", "libsqlite3-0"]
       },
       "appimage": {
         "bundleMediaFramework": false
