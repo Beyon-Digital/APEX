@@ -2,9 +2,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
+use crate::adapter_registry::registry;
 use crate::broker_runtime::{
     build_broker, live_block_reason, paper_entry, BrokerCredentials, BrokerRuntimeEntry,
-    BuiltBroker, CONFIGURABLE_BROKERS,
+    BuiltBroker,
 };
 use crate::commands::python_runtime::RuntimePaths;
 use crate::config::CopilotConfig;
@@ -29,6 +30,7 @@ use apex_core::application::order_trade_manager::{
 use apex_core::application::risk_engine::{FileRiskStore, RiskConfig, RiskEngine};
 use apex_core::application::scanner::MarketScanner;
 use apex_core::bus::message_bus::{consume, BusMessage, MessageBus, Topic};
+use apex_core::domain::instrument::InstrumentRef;
 use apex_core::ports::market_data::MarketDataPort;
 use apex_core::ports::storage::StoragePort;
 
@@ -318,7 +320,7 @@ impl AppState {
         // Live brokers start unconfigured; their adapters are built from the
         // encrypted vault once it is unlocked (see `apply_all_brokers`).
         let market_data_feed = config.market_data.adapter.clone();
-        for broker_id in CONFIGURABLE_BROKERS {
+        for broker_id in registry().configurable().map(|adapter| adapter.id) {
             let built = build_broker(broker_id, &BrokerCredentials::default(), &market_data_feed)?;
             if let Some(execution) = &built.execution {
                 otm_inner.register_execution(broker_id.to_string(), execution.clone());
@@ -601,30 +603,28 @@ impl AppState {
             .map_err(|e| anyhow!(e))
     }
 
-    /// Search Zerodha instruments (loading the master first if needed). Empty
-    /// when Zerodha is not connected.
-    pub async fn search_zerodha_instruments(
+    /// Search the instrument catalogues of the connected adapters (today the Kite
+    /// instruments master). Empty when none is connected.
+    pub async fn search_connected_instruments(
         &self,
         query: &str,
         limit: usize,
-    ) -> Vec<apex_adapters::kite::instruments::Instrument> {
-        let (instruments, session) = {
+    ) -> Vec<InstrumentRef> {
+        let searches: Vec<_> = {
             let brokers = self.brokers.read().expect("brokers lock poisoned");
-            let handle = brokers.get("zerodha").and_then(|b| b.market_data.as_ref());
-            (
-                handle.and_then(|h| h.instruments()),
-                handle.and_then(|h| h.kite_session()),
-            )
+            registry()
+                .configurable()
+                .filter_map(|adapter| {
+                    let feed = brokers.get(adapter.id)?.market_data.as_ref()?;
+                    feed.session.search_instruments(query.to_string(), limit)
+                })
+                .collect()
         };
-        let (Some(instruments), Some(session)) = (instruments, session) else {
-            return Vec::new();
-        };
-        if session.is_authenticated() {
-            if let Err(error) = instruments.ensure_loaded(&session).await {
-                tracing::debug!(%error, "Could not load Kite instruments for search");
-            }
+        let mut found = Vec::new();
+        for search in searches {
+            found.extend(search.await);
         }
-        instruments.search(query, limit)
+        found
     }
 
     /// Make sure a quote for `symbol` is flowing, subscribing it if needed. Paper
@@ -968,7 +968,7 @@ impl AppState {
         if !self.vault.is_unlocked() {
             return Err(anyhow!("The vault is locked."));
         }
-        if !CONFIGURABLE_BROKERS.contains(&broker_id) {
+        if registry().credential_form(broker_id).is_none() {
             return Err(anyhow!("Unknown broker: {}", broker_id));
         }
         let enabled = self
@@ -997,7 +997,7 @@ impl AppState {
     /// Build every configurable broker from the vault (after unlock).
     pub async fn apply_all_brokers(&self) {
         let _serialized = self.broker_change_lock.lock().await;
-        for broker_id in CONFIGURABLE_BROKERS {
+        for broker_id in registry().configurable().map(|adapter| adapter.id) {
             if let Err(error) = self.apply_broker_locked(broker_id).await {
                 tracing::warn!(broker = broker_id, %error, "Failed to apply broker configuration");
             }
@@ -1028,7 +1028,7 @@ impl AppState {
         let _ = self.set_live_armed_audited(false, "system", "vault_locked");
         crate::commands::strategy_worker::stop_live_sessions();
         self.vault.lock();
-        for broker_id in CONFIGURABLE_BROKERS {
+        for broker_id in registry().configurable().map(|adapter| adapter.id) {
             if let Err(error) = self.reset_broker_locked(broker_id).await {
                 tracing::warn!(broker = broker_id, %error, "Failed to reset broker on lock");
             }
@@ -1396,6 +1396,88 @@ mod experimental_adapter_tests {
         for broker in ["paper", "zerodha"] {
             assert!(crate::broker_runtime::live_block_reason(broker).is_none());
         }
+    }
+
+    /// Even with live trading armed and an execution adapter installed under it, an id nobody
+    /// registered can neither place nor change an order.
+    #[tokio::test]
+    async fn an_unregistered_broker_cannot_place_orders_even_when_armed() {
+        let (state, _) = crate::commands::copilot_tools::test_support::state("unregistered").await;
+        state
+            .otm
+            .register_execution("some_new_broker".into(), state.paper.clone());
+        state.live_guard.set_armed(true);
+        let order = NewOrderRequest {
+            symbol: Symbol("AAPL".into()),
+            side: OrderSide::Buy,
+            order_type: OrderType::Limit,
+            quantity: 1.0,
+            price: Some(10.0),
+            stop_price: None,
+            tag: None,
+            broker_params: None,
+        };
+        let submit = state
+            .guarded_submit_with(order, "some_new_broker", LiveAuth::Unattended, None)
+            .await
+            .unwrap_err();
+        assert!(submit.contains("not registered"), "{submit}");
+        let change = ModifyParams {
+            quantity: Some(2.0),
+            price: None,
+            stop_price: None,
+        };
+        let modify = state
+            .guarded_modify(&OrderId("1".into()), "some_new_broker", &change)
+            .await
+            .unwrap_err();
+        assert!(modify.contains("not registered"), "{modify}");
+        assert!(state.otm.open_orders().is_empty());
+        assert_eq!(state.live_guard.orders_today(), 0);
+    }
+}
+
+#[cfg(test)]
+mod catalogue_tests {
+    use super::*;
+    use apex_adapters::kite::instruments::InstrumentMaster;
+    use apex_adapters::kite::KiteSession;
+    use apex_adapters::market_data::zerodha_kite::ZerodhaKiteAdapter;
+
+    #[tokio::test]
+    async fn instruments_come_from_the_connected_zerodha_catalogue() {
+        let (state, _) = crate::commands::copilot_tools::test_support::state("catalogue").await;
+        assert!(state
+            .search_connected_instruments("reli", 5)
+            .await
+            .is_empty());
+
+        // A loaded master and no access token: the search stays offline.
+        let master = Arc::new(InstrumentMaster::new());
+        master.load_csv(
+            "instrument_token,tradingsymbol,name,instrument_type,segment,exchange\n\
+             1,RELIANCE,RELIANCE INDUSTRIES,EQ,NSE,NSE\n",
+        );
+        let session = KiteSession::new("key".into(), None).unwrap();
+        let mut creds = BrokerCredentials::default();
+        creds.secrets.insert("api_key".into(), "key".into());
+        let mut entry = build_broker("zerodha", &creds, "yahoo_finance")
+            .unwrap()
+            .entry;
+        entry.market_data = Some(crate::adapter_registry::market_data(
+            ZerodhaKiteAdapter::from_shared(session, master),
+        ));
+        state
+            .brokers
+            .write()
+            .unwrap()
+            .insert("zerodha".into(), entry);
+
+        let found = state.search_connected_instruments("reli", 5).await;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].key, "RELIANCE.NS");
+        assert_eq!(found[0].source, "zerodha");
+        assert_eq!((found[0].tick_size, found[0].lot_size), (None, None));
     }
 }
 

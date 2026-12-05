@@ -175,18 +175,19 @@ async fn places_and_cancels() {
 
 ## Wiring it in
 
-There is no registry yet, so a new broker id has to be added in each of these places:
+The app learns about an adapter from one file, the registry:
 
 1. `apex-adapters/src/execution/mod.rs` (and `market_data/mod.rs`): declare the module.
-2. `apex-tauri/src/broker_runtime.rs`: `CONFIGURABLE_BROKERS`, `session_token_field`, an arm in
-   `build_broker`, a variant in `ExecutionHandle` / `MarketDataHandle` and their match arms, and
-   `live_block_reason` while the adapter is not yet safe for live orders.
-3. `apex-tauri/src/commands/adapters.rs`: the credential form schema.
-4. `apex-tauri/src/validation.rs` and `commands/settings.rs`: the accepted ids.
-5. `apex-tauri/src/commands/market.rs`: feed name and quality (market data).
-6. `apex-tauri/src/commands/signal_policy.rs`: whether the broker can short.
-7. `apex-ui/src/lib/feeds.ts` and `components/workspace/Workspace.tsx`: labels.
-8. `apex-ui/src/lib/tauri.ts`: browser-mock entries used by the UI tests.
+2. `apex-tauri/src/adapter_registry.rs`: one `AdapterDescriptor` (names, maturity, asset classes,
+   feed, order types, shorting, credential form), a constructor, and a `SessionControl` impl. Keep
+   `orders: Orders::Blocked(reason)`: only paper and Zerodha may take orders, and a test enforces
+   it.
+3. The UI does not read the registry yet (`list_adapter_capabilities`), so it still needs labels in
+   `apex-ui/src/lib/feeds.ts` and `components/workspace/Workspace.tsx`, and browser-mock entries in
+   `apex-ui/src/lib/tauri.ts`.
+
+An experimental market data adapter must claim only symbols in its own namespace
+(`supports_symbol`); add it to the ownership test in `broker_runtime.rs`.
 
 Credentials are entered in the app and stored in the encrypted vault; `config/apex.toml` does not
 configure adapters, and unknown sections in it are ignored.

@@ -79,10 +79,17 @@ impl BinanceAdapter {
     fn supports_pair(symbol: &Symbol) -> bool {
         let raw = symbol.0.to_uppercase();
         let pair = raw.replace(['/', '-'], "");
+        let separated = pair.len() != raw.len();
         pair.chars().all(|c| c.is_ascii_alphanumeric())
             && ["USDT", "USDC", "BUSD", "BTC", "ETH", "BNB"]
                 .iter()
-                .any(|quote| pair.ends_with(quote) && pair.len() > quote.len())
+                .any(|quote| {
+                    // Written as one word, a one-letter base against a coin is how stock
+                    // tickers look (ABNB, GBTC, SETH), so it is not taken to be a pair.
+                    let coin_quoted = matches!(*quote, "BTC" | "ETH" | "BNB");
+                    let min_base = if coin_quoted && !separated { 2 } else { 1 };
+                    pair.ends_with(quote) && pair.len() >= quote.len() + min_base
+                })
     }
 
     /// Convert Binance symbol to APEX format (e.g., "btcusdt" -> "BTC/USDT")
@@ -529,6 +536,19 @@ struct Binance24hTicker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stock_tickers_that_end_in_a_coin_code_are_not_pairs() {
+        let adapter = BinanceAdapter::new();
+        let claims = |s: &str| adapter.supports_symbol(&Symbol(s.into()));
+        // Airbnb and listed crypto funds end in BNB, BTC or ETH.
+        for ticker in ["ABNB", "GBTC", "FBTC", "SETH", "FETH"] {
+            assert!(!claims(ticker), "{ticker}");
+        }
+        for pair in ["ETHBTC", "SOLBNB", "G/BTC", "A-BNB", "BTCUSDT", "TUSDT"] {
+            assert!(claims(pair), "{pair}");
+        }
+    }
 
     #[test]
     fn routes_only_binance_pairs_and_parses_real_trade_numbers() {

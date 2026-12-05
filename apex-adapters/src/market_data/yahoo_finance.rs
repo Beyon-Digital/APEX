@@ -7,6 +7,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use tokio::sync::{mpsc, RwLock};
 
+use apex_core::domain::instrument::{AssetClass, InstrumentRef};
 use apex_core::domain::models::*;
 use apex_core::ports::market_data::*;
 
@@ -18,6 +19,43 @@ const YAHOO_API_BASE: &str = "https://query1.finance.yahoo.com/v8/finance/chart"
 
 /// Default half-spread applied when bid/ask are unavailable from Yahoo
 const DEFAULT_HALF_SPREAD: f64 = 0.01;
+
+/// Instruments in a Yahoo `/v1/finance/search` reply. Yahoo states no tick or lot size, so
+/// those stay absent, as does anything else a result leaves out.
+pub fn parse_search_response(body: &serde_json::Value) -> Vec<InstrumentRef> {
+    let results = body.get("quotes").and_then(|q| q.as_array());
+    results
+        .into_iter()
+        .flatten()
+        .filter_map(|quote| {
+            let text = |key: &str| {
+                quote
+                    .get(key)
+                    .and_then(|v| v.as_str())
+                    .filter(|v| !v.is_empty())
+            };
+            let asset_class = text("quoteType").and_then(|kind| match kind {
+                "EQUITY" => Some(AssetClass::Equity),
+                "ETF" => Some(AssetClass::Etf),
+                "MUTUALFUND" => Some(AssetClass::Fund),
+                "INDEX" => Some(AssetClass::Index),
+                "FUTURE" => Some(AssetClass::Future),
+                "OPTION" => Some(AssetClass::Option),
+                "CURRENCY" => Some(AssetClass::Currency),
+                "CRYPTOCURRENCY" => Some(AssetClass::Crypto),
+                _ => None,
+            });
+            Some(InstrumentRef {
+                name: text("longname")
+                    .or_else(|| text("shortname"))
+                    .map(str::to_string),
+                venue: text("exchDisp").map(str::to_string),
+                asset_class,
+                ..InstrumentRef::new(text("symbol")?, "yahoo_finance")
+            })
+        })
+        .collect()
+}
 
 /// Yahoo Finance market data adapter (polling-based)
 pub struct YahooFinanceAdapter {
@@ -607,6 +645,56 @@ mod tests {
         let symbol = Symbol("AAPL".into());
         let result = YahooFinanceAdapter::parse_quote_response(&symbol, "invalid json");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn search_results_keep_only_what_yahoo_states() {
+        use apex_core::domain::instrument::{AssetClass, InstrumentRef};
+        let body = serde_json::json!({"quotes": [
+            {"symbol": "AAPL", "longname": "Apple Inc.", "shortname": "Apple",
+             "exchange": "NMS", "exchDisp": "NASDAQ", "quoteType": "EQUITY"},
+            {"symbol": "BTC-USD", "shortname": "Bitcoin USD", "quoteType": "CRYPTOCURRENCY"},
+            {"symbol": "ODD", "quoteType": "SOMETHING", "longname": "", "exchDisp": ""},
+            {"longname": "No symbol"}
+        ]});
+        let found = parse_search_response(&body);
+        assert_eq!(
+            found[0],
+            InstrumentRef {
+                name: Some("Apple Inc.".into()),
+                venue: Some("NASDAQ".into()),
+                asset_class: Some(AssetClass::Equity),
+                ..InstrumentRef::new("AAPL", "yahoo_finance")
+            }
+        );
+        assert_eq!(found[1].name.as_deref(), Some("Bitcoin USD"));
+        assert_eq!(found[1].venue, None);
+        assert_eq!(found[1].asset_class, Some(AssetClass::Crypto));
+        assert_eq!(found[2], InstrumentRef::new("ODD", "yahoo_finance"));
+        assert_eq!(found.len(), 3);
+        assert!(parse_search_response(&serde_json::json!({"quotes": null})).is_empty());
+    }
+
+    #[test]
+    fn search_quote_types_map_to_asset_classes() {
+        use apex_core::domain::instrument::AssetClass::*;
+        for (quote_type, class) in [
+            ("EQUITY", Equity),
+            ("ETF", Etf),
+            ("MUTUALFUND", Fund),
+            ("INDEX", Index),
+            ("FUTURE", Future),
+            ("OPTION", Option),
+            ("CURRENCY", Currency),
+            ("CRYPTOCURRENCY", Crypto),
+        ] {
+            let body = serde_json::json!({"quotes": [{"symbol": "X", "quoteType": quote_type}]});
+            assert_eq!(
+                parse_search_response(&body)[0].asset_class,
+                Some(class),
+                "{quote_type}"
+            );
+        }
     }
 
     #[test]

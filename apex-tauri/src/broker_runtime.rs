@@ -1,63 +1,30 @@
-//! Runtime broker/adapter construction.
+//! Runtime broker/adapter state.
 //!
 //! Each broker's adapters are built from [`BrokerCredentials`] (loaded from the
 //! encrypted vault) so they can be added, replaced, or removed while the app is
 //! running, instead of being read once from environment variables at startup.
+//! What each adapter is and how to build it lives in [`crate::adapter_registry`].
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::{anyhow, Result};
-use apex_adapters::execution::angel_one_execution::AngelOneExecutionAdapter;
-use apex_adapters::execution::binance::BinanceExecutionAdapter;
-use apex_adapters::execution::coinbase::CoinbaseExecutionAdapter;
-use apex_adapters::execution::groww_execution::GrowwExecutionAdapter;
-use apex_adapters::execution::robinhood_execution::RobinhoodExecutionAdapter;
-use apex_adapters::execution::zerodha_execution::ZerodhaExecutionAdapter;
-use apex_adapters::kite::instruments::InstrumentMaster;
-use apex_adapters::kite::KiteSession;
-use apex_adapters::market_data::angel_one_market_data::AngelOneMarketDataAdapter;
-use apex_adapters::market_data::binance::BinanceAdapter;
-use apex_adapters::market_data::coinbase::CoinbaseAdapter;
-use apex_adapters::market_data::groww_market_data::GrowwMarketDataAdapter;
-use apex_adapters::market_data::polymarket::PolymarketAdapter;
-use apex_adapters::market_data::robinhood_market_data::RobinhoodMarketDataAdapter;
-use apex_adapters::market_data::zerodha_kite::ZerodhaKiteAdapter;
 use apex_core::ports::execution::ExecutionPort;
 use apex_core::ports::market_data::MarketDataPort;
 
-/// Broker ids that can be configured through the vault (paper is built in).
-pub(crate) const CONFIGURABLE_BROKERS: &[&str] = &[
-    "zerodha",
-    "angel_one",
-    "groww",
-    "robinhood",
-    "binance",
-    "coinbase",
-    "polymarket",
-];
+use crate::adapter_registry::{registry, MarketDataHandle, SessionControl};
 
-/// Why live orders may not be placed through a broker. These adapters have known defects that
-/// could lose, duplicate or misreport an order; their data and cancel paths stay available.
+/// Why live orders may not be placed through a broker. Only paper and Zerodha may take orders;
+/// every other adapter keeps its data and cancel paths.
 pub(crate) fn live_block_reason(broker_id: &str) -> Option<&'static str> {
-    match broker_id {
-        "binance" => Some("Live orders are disabled for Binance: changing an order cancels it, and fills are not detected."),
-        "coinbase" => Some("Live orders are disabled for Coinbase: request signing and order changes are broken."),
-        "angel_one" => Some("Live orders are disabled for Angel One: instruments are not mapped and refusals read as success."),
-        "groww" => Some("Live orders are disabled for Groww: the order endpoints are unverified."),
-        "robinhood" => Some("Live orders are disabled for Robinhood: the adapter cannot place orders correctly."),
-        "polymarket" => Some("Live orders are disabled for Polymarket: the adapter is a stub."),
-        _ => None,
-    }
+    registry().order_block_reason(broker_id)
 }
 
 /// Vault field holding a broker's session token, for brokers that use one.
 pub(crate) fn session_token_field(broker_id: &str) -> Option<&'static str> {
-    match broker_id {
-        "zerodha" | "groww" | "robinhood" => Some("access_token"),
-        "angel_one" => Some("jwt_token"),
-        _ => None,
-    }
+    registry()
+        .credential_form(broker_id)
+        .and_then(|(_, form)| form.session_token_field)
 }
 
 /// Kite access tokens expire at 06:00 IST (00:30 UTC) the next morning.
@@ -84,22 +51,22 @@ pub(crate) struct BrokerCredentials {
 }
 
 impl BrokerCredentials {
-    fn secret(&self, key: &str) -> Option<String> {
+    pub(crate) fn secret(&self, key: &str) -> Option<String> {
         non_empty(self.secrets.get(key))
     }
 
-    fn setting(&self, key: &str) -> Option<String> {
+    pub(crate) fn setting(&self, key: &str) -> Option<String> {
         non_empty(self.settings.get(key))
     }
 
-    fn flag(&self, key: &str) -> bool {
+    pub(crate) fn flag(&self, key: &str) -> bool {
         self.setting(key)
             .map(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on"))
             .unwrap_or(false)
     }
 
     /// A stored session token, unless its recorded expiry has passed.
-    fn live_token(&self, token_key: &str) -> Option<String> {
+    pub(crate) fn live_token(&self, token_key: &str) -> Option<String> {
         let token = self.secret(token_key)?;
         if let Some(expiry) = self.setting(&format!("{token_key}_expires_at")) {
             if let Ok(expiry) = chrono::DateTime::parse_from_rfc3339(&expiry) {
@@ -124,34 +91,14 @@ pub(crate) struct BuiltBroker {
     pub market_data: Option<Arc<dyn MarketDataPort>>,
 }
 
-impl BuiltBroker {
-    fn new(entry: BrokerRuntimeEntry) -> Self {
-        Self {
-            entry,
-            execution: None,
-            market_data: None,
-        }
-    }
-}
-
 pub(crate) fn paper_entry() -> BrokerRuntimeEntry {
     BrokerRuntimeEntry {
-        display_name: "Paper Trading",
+        display_name: registry()
+            .get("paper")
+            .map_or("Paper Trading", |paper| paper.display_name),
         mode: "paper",
         token_label: None,
         execution_available: true,
-        market_data_available: false,
-        execution: None,
-        market_data: None,
-    }
-}
-
-fn live_entry(display_name: &'static str, token_label: Option<&'static str>) -> BrokerRuntimeEntry {
-    BrokerRuntimeEntry {
-        display_name,
-        mode: "live",
-        token_label,
-        execution_available: false,
         market_data_available: false,
         execution: None,
         market_data: None,
@@ -167,309 +114,39 @@ pub(crate) fn build_broker(
     creds: &BrokerCredentials,
     global_feed: &str,
 ) -> Result<BuiltBroker> {
+    let (adapter, form) = registry()
+        .credential_form(broker_id)
+        .ok_or_else(|| anyhow!("Unknown broker: {broker_id}"))?;
     let feed_enabled = creds.flag("market_data_feed") || global_feed == broker_id;
-
-    match broker_id {
-        "zerodha" => {
-            let mut built = BuiltBroker::new(live_entry("Zerodha Kite", Some("Access Token")));
-            if let Some(api_key) = creds.secret("api_key") {
-                let token = creds.live_token("access_token");
-                // One session and instruments master shared by orders, quotes and the ticker.
-                match KiteSession::new(api_key, token) {
-                    Ok(session) => {
-                        let instruments = Arc::new(InstrumentMaster::new());
-                        let execution = Arc::new(ZerodhaExecutionAdapter::from_shared(
-                            session.clone(),
-                            instruments.clone(),
-                        ));
-                        built.execution = Some(execution.clone());
-                        built.entry.execution = Some(ExecutionHandle::Zerodha(execution));
-                        built.entry.execution_available = true;
-
-                        let market_data =
-                            Arc::new(ZerodhaKiteAdapter::from_shared(session, instruments));
-                        built.market_data = Some(market_data.clone());
-                        built.entry.market_data = Some(MarketDataHandle::Zerodha(market_data));
-                        built.entry.market_data_available = true;
-                    }
-                    Err(err) => {
-                        tracing::warn!(error = %err, "Failed to initialize Zerodha session")
-                    }
-                }
-            }
-            Ok(built)
-        }
-        "angel_one" => {
-            let mut built = BuiltBroker::new(live_entry("Angel One", Some("JWT Token")));
-            if let (Some(api_key), Some(client_code)) =
-                (creds.secret("api_key"), creds.setting("client_code"))
-            {
-                let token = creds.live_token("jwt_token");
-                match AngelOneExecutionAdapter::new(api_key.clone(), client_code, token.clone()) {
-                    Ok(adapter) => {
-                        let adapter = Arc::new(adapter);
-                        built.execution = Some(adapter.clone());
-                        built.entry.execution = Some(ExecutionHandle::AngelOne(adapter));
-                        built.entry.execution_available = true;
-                    }
-                    Err(err) => {
-                        tracing::warn!(error = %err, "Failed to initialize Angel One execution adapter")
-                    }
-                }
-                match AngelOneMarketDataAdapter::new(api_key, token) {
-                    Ok(adapter) => {
-                        let adapter = Arc::new(adapter);
-                        built.market_data = Some(adapter.clone());
-                        built.entry.market_data = Some(MarketDataHandle::AngelOne(adapter));
-                        built.entry.market_data_available = true;
-                    }
-                    Err(err) => {
-                        tracing::warn!(error = %err, "Failed to initialize Angel One market data adapter")
-                    }
-                }
-            }
-            Ok(built)
-        }
-        "groww" => {
-            let mut built = BuiltBroker::new(live_entry("Groww", Some("Access Token")));
-            if let Some(api_key) = creds.secret("api_key") {
-                let token = creds.live_token("access_token");
-                match GrowwExecutionAdapter::new(api_key.clone(), token.clone()) {
-                    Ok(adapter) => {
-                        let adapter = Arc::new(adapter);
-                        built.execution = Some(adapter.clone());
-                        built.entry.execution = Some(ExecutionHandle::Groww(adapter));
-                        built.entry.execution_available = true;
-                    }
-                    Err(err) => {
-                        tracing::warn!(error = %err, "Failed to initialize Groww execution adapter")
-                    }
-                }
-                match GrowwMarketDataAdapter::new(api_key, token) {
-                    Ok(adapter) => {
-                        let adapter = Arc::new(adapter);
-                        built.market_data = Some(adapter.clone());
-                        built.entry.market_data = Some(MarketDataHandle::Groww(adapter));
-                        built.entry.market_data_available = true;
-                    }
-                    Err(err) => {
-                        tracing::warn!(error = %err, "Failed to initialize Groww market data adapter")
-                    }
-                }
-            }
-            Ok(built)
-        }
-        "robinhood" => {
-            let mut built = BuiltBroker::new(live_entry("Robinhood", Some("Access Token")));
-            let token = creds.live_token("access_token");
-            if let Some(client_id) = creds.secret("client_id") {
-                match RobinhoodExecutionAdapter::new(client_id, token.clone()) {
-                    Ok(adapter) => {
-                        let adapter = Arc::new(adapter);
-                        built.execution = Some(adapter.clone());
-                        built.entry.execution = Some(ExecutionHandle::Robinhood(adapter));
-                        built.entry.execution_available = true;
-                    }
-                    Err(err) => {
-                        tracing::warn!(error = %err, "Failed to initialize Robinhood execution adapter")
-                    }
-                }
-            }
-            // Market data only needs the (optional) access token.
-            match RobinhoodMarketDataAdapter::new(token) {
-                Ok(adapter) => {
-                    let adapter = Arc::new(adapter);
-                    built.market_data = Some(adapter.clone());
-                    built.entry.market_data = Some(MarketDataHandle::Robinhood(adapter));
-                    built.entry.market_data_available = true;
-                }
-                Err(err) => {
-                    tracing::warn!(error = %err, "Failed to initialize Robinhood market data adapter")
-                }
-            }
-            Ok(built)
-        }
-        "binance" => {
-            let mut built = BuiltBroker::new(live_entry("Binance", Some("API Key")));
-            if let (Some(api_key), Some(api_secret)) =
-                (creds.secret("api_key"), creds.secret("api_secret"))
-            {
-                let testnet = creds.flag("testnet");
-                let adapter = Arc::new(BinanceExecutionAdapter::new(api_key, api_secret, testnet));
-                built.execution = Some(adapter.clone());
-                built.entry.execution = Some(ExecutionHandle::Binance(adapter));
-                built.entry.execution_available = true;
-            }
-            // Public feeds are opt-in: unrelated watchlist symbols must not
-            // start exchange sockets merely because the app launched.
-            if feed_enabled {
-                let adapter = Arc::new(BinanceAdapter::new());
-                built.market_data = Some(adapter.clone());
-                built.entry.market_data = Some(MarketDataHandle::Binance(adapter));
-                built.entry.market_data_available = true;
-            }
-            Ok(built)
-        }
-        "coinbase" => {
-            let mut built = BuiltBroker::new(live_entry("Coinbase Pro", Some("API Key")));
-            if let (Some(api_key), Some(api_secret), Some(passphrase)) = (
-                creds.secret("api_key"),
-                creds.secret("api_secret"),
-                creds.secret("passphrase"),
-            ) {
-                let adapter = Arc::new(CoinbaseExecutionAdapter::new(
-                    api_key, api_secret, passphrase,
-                ));
-                built.execution = Some(adapter.clone());
-                built.entry.execution = Some(ExecutionHandle::Coinbase(adapter));
-                built.entry.execution_available = true;
-            }
-            if feed_enabled {
-                let adapter = Arc::new(CoinbaseAdapter::new());
-                built.market_data = Some(adapter.clone());
-                built.entry.market_data = Some(MarketDataHandle::Coinbase(adapter));
-                built.entry.market_data_available = true;
-            }
-            Ok(built)
-        }
-        "polymarket" => {
-            let mut built = BuiltBroker::new(live_entry("Polymarket", None));
-            if feed_enabled {
-                let adapter = Arc::new(PolymarketAdapter::new());
-                built.market_data = Some(adapter.clone());
-                built.entry.market_data = Some(MarketDataHandle::Polymarket(adapter));
-                built.entry.market_data_available = true;
-            }
-            Ok(built)
-        }
-        other => Err(anyhow!("Unknown broker: {other}")),
-    }
-}
-
-pub(crate) enum ExecutionHandle {
-    Zerodha(Arc<ZerodhaExecutionAdapter>),
-    AngelOne(Arc<AngelOneExecutionAdapter>),
-    Groww(Arc<GrowwExecutionAdapter>),
-    Robinhood(Arc<RobinhoodExecutionAdapter>),
-    Binance(Arc<BinanceExecutionAdapter>),
-    Coinbase(Arc<CoinbaseExecutionAdapter>),
-}
-
-impl ExecutionHandle {
-    fn is_authenticated(&self) -> bool {
-        match self {
-            Self::Zerodha(adapter) => adapter.is_authenticated(),
-            Self::AngelOne(adapter) => adapter.is_authenticated(),
-            Self::Groww(adapter) => adapter.is_authenticated(),
-            Self::Robinhood(adapter) => adapter.is_authenticated(),
-            Self::Binance(adapter) => adapter.is_authenticated(),
-            Self::Coinbase(adapter) => adapter.is_authenticated(),
-        }
-    }
-
-    fn set_session_token(&self, token: &str) {
-        match self {
-            Self::Zerodha(adapter) => adapter.set_access_token(token.to_string()),
-            Self::AngelOne(adapter) => adapter.set_jwt_token(token.to_string()),
-            Self::Groww(adapter) => adapter.set_access_token(token.to_string()),
-            Self::Robinhood(adapter) => adapter.set_access_token(token.to_string()),
-            Self::Binance(_) => {} // Binance uses API key/secret, not session token
-            Self::Coinbase(_) => {} // Coinbase uses API key/secret/passphrase, not session token
-        }
-    }
-
-    fn clear_session_token(&self) {
-        match self {
-            Self::Zerodha(adapter) => adapter.clear_access_token(),
-            Self::AngelOne(adapter) => adapter.clear_jwt_token(),
-            Self::Groww(adapter) => adapter.clear_access_token(),
-            Self::Robinhood(adapter) => adapter.clear_access_token(),
-            Self::Binance(_) => {}
-            Self::Coinbase(_) => {}
-        }
-    }
-}
-
-pub(crate) enum MarketDataHandle {
-    Zerodha(Arc<ZerodhaKiteAdapter>),
-    AngelOne(Arc<AngelOneMarketDataAdapter>),
-    Groww(Arc<GrowwMarketDataAdapter>),
-    Robinhood(Arc<RobinhoodMarketDataAdapter>),
-    Binance(Arc<BinanceAdapter>),
-    Coinbase(Arc<CoinbaseAdapter>),
-    Polymarket(Arc<PolymarketAdapter>),
+    let built = (form.build)(creds, feed_enabled);
+    let (execution, execution_session) = built
+        .execution
+        .map(|handle| (handle.port, handle.session))
+        .unzip();
+    let entry = BrokerRuntimeEntry {
+        display_name: adapter.display_name,
+        mode: "live",
+        token_label: form.token_label,
+        execution_available: execution.is_some(),
+        market_data_available: built.market_data.is_some(),
+        execution: execution_session,
+        market_data: built.market_data.clone(),
+    };
+    Ok(BuiltBroker {
+        entry,
+        execution,
+        market_data: built.market_data.map(|handle| handle.port),
+    })
 }
 
 impl MarketDataHandle {
-    /// The Kite instruments master, when this is the Zerodha feed.
-    pub(crate) fn instruments(&self) -> Option<Arc<InstrumentMaster>> {
-        match self {
-            Self::Zerodha(adapter) => Some(adapter.instruments().clone()),
-            _ => None,
-        }
-    }
-
-    /// The Kite session, when this is the Zerodha feed.
-    pub(crate) fn kite_session(&self) -> Option<Arc<KiteSession>> {
-        match self {
-            Self::Zerodha(adapter) => Some(adapter.session().clone()),
-            _ => None,
-        }
-    }
-
     /// Start any background feed (KiteTicker) once credentials are present.
     pub(crate) fn start_background(&self) {
-        if let Self::Zerodha(adapter) = self {
-            adapter.start_background();
-        }
+        self.session.start_background();
     }
 
     pub(crate) fn adapter_id(&self) -> String {
-        match self {
-            Self::Zerodha(a) => a.adapter_id().to_string(),
-            Self::AngelOne(a) => a.adapter_id().to_string(),
-            Self::Groww(a) => a.adapter_id().to_string(),
-            Self::Robinhood(a) => a.adapter_id().to_string(),
-            Self::Binance(a) => a.adapter_id().to_string(),
-            Self::Coinbase(a) => a.adapter_id().to_string(),
-            Self::Polymarket(a) => a.adapter_id().to_string(),
-        }
-    }
-
-    fn is_authenticated(&self) -> bool {
-        match self {
-            Self::Zerodha(adapter) => adapter.is_authenticated(),
-            Self::AngelOne(adapter) => adapter.is_authenticated(),
-            Self::Groww(adapter) => adapter.is_authenticated(),
-            Self::Robinhood(adapter) => adapter.is_authenticated(),
-            Self::Binance(_) => true, // Binance market data doesn't require auth
-            Self::Coinbase(_) => true, // Coinbase market data doesn't require auth
-            Self::Polymarket(_) => true, // Polymarket market data doesn't require auth
-        }
-    }
-
-    fn set_session_token(&self, token: &str) {
-        match self {
-            Self::Zerodha(adapter) => adapter.set_access_token(token.to_string()),
-            Self::AngelOne(adapter) => adapter.set_jwt_token(token.to_string()),
-            Self::Groww(adapter) => adapter.set_access_token(token.to_string()),
-            Self::Robinhood(adapter) => adapter.set_access_token(token.to_string()),
-            Self::Binance(_) => {}
-            Self::Coinbase(_) => {}
-            Self::Polymarket(_) => {}
-        }
-    }
-
-    fn clear_session_token(&self) {
-        match self {
-            Self::Zerodha(adapter) => adapter.clear_access_token(),
-            Self::AngelOne(adapter) => adapter.clear_jwt_token(),
-            Self::Groww(adapter) => adapter.clear_access_token(),
-            Self::Robinhood(adapter) => adapter.clear_access_token(),
-            Self::Binance(_) => {}
-            Self::Coinbase(_) => {}
-            Self::Polymarket(_) => {}
-        }
+        self.port.adapter_id().to_string()
     }
 }
 
@@ -479,7 +156,7 @@ pub(crate) struct BrokerRuntimeEntry {
     pub(crate) token_label: Option<&'static str>,
     pub(crate) execution_available: bool,
     pub(crate) market_data_available: bool,
-    pub(crate) execution: Option<ExecutionHandle>,
+    pub(crate) execution: Option<Arc<dyn SessionControl>>,
     pub(crate) market_data: Option<MarketDataHandle>,
 }
 
@@ -493,18 +170,12 @@ impl BrokerRuntimeEntry {
             return true;
         }
 
-        let execution_auth = self
-            .execution
-            .as_ref()
-            .map(ExecutionHandle::is_authenticated)
-            .unwrap_or(false);
-        let market_auth = self
-            .market_data
-            .as_ref()
-            .map(MarketDataHandle::is_authenticated)
-            .unwrap_or(false);
+        self.sessions().any(|session| session.is_authenticated())
+    }
 
-        execution_auth || market_auth
+    fn sessions(&self) -> impl Iterator<Item = &Arc<dyn SessionControl>> {
+        let market_data = self.market_data.as_ref().map(|handle| &handle.session);
+        self.execution.iter().chain(market_data)
     }
 
     fn capability_summary(&self) -> &'static str {
@@ -583,13 +254,8 @@ impl BrokerRuntimeEntry {
 
         let mut applied = false;
 
-        if let Some(execution) = &self.execution {
-            execution.set_session_token(token);
-            applied = true;
-        }
-
-        if let Some(market_data) = &self.market_data {
-            market_data.set_session_token(token);
+        for session in self.sessions() {
+            session.set_session_token(token);
             applied = true;
         }
 
@@ -610,13 +276,8 @@ impl BrokerRuntimeEntry {
 
         let mut cleared = false;
 
-        if let Some(execution) = &self.execution {
-            execution.clear_session_token();
-            cleared = true;
-        }
-
-        if let Some(market_data) = &self.market_data {
-            market_data.clear_session_token();
+        for session in self.sessions() {
+            session.clear_session_token();
             cleared = true;
         }
 
@@ -701,7 +362,7 @@ mod tests {
     #[test]
     fn unconfigured_brokers_build_without_adapters() {
         let creds = BrokerCredentials::default();
-        for id in CONFIGURABLE_BROKERS {
+        for id in registry().configurable().map(|adapter| adapter.id) {
             let built = build_broker(id, &creds, "yahoo_finance").unwrap();
             assert!(built.execution.is_none(), "{id}");
             assert_eq!(built.entry.execution_available, false, "{id}");
@@ -714,5 +375,80 @@ mod tests {
         creds.secrets.insert("api_key".into(), "key".into());
         let built = build_broker("zerodha", &creds, "yahoo_finance").unwrap();
         assert!(built.execution.is_some() && built.market_data.is_some());
+    }
+
+    #[test]
+    fn only_paper_and_zerodha_may_take_orders() {
+        for id in ["paper", "zerodha"] {
+            assert!(live_block_reason(id).is_none(), "{id}");
+        }
+        // Everything else is refused with a reason, including ids nobody has registered.
+        for id in [
+            "angel_one",
+            "groww",
+            "robinhood",
+            "binance",
+            "coinbase",
+            "polymarket",
+            "yahoo_finance",
+            "yahoo",
+            "zerodha_kite",
+            "Zerodha",
+            "some_new_broker",
+            "",
+        ] {
+            let reason = live_block_reason(id).unwrap_or_default();
+            assert!(reason.contains("disabled"), "{id}: {reason:?}");
+        }
+    }
+
+    /// Every experimental feed, with credentials and its feed switched on, against symbols that
+    /// belong to somebody else.
+    #[test]
+    fn experimental_feeds_claim_only_their_own_symbols() {
+        use apex_core::domain::adapter::Maturity;
+        use apex_core::domain::models::Symbol;
+        const US: &[&str] = &["AAPL", "ABNB", "GBTC", "BRK-B", "^GSPC", "GC=F", "EURUSD=X"];
+        const INDIAN: &[&str] = &["RELIANCE.NS", "TCS.BO", "NSE:INFY", "NFO:NIFTY24DECFUT"];
+        const CRYPTO: &[&str] = &["BTC-USD", "BTC/USDT", "ETHUSDT"];
+        let foreign: [(&str, Vec<&str>); 6] = [
+            ("angel_one", [US, CRYPTO].concat()),
+            ("groww", [US, CRYPTO].concat()),
+            // Robinhood's own namespace is plain US tickers.
+            (
+                "robinhood",
+                [INDIAN, CRYPTO, &["^GSPC", "GC=F", "EURUSD=X", "500325"]].concat(),
+            ),
+            ("binance", [US, INDIAN].concat()),
+            ("coinbase", [US, INDIAN, &["ETHUSDT"]].concat()),
+            ("polymarket", [US, INDIAN, CRYPTO].concat()),
+        ];
+        let mut creds = BrokerCredentials::default();
+        for key in ["api_key", "api_secret", "passphrase", "client_id"] {
+            creds.secrets.insert(key.into(), "x".into());
+        }
+        creds.secrets.insert("access_token".into(), "t".into());
+        creds.secrets.insert("jwt_token".into(), "t".into());
+        creds.settings.insert("client_code".into(), "x".into());
+        creds
+            .settings
+            .insert("market_data_feed".into(), "true".into());
+        // A new experimental feed has to add its row.
+        let experimental: Vec<_> = registry()
+            .configurable()
+            .filter(|a| a.maturity == Maturity::Experimental && a.market_data.is_some())
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(foreign.each_ref().map(|(id, _)| *id).to_vec(), experimental);
+        for (id, symbols) in foreign {
+            let built = build_broker(id, &creds, "yahoo_finance").unwrap();
+            let feed = built.market_data.expect(id);
+            for symbol in symbols {
+                assert!(
+                    !feed.supports_symbol(&Symbol(symbol.into())),
+                    "{id} claims {symbol}"
+                );
+            }
+        }
     }
 }
