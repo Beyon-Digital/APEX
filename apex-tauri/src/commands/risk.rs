@@ -29,11 +29,16 @@ pub async fn reset_halt(state: State<'_, AppState>) -> Result<(), String> {
 pub(crate) fn reset_halt_as(state: &AppState, actor: &str) {
     let was_halted = state.risk.is_halted();
     let pnl = state.risk.session_pnl();
+    let reason = state.risk.halt_reason();
     state.risk.reset_halt();
     // Resume algos that the kill switch paused; they were stopped for safety.
     let was_paused = state
         .automations_paused
         .swap(false, std::sync::atomic::Ordering::SeqCst);
+    let max_daily_loss = state.risk.config().max_daily_loss;
+    state
+        .shadow
+        .risk_reset(actor, was_halted, reason, pnl, max_daily_loss);
     crate::activity::record(
         state,
         actor,
