@@ -59,6 +59,13 @@ export const CommandPalette: React.FC = () => {
   const openPalette = useUiStore((s) => s.openPalette);
   const closePalette = useUiStore((s) => s.closePalette);
   const [query, setQuery] = useState('');
+  const [wasOpen, setWasOpen] = useState(open);
+  // Cleared as it opens, before anything is drawn: cleared any later, the field comes back holding
+  // the last search, and what is typed in that moment is wiped, leaving Enter on the first entry.
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setQuery('');
+  }
   const [confirmingStop, setConfirmingStop] = useState(false);
   const returnTo = useRef<HTMLElement | null>(null);
   /** The chosen entry, run once the palette has closed and given focus back. */
@@ -180,7 +187,6 @@ export const CommandPalette: React.FC = () => {
             onOpenAutoFocus={() => {
               // Read before focus moves in: wherever it was opened from, that is where it returns.
               returnTo.current = document.activeElement as HTMLElement | null;
-              setQuery('');
             }}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
