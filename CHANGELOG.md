@@ -6,6 +6,12 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (market data v2, first increment, not yet used by the app)
+- `apex-refdata` crate: an instrument master with venue-independent keys (`OPT:XNSE:NIFTY:2026-12-31:24000:CE`) for equities, futures, options, perpetuals and spot pairs; tick size, lot size, multiplier and currency only where a source states them; mapping to and from today's string symbols and Zerodha trading symbols, and loading of Zerodha's instrument list.
+- `apex-md` crate: a 64-byte market data event with exchange and receive times and sequence numbers; bounded single-producer single-consumer rings; L2 books that detect sequence gaps and resynchronise from a snapshot; a conflated feed for the interface; a single-writer core loop whose results depend only on the order of events; and a bridge to and from today's `Tick`.
+- `apex-bench` crate: criterion benchmarks and a replay measurement of event-to-handler and book update latency (`cargo run --release -p apex-bench --bin replay-latency`).
+- Design: `docs/superpowers/specs/2026-12-05-phase5-market-data-design.md`.
+
 ### Added (packaging)
 - Release installers ship their own CPython 3.12 for running strategies and backtests, fetched at a pinned python-build-standalone release and checked against pinned SHA-256 sums by `scripts/fetch-python.sh`. ML training and scoring still need an interpreter with the `apex-python` dependencies, named in `APEX_ML_PYTHON_PATH`.
 

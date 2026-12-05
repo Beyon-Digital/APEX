@@ -1,0 +1,28 @@
+[package]
+name = "apex-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+bench = false
+
+[[bin]]
+name = "replay-latency"
+path = "src/bin/replay_latency.rs"
+bench = false
+
+[[bench]]
+name = "md"
+harness = false
+
+[dependencies]
+apex-md = { path = "../apex-md" }
+apex-model = { path = "../apex-model" }
+apex-refdata = { path = "../apex-refdata" }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+apex-core = { path = "../apex-core" }
+chrono = { workspace = true }
+criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
