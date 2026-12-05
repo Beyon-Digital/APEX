@@ -4,7 +4,8 @@ import { useOrderStore } from '../stores/orderStore';
 import { useRiskStore } from '../stores/riskStore';
 import { useBrokerStore } from '../stores/brokerStore';
 import { useLiveStore } from '../stores/liveStore';
-import { getQuote, subscribeSymbols, unsubscribeSymbols, setSymbolProvider, getPositions, getOpenOrders, getRiskStatus, getAccountBalance, listBrokerConnections, getLiveStatus } from './tauri';
+import { getQuote, subscribeSymbols, unsubscribeSymbols, setSymbolProvider, getOpenOrders, getRiskStatus, getAccountBalance, listBrokerConnections, getLiveStatus } from './tauri';
+import { refreshPositions } from './positions';
 
 const POLL_INTERVAL_MS = 3000;
 const PUSHED_QUOTES_REFRESH_MS = 30_000;
@@ -21,7 +22,6 @@ const SHARED_SYMBOLS = new Set(['^GSPC', '^IXIC', '^DJI', '^NSEI', 'BTC-USD', 'E
 export function useDataSync() {
   const watchlist = useMarketStore((s) => s.watchlist);
   const updateQuotes = useMarketStore((s) => s.updateQuotes);
-  const setPositions = useOrderStore((s) => s.setPositions);
   const setOrders = useOrderStore((s) => s.setOrders);
   const setAccountBalance = useOrderStore((s) => s.setAccountBalance);
   const clearAccountBalance = useOrderStore((s) => s.clearAccountBalance);
@@ -50,8 +50,9 @@ export function useDataSync() {
     }
     if (removed.length > 0) {
       removed.forEach((symbol) => subscribed.delete(symbol));
-      // The ticker tape and Market tab share these quotes; dropping one would blank them.
-      const releasable = removed.filter((symbol) => !SHARED_SYMBOLS.has(symbol));
+      // The ticker tape and Market tab share these quotes, and a held position needs its price.
+      const held = new Set(useOrderStore.getState().positions.map((position) => position.symbol));
+      const releasable = removed.filter((symbol) => !SHARED_SYMBOLS.has(symbol) && !held.has(symbol));
       if (releasable.length > 0) {
         unsubscribeSymbols(releasable).catch((err) => console.warn('[DataSync] unsubscribe failed:', err));
       }
@@ -132,14 +133,14 @@ export function useDataSync() {
   // Poll positions, orders, risk
   useEffect(() => {
     const poll = async () => {
+      // On its own, so that the positions panel can say why a read failed.
+      void refreshPositions();
       try {
-        const [positions, orders, risk, balance] = await Promise.all([
-          getPositions(),
+        const [orders, risk, balance] = await Promise.all([
           getOpenOrders(),
           getRiskStatus(),
           getAccountBalance(activeBrokerId).catch(() => null),
         ]);
-        if (Array.isArray(positions)) setPositions(positions);
         if (Array.isArray(orders)) setOrders(orders);
         if (risk && typeof risk.session_pnl === 'number') setRiskStatus(risk);
         if (balance) {
@@ -155,5 +156,5 @@ export function useDataSync() {
     poll();
     const id = setInterval(poll, POLL_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [activeBrokerId, clearAccountBalance, setAccountBalance, setPositions, setOrders, setRiskStatus]);
+  }, [activeBrokerId, clearAccountBalance, setAccountBalance, setOrders, setRiskStatus]);
 }

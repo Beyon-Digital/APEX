@@ -4,10 +4,18 @@ import type { OrderDto, PositionDto, AccountBalanceDto } from '../lib/types';
 interface OrderState {
   openOrders: OrderDto[];
   positions: PositionDto[];
+  /** Whether positions have been read at least once. */
+  positionsRead: boolean;
+  /** Why the last read of positions failed, until one succeeds. */
+  positionsError: string | null;
   accountBalance: AccountBalanceDto | null;
   updateOrder: (order: OrderDto) => void;
   setOrders: (orders: OrderDto[]) => void;
+  /** The whole list, as just read. */
   setPositions: (positions: PositionDto[]) => void;
+  /** One position from an event. It says nothing about the rest of the list. */
+  applyPosition: (position: PositionDto) => void;
+  setPositionsError: (message: string) => void;
   setAccountBalance: (balance: AccountBalanceDto) => void;
   clearAccountBalance: () => void;
 }
@@ -15,6 +23,8 @@ interface OrderState {
 export const useOrderStore = create<OrderState>((set) => ({
   openOrders: [],
   positions: [],
+  positionsRead: false,
+  positionsError: null,
   accountBalance: null,
 
   updateOrder: (order: OrderDto) => {
@@ -26,7 +36,12 @@ export const useOrderStore = create<OrderState>((set) => ({
   },
 
   setOrders: (orders: OrderDto[]) => set({ openOrders: orders }),
-  setPositions: (positions: PositionDto[]) => set({ positions }),
+  setPositions: (positions: PositionDto[]) => set({ positions, positionsRead: true, positionsError: null }),
+  applyPosition: (position: PositionDto) => set((state) => {
+    const others = state.positions.filter((p) => !(p.symbol === position.symbol && p.broker_id === position.broker_id));
+    return { positions: position.quantity === 0 ? others : [...others, position] };
+  }),
+  setPositionsError: (positionsError: string) => set({ positionsError }),
   setAccountBalance: (balance: AccountBalanceDto) => set({ accountBalance: balance }),
   clearAccountBalance: () => set({ accountBalance: null }),
 }));

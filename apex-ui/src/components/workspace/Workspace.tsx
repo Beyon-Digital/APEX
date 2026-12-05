@@ -345,7 +345,7 @@ export const Workspace: React.FC = () => {
         </div>
 
         {/* Center: chart, research, or other workspace sections */}
-        <div className={`${researchView ? 'col-span-12' : centerTab === 'chart' ? 'col-span-6 2xl:col-span-7' : 'col-span-6'} flex min-h-0 min-w-0 flex-col gap-1`}>
+        <div className={`${researchView ? 'col-span-12' : centerTab === 'chart' ? 'col-span-5 xl:col-span-6 2xl:col-span-7' : 'col-span-6'} flex min-h-0 min-w-0 flex-col gap-1`}>
           <div className={centerTab === 'strategy' ? 'flex flex-1 min-h-0 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden' : 'hidden'}>
             {(strategyOpened || centerTab === 'strategy') && <ErrorBoundary label="Strategy IDE"><React.Suspense fallback={<div className="p-4 text-xs text-text-muted">Loading strategy workspace…</div>}><StrategyIDE defaultSymbol={selectedSymbol} /></React.Suspense></ErrorBoundary>}
           </div>
@@ -417,13 +417,14 @@ export const Workspace: React.FC = () => {
         </div>
 
         {/* Right: order ticket beside the chart, then positions and alerts */}
-        <div className={`${researchView ? 'hidden' : 'col-span-3 flex'} min-h-0 flex-col gap-1`}>
+        {/* Wider beside the chart in a small window, so the ticket and positions stay readable. */}
+        <div className={`${researchView ? 'hidden' : centerTab === 'chart' ? 'col-span-4 xl:col-span-3 flex' : 'col-span-3 flex'} min-h-0 flex-col gap-1`}>
           {centerTab === 'chart' && (
-            <div className="h-[min(26rem,60%)] shrink-0 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden">
+            <div className="h-[min(26rem,60%)] min-h-0 shrink bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden">
               <OrderEntry defaultSymbol={selectedSymbol} />
             </div>
           )}
-          <div className="flex-1 min-h-0 bg-surface-1 rounded-lg overflow-hidden border border-[var(--border-color)]">
+          <div className="flex-1 min-h-40 bg-surface-1 rounded-lg overflow-hidden border border-[var(--border-color)]">
             <PositionsPanel />
           </div>
           <div className={`${centerTab === 'chart' ? 'h-[min(10rem,20%)]' : 'h-52'} shrink-0 bg-surface-1 rounded-lg border border-[var(--border-color)] p-3 overflow-y-auto`}>

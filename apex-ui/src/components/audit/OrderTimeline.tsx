@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { listOrderEvents } from '../../lib/tauri';
 import type { OrderEventDto } from '../../lib/types';
@@ -159,6 +159,13 @@ export const OrderAuditDrawer: React.FC<{ orderId: string; brokerId: string; onC
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+  // Focus moves into the drawer, and goes back where it came from when it closes.
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const from = document.activeElement;
+    close.current?.focus();
+    return () => { if (from instanceof HTMLElement && from.isConnected) from.focus(); };
+  }, []);
   return createPortal(
     <div className="fixed inset-0 z-[80] flex justify-end bg-scrim/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-label={`Audit trail of order ${orderId}`} className="flex h-full w-full max-w-[36rem] flex-col border-l border-[var(--border-color)] bg-surface-0 shadow-xl" data-testid="order-audit-drawer">
@@ -167,7 +174,7 @@ export const OrderAuditDrawer: React.FC<{ orderId: string; brokerId: string; onC
             <div className="text-[10px] font-semibold uppercase tracking-wider text-text-muted">Audit trail</div>
             <div className="truncate font-mono text-sm text-text-primary" title={orderId}>order {orderId}</div>
           </div>
-          <button type="button" className={btnCls} onClick={onClose} aria-label="Close audit trail" data-testid="order-audit-close">×</button>
+          <button ref={close} type="button" className={btnCls} onClick={onClose} aria-label="Close audit trail" data-testid="order-audit-close">×</button>
         </div>
         <OrderTimeline orderId={orderId} brokerId={brokerId} />
       </div>

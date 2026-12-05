@@ -1154,3 +1154,27 @@ export interface ModelSignalHistoryDto {
   symbol: string;
   points: ModelSignalPointDto[];
 }
+
+// ── Adapter capabilities (list_adapter_capabilities) ─────────────────
+
+export type AssetClass = 'equity' | 'etf' | 'fund' | 'index' | 'future' | 'option' | 'currency' | 'commodity' | 'crypto' | 'prediction';
+
+export interface OrderFieldDto {
+  /** The `place_order` request field this input fills. */
+  key: string;
+  label: string;
+  options: { value: string; label: string }[];
+}
+
+export interface AdapterCapabilities {
+  id: string;
+  display_name: string;
+  short_name: string;
+  maturity: 'stable' | 'experimental';
+  asset_classes: AssetClass[];
+  configurable: boolean;
+  market_data: { feed_id: string; feed_name: string; quality: 'delayed' | 'live' | 'exchange'; depth: boolean } | null;
+  execution: { simulated: boolean; order_types: string[]; time_in_force: 'day'[]; order_fields: OrderFieldDto[] } | null;
+  shorting: { supported: boolean; enabled: boolean };
+  live_order_entry: { allowed: boolean; blocked_reason: string | null };
+}

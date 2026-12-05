@@ -88,8 +88,10 @@ test.describe('Order Placement and Execution Flow', () => {
     // Select sell side
     await page.getByTestId('order-side-sell').click();
 
-    // Submit order
+    // Every order is previewed, then sent from the preview
     await page.getByTestId('order-submit-button').click();
+    await expect(page.getByTestId('order-confirm-dialog')).toContainText('Sell 1 ETHUSD at market');
+    await page.getByTestId('order-confirm-submit').click();
 
     // Verify order confirmation
     const confirmation = page.getByTestId('order-confirmation');
