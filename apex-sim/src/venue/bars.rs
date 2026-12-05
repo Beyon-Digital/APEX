@@ -18,6 +18,7 @@ impl Exchange {
     pub fn bar_open(&mut self, instrument: usize, bar: &Bar) -> Result<(), SimError> {
         let model = self.bar_model(instrument);
         self.markets[instrument].mark = Some(bar.open);
+        self.markets[instrument].forming = Some(bar.open_time);
         self.markets[instrument].budget = match model.max_volume_share {
             None => None,
             Some(share) => Some(num::fraction(share, bar.volume).ok_or(SimError::Arithmetic)?),
@@ -54,7 +55,13 @@ impl Exchange {
 
     pub fn bar_close(&mut self, instrument: usize, bar: &Bar) -> Result<(), SimError> {
         let model = self.bar_model(instrument);
-        for index in self.open_in(instrument) {
+        let working = self.open_in(instrument);
+        let cancelling: Vec<usize> = working
+            .iter()
+            .copied()
+            .filter(|index| self.orders[*index].cancel_waits)
+            .collect();
+        for index in working {
             let order = &self.orders[index];
             if order.eligible_from > bar.open_time {
                 continue;
@@ -102,6 +109,16 @@ impl Exchange {
             }
         }
         self.markets[instrument].mark = Some(bar.close);
+        self.markets[instrument].forming = None;
+        // The cancels that waited for the bar: they take what it left, if anything.
+        for index in cancelling {
+            if self.open.contains(&index) {
+                self.cancel(index);
+            } else {
+                let id = self.orders[index].sent.client_order_id.clone();
+                self.too_late(id);
+            }
+        }
         Ok(())
     }
 

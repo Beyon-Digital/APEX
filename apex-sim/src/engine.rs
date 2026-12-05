@@ -34,8 +34,9 @@ mod phase {
     pub const REPORT_AFTER_OPEN: u8 = 5;
 }
 
-/// More than this at one instant is a strategy answering itself for ever.
-const INSTANT_LIMIT: usize = 100_000;
+/// More orders, cancels and reports than this at one instant is a strategy answering itself for
+/// ever.
+const INSTANT_LIMIT: usize = 20_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SimError {
@@ -299,9 +300,12 @@ impl<'a> Engine<'a> {
                 instant = (Some(time), 0);
                 self.set_time(time);
             }
-            instant.1 += 1;
-            if instant.1 > INSTANT_LIMIT + self.data.len() {
-                return Err(SimError::Runaway(time));
+            // Market data is finite; only what answers a strategy can go round.
+            if matches!(item, Item::Report(_) | Item::Request(_)) {
+                instant.1 += 1;
+                if instant.1 > INSTANT_LIMIT {
+                    return Err(SimError::Runaway(time));
+                }
             }
             match item {
                 Item::Market(i) => {
@@ -542,7 +546,21 @@ impl<'a> Engine<'a> {
             "funding": exchange.funding_paid,
         });
         log_append(&self.log, "sim.end", summary)?;
-        let warnings = exchange.warnings();
+        let mut warnings = exchange.warnings();
+        let calendar = &self.config.calendar;
+        let unexpected: BTreeSet<NaiveDate> = self
+            .equity
+            .iter()
+            .map(|point| calendar.date_ending(point.time))
+            .filter(|day| !calendar.is_trading_day(*day))
+            .collect();
+        if let Some(first) = unexpected.first() {
+            warnings.push(format!(
+                "data falls on {} day(s) the calendar does not trade, the first {first}; \
+                 annualisation takes the calendar at its word",
+                unexpected.len()
+            ));
+        }
         Ok(SimResult {
             fills: exchange.fills.clone(),
             equity: self.equity,

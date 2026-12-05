@@ -35,7 +35,7 @@ events ──▶ engine (one thread, one queue ordered by time and phase)
 | `instrument` | Contract multiplier, tick, lot, margin, shorting, fee schedule, fill model |
 | `fees` | Versioned fee schedules as data |
 | `latency` | Delays and seeded jitter |
-| `venue` | `SimVenue`: the `apex_oms::Venue`, matching and the venue's own ledger |
+| `venue` | `SimVenue` (internal to the crate): the `apex_oms::Venue`, matching and the venue's own ledger |
 | `engine`, `strategy` | The event loop and what a strategy may see and do |
 | `log` | The deterministic `apex_oms::EventLog` |
 | `metrics` | Returns, annualisation, drawdown |
@@ -73,6 +73,7 @@ Chosen per instrument; data of the wrong kind for the model is refused. Orders r
 * Over the range (judged at the close): a limit order fills at its limit when the price trades strictly through it (optionally when it only touches); a stop fills at its trigger plus slippage when the range reaches it; a stop-limit triggered inside a bar rests from the next bar on, because the path inside the bar is not known. An order that arrived in answer to the open takes part in the range, never in the open price, so it gets its limit and no improvement.
 * Optionally no more than a stated share of a bar's volume fills; the rest waits.
 * A market order never fills at a close.
+* A cancel of a limit or stop that arrives while a bar the order takes part in is forming is answered when the bar is judged: what the bar did may already have happened. A fill then wins over the cancel.
 * Strictness has a cost: with contiguous bars, any order latency at all misses the next open and fills at the one after.
 * Orders of one bar are matched in arrival order. A bar that would trigger both a stop and a target fills both; there is no one-cancels-other.
 
@@ -84,7 +85,7 @@ Chosen per instrument; data of the wrong kind for the model is refused. Orders r
 * A resting limit order joins behind the quantity shown at its price. Trades at that price by the opposite aggressor consume the quantity ahead, then fill it. A trade strictly through its price fills it up to the trade's size. An opposite side that comes strictly through its price fills it, up to the size offered there.
 * Cancellations are assumed to be behind us: the quantity ahead falls only through trades, or when the level becomes smaller than it. This is the pessimistic bound.
 * A feed must give a print before the book change it causes. The other order would count the same volume twice and bring our turn nearer than it was.
-* While a book has a sequence gap nothing executes against it, and quantity ahead is capped again when it resynchronises. Trades with no known aggressor at our price do not advance the queue.
+* While a book has a sequence gap nothing takes from it, and quantity ahead is capped again when it resynchronises; prints that still arrive count for orders already waiting. Trades with no known aggressor at our price do not advance the queue.
 * A stop triggered by a print goes to the book from the next event.
 
 ## Latency
@@ -105,7 +106,7 @@ The venue keeps its own ledger: cash moved by fills, fees and funding, and signe
 * An order that could increase exposure is refused on arrival when the initial charge of every position, counting working orders at their worst, would exceed equity. Orders that only reduce are never refused.
 * An instrument that cannot be shorted refuses a sale of more than is held.
 * After marks, if equity is below the total maintenance charge, the venue cancels every working order and closes every position that carries maintenance at the last price plus slippage. The order manager learns of these as trades it did not send, as it would from a broker.
-* Perpetual funding is a data event: longs pay `units × mark × rate`. It reaches the order manager as a cash adjustment, so it does not count towards the daily loss limit.
+* Perpetual funding is a data event, which may fall inside a bar: longs pay `units × mark × rate` at the last price then known. It reaches the order manager as a cash adjustment, so it does not count towards the daily loss limit.
 * One base currency per run; instruments in another are refused. Futures are not settled at expiry: data after expiry is refused and orders then are too.
 
 At the end of a run every report is delivered and the order manager's book is compared with the venue's ledger by `apex_oms::Oms::compare`. The result lists any breaks; a correct run has none.
@@ -122,6 +123,7 @@ The caller states the return interval (`n` minutes or similar intraday, trading 
 
 * Periods per year: intraday, the sum over sessions of `ceil(session / interval)`, times days per year; days, `days per year / n`; weeks, `365.25 / 7 / n`; months, `12 / n`.
 * Equity is observed after every instant with market data. The last observation of each period makes the return series. An intraday interval shorter than the bars is refused.
+* A day the data has but the calendar does not trade is named in the warnings; the calendar is not checked against the data in any other way.
 * Sharpe and Sortino use a zero risk-free rate and the sample standard deviation; both are absent, not zero, when undefined. Maximum drawdown is measured over every observation, from the initial capital.
 * The calendar has a fixed UTC offset. Daylight saving is not handled.
 
@@ -134,6 +136,14 @@ The caller states the return interval (`n` minutes or similar intraday, trading 
 * `grid` makes parameter combinations in a fixed order; `sweep` runs each and scores it with a caller's objective.
 * `walk_forward` splits the trading days present in the data into a training window and the test window after it, rolling or anchored. It sweeps on training data only, then runs the chosen parameters once over the test window. The training window is replayed first as warm-up, with trading off until its last event, so indicators are primed and a decision on that last close can fill at the first test open. Each window starts flat with the initial capital; positions left open are marked, not closed. Test returns are chained into one out-of-sample record. Days that do not fill a last test window are reported as unused.
 * Choosing the best of many in-sample trials overstates in-sample results. Only the out-of-sample figures are evidence, and repeating walk-forward with new ideas wears them out too.
+
+## Where it is kinder or cruder than a real venue
+
+* Margin is checked when an order arrives, at the last price: a market order that then fills through a gap can leave cash negative. Maintenance is judged only when data completes, so a breach inside a bar that recovers by its close is missed.
+* Lot sizes are only enforced where stated. Without one, a share of volume can fill a fraction of a contract.
+* A limit that a bar's range trades through fills at once and in full unless a volume share is set.
+* The order manager's acknowledgement takes no time.
+* A run that answers itself without end (an order for every refusal, with no latency) is stopped after 20 000 orders, cancels and reports at one instant.
 
 ## Not in this increment
 

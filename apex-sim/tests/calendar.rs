@@ -103,6 +103,21 @@ fn observations_fall_into_periods_of_the_interval() {
 }
 
 #[test]
+fn a_special_session_is_a_day_of_its_own() {
+    let nse = nse();
+    let day = BarInterval::Days(1);
+    // Friday the 11th, a Saturday session and Monday the 14th.
+    let periods = [11, 12, 14].map(|d| nse.period_of(utc(d, 10, 0), day));
+    assert!(periods[0] < periods[1] && periods[1] < periods[2]);
+    // Two-day periods count trading days: Friday and Monday go together or apart as the count
+    // falls, whatever the weekend between.
+    let two = BarInterval::Days(2);
+    let pair = [7, 8, 9].map(|d| nse.period_of(utc(d, 10, 0), two));
+    assert!(pair[0] == pair[1] || pair[1] == pair[2]);
+    assert_ne!(pair[0], pair[2]);
+}
+
+#[test]
 fn a_calendar_that_cannot_be_right_is_refused() {
     let bad = |sessions: &[(NaiveTime, NaiveTime)], week: &[Weekday], days| {
         TradingCalendar::new(0, sessions, week, days).unwrap_err()

@@ -96,6 +96,8 @@ pub(crate) struct Order {
     pub resting: bool,
     /// Level 2: contracts still ahead of it there.
     pub ahead: Option<Qty>,
+    /// Bars: a cancel arrived while a bar the order takes part in was forming.
+    pub cancel_waits: bool,
     /// What charges are worked out on.
     pub done: OrderFills,
     pub fills: Vec<FillReport>,
@@ -138,6 +140,8 @@ pub(crate) struct Market {
     pub mark: Option<Px>,
     /// Contracts this bar can still give, where volume is limited.
     pub budget: Option<Qty>,
+    /// When the bar that is forming opened, between its open and its close.
+    pub forming: Option<Time>,
     /// Whether any trade, and any quote, has been seen.
     pub traded: bool,
     pub quoted: bool,
@@ -309,6 +313,7 @@ impl Exchange {
             triggered: false,
             resting: false,
             ahead: None,
+            cancel_waits: false,
             done: OrderFills::default(),
             fills: Vec::new(),
         });
@@ -337,17 +342,36 @@ impl Exchange {
                     matches!(self.orders[*i].status, Status::InFlight | Status::Working)
                 });
                 match found {
+                    // What a forming bar did to the order may already have happened: the cancel
+                    // is answered when the bar is judged.
+                    Some(index) if self.in_forming_bar(index) => {
+                        self.orders[index].cancel_waits = true;
+                    }
                     Some(index) => self.cancel(index),
-                    None => self.reports.push(Report::Order {
-                        client_order_id: id,
-                        change: OrderEvent::CancelRejected {
-                            reason: "the order is not working".into(),
-                        },
-                    }),
+                    None => self.too_late(id),
                 }
                 Ok(())
             }
         }
+    }
+
+    /// Whether the range of a bar now forming can still fill this order.
+    fn in_forming_bar(&self, index: usize) -> bool {
+        let order = &self.orders[index];
+        order.status == Status::Working
+            && (order.limit().is_some() || order.trigger().is_some())
+            && self.markets[order.instrument]
+                .forming
+                .is_some_and(|opened| opened < self.now && order.eligible_from <= opened)
+    }
+
+    pub fn too_late(&mut self, client_order_id: ClientOrderId) {
+        self.reports.push(Report::Order {
+            client_order_id,
+            change: OrderEvent::CancelRejected {
+                reason: "the order is not working".into(),
+            },
+        });
     }
 
     fn arrive(&mut self, index: usize) -> Result<(), SimError> {
@@ -618,5 +642,54 @@ impl Venue for SimVenue {
             .by_client
             .get(client_order_id)
             .and_then(|index| exchange.found(*index)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::strategy::ready;
+    use crate::{FeeSchedule, InstrumentSpec};
+    use apex_refdata::{InstrumentKey, Venue as Market};
+
+    #[test]
+    fn a_lookup_tells_what_the_venue_has_of_an_order() {
+        let key = InstrumentKey::future(
+            Market::new("XNSE").unwrap(),
+            "NIFTY",
+            NaiveDate::from_ymd_opt(2030, 1, 31).unwrap(),
+        )
+        .unwrap();
+        let ten = Qty::from_int(10);
+        let mut spec = InstrumentSpec::equity(key, "INR", "free");
+        spec.multiplier = ten;
+        let mut fees = FeeBook::new();
+        fees.add(FeeSchedule::free("free", "INR", NaiveDate::MIN))
+            .unwrap();
+        let name = spec.name();
+        let cash = Notional::from_int(100_000);
+        let venue = SimVenue::new(Exchange::new(vec![spec], fees, cash, Time::UNIX_EPOCH));
+        let price = Px::from_int(100);
+        // Ten units: one contract.
+        let order = NewOrder::new(name, Side::Buy, ten, OrderKind::Limit { price });
+        let id = order.client_order_id.clone();
+        assert_eq!(ready(venue.lookup(&id)).unwrap(), Ok(None));
+
+        let venue_order_id = ready(venue.place(&order)).unwrap().unwrap();
+        let state = |venue: &SimVenue| ready(venue.lookup(&id)).unwrap().unwrap().unwrap();
+        assert_eq!(state(&venue).state, VenueState::Working);
+        {
+            let mut exchange = venue.exchange();
+            exchange.markets[0].mark = Some(price);
+            exchange.receive(Request::Place(0)).unwrap();
+            exchange
+                .fill(0, Qty::from_int(1), price, Liquidity::Maker)
+                .unwrap();
+        }
+        let found = state(&venue);
+        assert_eq!(found.venue_order_id, venue_order_id);
+        assert_eq!((found.quantity, found.filled), (ten, ten));
+        assert_eq!(found.fills.len(), 1);
+        assert_eq!(found.state, VenueState::Filled);
     }
 }

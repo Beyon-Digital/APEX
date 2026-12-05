@@ -190,7 +190,9 @@ impl TradingCalendar {
                 // At most 86 400e9 bars a day, so sessions never collide.
                 Period(day_number(date), session as i64 * (DAY_NANOS + 1) + bar)
             }
-            BarInterval::Days(n) => Period(self.trading_ordinal(date) / i64::from(n.max(1)), 0),
+            // A day with data is a day, whether or not the calendar expected it.
+            BarInterval::Days(0 | 1) => Period(day_number(date), 0),
+            BarInterval::Days(n) => Period(self.trading_ordinal(date).div_euclid(n.into()), 0),
             BarInterval::Weeks(n) => {
                 Period(day_number(date).div_euclid(7) / i64::from(n.max(1)), 0)
             }

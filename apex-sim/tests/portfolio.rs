@@ -222,6 +222,25 @@ fn the_same_returns_annualise_by_the_bar_actually_used() {
 }
 
 #[test]
+fn data_on_days_the_calendar_does_not_trade_is_pointed_out() {
+    let mut config = config(vec![stock("INFY")], "1000");
+    config.calendar = nse();
+    // The 12th is a Saturday.
+    let result = run(
+        &config,
+        &[daily(4, "100", "100"), daily(5, "100", "100")],
+        &mut Script::new(),
+    );
+    assert!(
+        result.warnings.iter().any(|w| w.contains("calendar")),
+        "{:?}",
+        result.warnings
+    );
+    let weekdays = run(&config, &[daily(0, "100", "100")], &mut Script::new());
+    assert_eq!(weekdays.warnings, Vec::<String>::new());
+}
+
+#[test]
 fn figures_that_are_not_defined_are_absent() {
     let result = run(
         &config(vec![stock("INFY")], "1000"),

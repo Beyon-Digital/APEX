@@ -166,7 +166,10 @@ fn event(config: &SimConfig, spec: &InstrumentSpec, event: &Event) -> Result<(),
 /// Check everything and put the events in the order they will be run.
 pub(super) fn run<'a>(config: &SimConfig, data: &'a [Event]) -> Result<Vec<&'a Event>, SimError> {
     setup(config)?;
-    let mut last: Vec<Option<Time>> = vec![None; config.instruments.len()];
+    let count = config.instruments.len();
+    // Funding keeps its own order: it can fall inside a bar.
+    let mut last_market: Vec<Option<Time>> = vec![None; count];
+    let mut last_funding: Vec<Option<Time>> = vec![None; count];
     for (index, one) in data.iter().enumerate() {
         let refuse = |reason: &str| {
             Err(SimError::Data {
@@ -181,20 +184,25 @@ pub(super) fn run<'a>(config: &SimConfig, data: &'a [Event]) -> Result<Vec<&'a E
             return refuse(reason);
         }
         let begins = one.begins();
-        if last[one.instrument].is_some_and(|last| begins < last) {
+        let first = last_market[one.instrument].is_none() && last_funding[one.instrument].is_none();
+        let last = match one.data {
+            Data::Funding { .. } => &mut last_funding[one.instrument],
+            _ => &mut last_market[one.instrument],
+        };
+        if last.is_some_and(|last| begins < last) {
             return refuse("an instrument's events are in time order and its bars do not overlap");
         }
+        *last = Some(one.time);
         let day = config.calendar.date_of(begins);
         if spec.key.expiry().is_some_and(|expiry| day > expiry) {
             return refuse("the contract had expired");
         }
-        if last[one.instrument].is_none() && config.fees.in_force(&spec.fees, day).is_none() {
+        if first && config.fees.in_force(&spec.fees, day).is_none() {
             return config_error(format!(
                 "no version of '{}' fees was in force on {day}",
                 spec.fees
             ));
         }
-        last[one.instrument] = Some(one.time);
     }
     let mut ordered: Vec<&Event> = data.iter().collect();
     // Stable: events of one instrument at one time keep the order they were given in.
