@@ -6,6 +6,11 @@ edition = "2021"
 [dependencies]
 apex-core = { path = "../apex-core" }
 apex-adapters = { path = "../apex-adapters" }
+# Audit journal v2 and the order manager, run in shadow mode (src/shadow).
+apex-journal = { path = "../apex-journal" }
+apex-model = { path = "../apex-model" }
+apex-oms = { path = "../apex-oms" }
+async-trait = { workspace = true }
 # No "devtools" feature: Tauri still enables the inspector in debug builds, and a release build
 # must not let anyone at the machine call the order commands from a console.
 tauri = { version = "2", features = [] }
