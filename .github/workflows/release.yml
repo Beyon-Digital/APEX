@@ -25,17 +25,34 @@ jobs:
             platform: macOS (universal dmg)
             rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
             build_args: --target universal-apple-darwin
+            python_target: universal-apple-darwin
+            python_check: aarch64/bin/python3
           - os: ubuntu-22.04
             platform: Linux (AppImage + deb)
             rust_targets: ""
             build_args: ""
+            python_target: x86_64-unknown-linux-gnu
+            python_check: x86_64/bin/python3
           - os: windows-latest
             platform: Windows (msi + nsis)
             rust_targets: ""
             build_args: ""
+            python_target: x86_64-pc-windows-msvc
+            python_check: x86_64/python.exe
 
     steps:
       - uses: actions/checkout@v4
+
+      # The interpreter the installers ship; checksums are pinned in scripts/python-runtime.pins.
+      - name: Fetch bundled Python
+        shell: bash
+        run: scripts/fetch-python.sh --target ${{ matrix.python_target }}
+
+      - name: Check that the bundled Python runs the bundled sources
+        shell: bash
+        run: >-
+          PYTHONPATH=apex-python apex-tauri/resources/python/${{ matrix.python_check }}
+          -S -B -c "import apex_sdk, runtime.event_bridge"
 
       - name: Setup bun
         uses: oven-sh/setup-bun@v2
