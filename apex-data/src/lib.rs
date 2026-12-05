@@ -32,7 +32,7 @@ pub use error::DataError;
 pub use import::{ImportOptions, ImportReport, InstrumentSummary, Parsed, RowIssue};
 pub use record::{Bar, BarSize, StoredBar};
 pub use replay::{ReplayReport, Unfinished, Window};
-pub use retention::LogEntry;
+pub use retention::{LogEntry, Removal, Retained, RetentionPlan, RetentionRule};
 pub use segment::{Content, ImportNote, Origin};
 pub use sim::{SimFeed, SimQuery, SimTime};
 pub use store::Store;

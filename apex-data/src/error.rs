@@ -19,7 +19,7 @@ pub enum DataError {
         holds: String,
         wanted: String,
     },
-    #[error("source '{0}' is being written by someone else")]
+    #[error("'{0}' is being written by someone else")]
     Locked(String),
     #[error("source '{source_name}', segment {segment}, offset {offset}: {reason}")]
     Corrupt {
