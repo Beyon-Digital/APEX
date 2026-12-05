@@ -298,12 +298,9 @@ pub(crate) async fn run_python_module(
         &["APEX_STRATEGY_PYTHON_PATH"],
     )?;
     let mut command = Command::new(&python);
+    python_runtime::apply_python_env(&mut command, runtime_paths, &python)?;
     command
         .current_dir(runtime_paths.work_root())
-        .env(
-            "PYTHONPATH",
-            python_runtime::build_python_path(runtime_paths)?,
-        )
         .env("PYTHONIOENCODING", "utf-8")
         .kill_on_drop(true)
         .arg("-m")

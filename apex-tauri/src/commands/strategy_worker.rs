@@ -27,9 +27,10 @@ impl Worker {
     pub async fn spawn(paths: &python_runtime::RuntimePaths) -> Result<Self, String> {
         let python =
             python_runtime::resolve_python_executable(paths, "APEX_STRATEGY_PYTHON_PATH", &[])?;
-        let mut child = Command::new(python)
+        let mut command = Command::new(&python);
+        python_runtime::apply_python_env(&mut command, paths, &python)?;
+        let mut child = command
             .current_dir(paths.work_root())
-            .env("PYTHONPATH", python_runtime::build_python_path(paths)?)
             .arg("-m")
             .arg("runtime.event_bridge")
             .stdin(Stdio::piped())
@@ -37,7 +38,7 @@ impl Worker {
             .stderr(Stdio::inherit())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format!("Failed to start Python with {}: {e}", python.display()))?;
         Ok(Self {
             input: child.stdin.take().unwrap(),
             output: BufReader::new(child.stdout.take().unwrap()),

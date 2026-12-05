@@ -155,6 +155,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-window-state",
+ "tauri-utils",
  "tokio",
  "toml 0.8.2",
  "toml_edit 0.22.27",
