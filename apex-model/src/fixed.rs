@@ -264,4 +264,9 @@ impl Notional {
     pub fn checked_div_qty(self, quantity: Qty, rounding: Rounding) -> Option<Px> {
         mul_div(self.0, SCALE, quantity.0, rounding).map(Px)
     }
+
+    /// The share of this amount that `part` of `whole` units carry, with one rounding.
+    pub fn checked_pro_rata(self, part: Qty, whole: Qty, rounding: Rounding) -> Option<Notional> {
+        mul_div(self.0, part.0, whole.0, rounding).map(Notional)
+    }
 }

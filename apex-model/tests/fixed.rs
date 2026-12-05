@@ -187,6 +187,24 @@ fn wide_multiply_and_divide_agree_with_plain_arithmetic_where_it_fits() {
 }
 
 #[test]
+fn an_amount_is_shared_out_in_proportion() {
+    let share = |amount: &str, part: &str, whole: &str| {
+        money(amount).checked_pro_rata(qty(part), qty(whole), Rounding::HalfEven)
+    };
+    assert_eq!(share("100", "1", "3"), Some(money("33.333333333333")));
+    // The whole is always exactly the amount.
+    assert_eq!(share("100", "7", "7"), Some(money("100")));
+    assert_eq!(share("-90", "2", "3"), Some(money("-60")));
+    assert_eq!(share("100", "1", "0"), None);
+    // The intermediate does not overflow where the answer fits.
+    let huge = Notional::from_raw(i128::MAX / 2);
+    assert_eq!(
+        huge.checked_pro_rata(qty("1000000"), qty("2000000"), Rounding::TowardZero),
+        Some(Notional::from_raw(i128::MAX / 4))
+    );
+}
+
+#[test]
 fn tick_and_lot_multiples() {
     assert!(px("100.05").is_multiple_of(px("0.05")));
     assert!(!px("100.07").is_multiple_of(px("0.05")));

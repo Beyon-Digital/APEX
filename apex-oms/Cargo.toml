@@ -1,0 +1,16 @@
+[package]
+name = "apex-oms"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+apex-model = { path = "../apex-model" }
+apex-journal = { path = "../apex-journal" }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
