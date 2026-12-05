@@ -24,7 +24,7 @@ test.describe('Broker connectivity settings', () => {
     await activeBrokerSelect.selectOption('zerodha');
     await expect(activeBrokerSelect).toHaveValue('zerodha');
 
-    await page.getByText('Close', { exact: true }).click();
+    await page.getByRole('button', { name: 'Close settings' }).click();
 
     const orderBrokerSelect = page.getByTestId('order-broker-select');
     await expect(orderBrokerSelect).toHaveValue('zerodha');

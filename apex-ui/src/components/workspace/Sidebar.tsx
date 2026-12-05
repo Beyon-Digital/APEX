@@ -30,15 +30,18 @@ const Action: React.FC<{
   testId: string;
   title?: string;
   pressed?: boolean;
-}> = ({ icon: Icon, label, collapsed, onClick, testId, title, pressed }) => (
+  /** This action is the page being shown. */
+  current?: boolean;
+}> = ({ icon: Icon, label, collapsed, onClick, testId, title, pressed, current }) => (
   <button
     type="button"
     onClick={onClick}
     data-testid={testId}
     aria-label={collapsed ? label : undefined}
     aria-pressed={pressed}
+    aria-current={current ? 'page' : undefined}
     title={title ?? (collapsed ? label : undefined)}
-    className={`${item} ${collapsed ? 'justify-center' : ''} ${pressed ? 'bg-surface-2 text-text' : ''}`}
+    className={`${item} ${collapsed ? 'justify-center' : ''} ${pressed || current ? 'bg-surface-2 text-text' : ''}`}
   >
     <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
     {!collapsed && <span className="truncate">{label}</span>}
@@ -50,6 +53,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const collapsed = useUiStore((s) => s.sidebarCollapsed);
   const set = useUiStore((s) => s.setSidebarCollapsed);
+  const inSettings = useUiStore((s) => s.settingsOpen);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -70,7 +74,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     >
       <nav aria-label="Workspace sections" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2">
         {AREAS.map((area) => {
-          const here = area.tabs.some((tab) => tab.id === current);
+          const holdsCurrent = area.tabs.some((tab) => tab.id === current);
+          const here = holdsCurrent && !inSettings;
           if (collapsed) {
             return (
               <button
@@ -81,7 +86,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 aria-current={here ? 'true' : undefined}
                 onClick={() => {
                   set(false);
-                  if (!here) onSelect(area.tabs[0].id);
+                  if (!here) onSelect(holdsCurrent ? current : area.tabs[0].id);
                 }}
                 className={`${item} justify-center ${here ? 'bg-surface-2 text-text' : ''}`}
               >
@@ -100,9 +105,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => onSelect(tab.id)}
-                  aria-current={current === tab.id ? 'page' : undefined}
+                  aria-current={current === tab.id && !inSettings ? 'page' : undefined}
                   data-testid={`tab-${tab.id}`}
-                  className={`${item} pl-8 ${current === tab.id ? 'bg-surface-2 font-medium text-text' : ''}`}
+                  className={`${item} pl-8 ${current === tab.id && !inSettings ? 'bg-surface-2 font-medium text-text' : ''}`}
                 >
                   <span className="truncate">{tab.label}</span>
                 </button>
@@ -119,7 +124,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <Action icon={tiled ? LayoutGrid : Square} label={tiled ? 'Tiles' : 'Focus'} collapsed={collapsed} onClick={onToggleView} testId="view-mode-toggle" pressed={tiled} title={tiled ? 'Switch to single-panel focus view' : 'Switch to tiled multi-panel view'} />
           <Action icon={Save} label="Save layout" collapsed={collapsed} onClick={onSaveLayout} testId="workspace-save-layout" />
           <Action icon={FolderOpen} label="Load layout" collapsed={collapsed} onClick={onLoadLayout} testId="workspace-load-layout" />
-          <Action icon={Settings} label="Settings" collapsed={collapsed} onClick={onSettings} testId="open-settings" />
+          <Action icon={Settings} label="Settings" collapsed={collapsed} onClick={onSettings} testId="open-settings" current={inSettings} />
           <Action icon={collapsed ? PanelLeftOpen : PanelLeftClose} label={collapsed ? 'Expand' : 'Collapse'} collapsed={collapsed} onClick={() => set(!collapsed)} testId="sidebar-toggle" title="Toggle the sidebar (Ctrl+B)" />
         </div>
       </div>

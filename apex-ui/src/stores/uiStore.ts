@@ -15,7 +15,7 @@ function initiallyCollapsed(): boolean {
   return window.innerWidth < ROOMY_PX;
 }
 
-export type ShellDialog = 'save-layout' | 'load-layout' | 'settings';
+export type ShellDialog = 'save-layout' | 'load-layout';
 
 /** Shell state that both the sidebar and the command palette act on. */
 interface UiState {
@@ -23,12 +23,15 @@ interface UiState {
   paletteOpen: boolean;
   openPalette: () => void;
   closePalette: () => void;
+  /** Settings is a page that takes the place of the workspace. */
+  settingsOpen: boolean;
   settingsTab: SettingsTab;
   sidebarCollapsed: boolean;
   openDialog: (dialog: ShellDialog) => void;
   closeDialog: () => void;
-  /** Open settings, at a section if one is named. */
+  /** Show settings, at a section if one is named. */
   openSettings: (tab?: SettingsTab) => void;
+  closeSettings: () => void;
   setSettingsTab: (tab: SettingsTab) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
 }
@@ -38,11 +41,13 @@ export const useUiStore = create<UiState>((set) => ({
   paletteOpen: false,
   openPalette: () => set({ paletteOpen: true }),
   closePalette: () => set({ paletteOpen: false }),
+  settingsOpen: false,
   settingsTab: 'accounts',
   sidebarCollapsed: initiallyCollapsed(),
   openDialog: (dialog) => set({ dialog }),
   closeDialog: () => set({ dialog: null }),
-  openSettings: (tab) => set((state) => ({ dialog: 'settings', settingsTab: tab ?? state.settingsTab })),
+  openSettings: (tab) => set((state) => ({ dialog: null, settingsOpen: true, settingsTab: tab ?? state.settingsTab })),
+  closeSettings: () => set({ settingsOpen: false }),
   setSettingsTab: (settingsTab) => set({ settingsTab }),
   setSidebarCollapsed: (sidebarCollapsed) => {
     try {

@@ -50,6 +50,9 @@ export default {
     fontWeight: { normal: '400', medium: '500', semibold: '600', bold: '600' },
     borderRadius: { none: '0', sm: '8px', DEFAULT: '8px', md: '8px', lg: '12px', xl: '12px', full: '9999px' },
     extend: {
+      letterSpacing: { heading: '-0.01em' },
+      /** The reading column from the design spec. */
+      maxWidth: { reading: '720px' },
       borderColor: { DEFAULT: 'var(--border)' },
       ringColor: { DEFAULT: 'var(--accent)' },
       boxShadow: {
