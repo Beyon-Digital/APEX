@@ -200,6 +200,11 @@ async fn a_rule_and_a_session_on_one_row_each_count_the_other() {
         "zerodha".into(),
         false,
     );
+    // Only a rule that is on is counted, a live one as its owner's confirmation leaves it.
+    app.state
+        .automations
+        .switch_on(&rule.id, &rule.definition())
+        .unwrap();
     let row = app.state.otm.position_row(
         "zerodha",
         &NewOrderRequest {

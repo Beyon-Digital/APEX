@@ -6,6 +6,8 @@
 //!   A close needs one from `preview_close_position`, bound to the exact close.
 //! * Per-order quantity and per-day order-count caps apply to manual,
 //!   automated and AI-placed live orders alike.
+//! * Switching a live automation on needs one from `preview_enable_automation`, bound to the
+//!   rule definition that was shown.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -31,6 +33,13 @@ pub struct LiveTradingGuard {
     limits: LiveConfig,
     counter: Mutex<DayCounter>,
     confirmations: Mutex<HashMap<String, (String, Instant)>>,
+}
+
+/// Why a confirmation did not hold.
+enum Refused {
+    Unknown,
+    Expired,
+    Changed,
 }
 
 /// Holds one unit of the daily order budget; call `refund` if the order never
@@ -210,6 +219,18 @@ impl LiveTradingGuard {
         self.issue(Self::close_fingerprint(broker_id, close))
     }
 
+    /// Identifies exactly the live automation the user was shown, by its definition. No order's or
+    /// close's fingerprint can equal it.
+    fn automation_fingerprint(definition: &str) -> String {
+        format!("switch-automation-on|{definition}")
+    }
+
+    /// A confirmation to switch on exactly the live automation with this definition
+    /// (`AutomationRule::definition`).
+    pub fn issue_automation_confirmation(&self, definition: &str) -> (String, u64) {
+        self.issue(Self::automation_fingerprint(definition))
+    }
+
     fn issue(&self, fingerprint: String) -> (String, u64) {
         let id = uuid::Uuid::new_v4().to_string();
         let mut confirmations = self
@@ -241,21 +262,64 @@ impl LiveTradingGuard {
         self.consume(id, &Self::close_fingerprint(broker_id, close))
     }
 
+    /// [`consume_confirmation`](Self::consume_confirmation) for switching a live automation on.
+    pub fn consume_automation_confirmation(
+        &self,
+        id: &str,
+        definition: &str,
+    ) -> Result<(), String> {
+        self.spend(id, &Self::automation_fingerprint(definition))
+            .map_err(|refused| {
+                match refused {
+                    Refused::Unknown => {
+                        "Switching this live automation on was not confirmed. Review and confirm it first."
+                    }
+                    Refused::Expired => "The confirmation expired. Review and confirm again.",
+                    Refused::Changed => {
+                        "The automation changed after it was confirmed. Review and confirm again."
+                    }
+                }
+                .to_string()
+            })
+    }
+
     fn consume(&self, id: &str, wanted: &str) -> Result<(), String> {
+        self.spend(id, wanted).map_err(|refused| {
+            match refused {
+                Refused::Unknown => "Order was not confirmed. Review and confirm it first.",
+                Refused::Expired => "Order confirmation expired. Review and confirm again.",
+                Refused::Changed => {
+                    "Order changed after it was confirmed. Review and confirm again."
+                }
+            }
+            .to_string()
+        })
+    }
+
+    fn spend(&self, id: &str, wanted: &str) -> Result<(), Refused> {
         let entry = self
             .confirmations
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(id);
         match entry {
-            None => Err("Order was not confirmed. Review and confirm it first.".to_string()),
-            Some((_, at)) if at.elapsed() >= CONFIRMATION_TTL => {
-                Err("Order confirmation expired. Review and confirm again.".to_string())
-            }
-            Some((fingerprint, _)) if fingerprint != wanted => {
-                Err("Order changed after it was confirmed. Review and confirm again.".to_string())
-            }
+            None => Err(Refused::Unknown),
+            Some((_, at)) if at.elapsed() >= CONFIRMATION_TTL => Err(Refused::Expired),
+            Some((fingerprint, _)) if fingerprint != wanted => Err(Refused::Changed),
             Some(_) => Ok(()),
+        }
+    }
+
+    /// Make every pending confirmation `by` older.
+    #[cfg(test)]
+    pub fn age_confirmations(&self, by: Duration) {
+        for (_, at) in self
+            .confirmations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values_mut()
+        {
+            *at = at.checked_sub(by).expect("the clock reaches back that far");
         }
     }
 
@@ -403,6 +467,31 @@ mod tests {
             .is_err());
         let (id, _) = g.issue_close_confirmation("zerodha", &wanted);
         assert!(g.consume_confirmation(&id, "zerodha", &sent).is_err());
+    }
+
+    #[test]
+    fn an_automation_confirmation_is_single_use_bound_expiring_and_its_own_kind() {
+        let g = guard(5, 10.0);
+        let (id, ttl) = g.issue_automation_confirmation("rule one");
+        assert!(ttl > 0);
+        assert!(g.consume_confirmation(&id, "zerodha", &order(1.0)).is_err());
+        let (id, _) = g.issue_automation_confirmation("rule one");
+        assert!(g.consume_automation_confirmation(&id, "rule two").is_err());
+        assert!(
+            g.consume_automation_confirmation(&id, "rule one").is_err(),
+            "spent by the failed attempt"
+        );
+        let (id, _) = g.issue_automation_confirmation("rule one");
+        assert!(g.consume_automation_confirmation(&id, "rule one").is_ok());
+        assert!(g.consume_automation_confirmation(&id, "rule one").is_err());
+        let (order_id, _) = g.issue_confirmation("zerodha", &order(1.0));
+        assert!(g
+            .consume_automation_confirmation(&order_id, "rule one")
+            .is_err());
+        let (id, _) = g.issue_automation_confirmation("rule one");
+        g.age_confirmations(CONFIRMATION_TTL);
+        let refused = g.consume_automation_confirmation(&id, "rule one");
+        assert!(refused.unwrap_err().contains("expired"));
     }
 
     #[test]

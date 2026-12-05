@@ -182,6 +182,7 @@ fn main() {
             automation::create_automation,
             automation::list_automations,
             automation::delete_automation,
+            automation::preview_enable_automation,
             automation::set_automation_enabled,
             automation::set_automation_short,
             brokers::list_broker_connections,

@@ -61,17 +61,34 @@ pub struct AutomationRule {
 }
 
 impl AutomationRule {
+    /// Whether the rule's orders go to a real broker. Such a rule is switched on only through
+    /// [`AutomationEngine::switch_on`].
+    pub fn is_live(&self) -> bool {
+        self.broker_id != "paper"
+    }
+
     /// The rule as it is versioned in the audit ledger: everything that defines what the rule does,
     /// and nothing that changes on every run. `orders_today`, `orders_day`, `last_run_at` and
     /// `last_result` are left out (they live in the order event stream), so a run does not create a
     /// new version. Keys are written in a fixed order so equal rules give equal bytes.
     pub fn audit_content(&self) -> String {
+        let mut map = self.definition_map();
+        map.insert("enabled".into(), self.enabled.into());
+        serde_json::to_string(&serde_json::Value::Object(map)).unwrap_or_default()
+    }
+
+    /// What the rule would do: [`audit_content`](Self::audit_content) without the switch. A
+    /// confirmation to switch a live rule on is for exactly this.
+    pub fn definition(&self) -> String {
+        serde_json::to_string(&serde_json::Value::Object(self.definition_map())).unwrap_or_default()
+    }
+
+    fn definition_map(&self) -> serde_json::Map<String, serde_json::Value> {
         let kind = serde_json::to_value(self.kind).unwrap_or(serde_json::Value::Null);
         let mut map = serde_json::Map::new();
         map.insert("allow_short".into(), self.allow_short.into());
         map.insert("broker_id".into(), self.broker_id.clone().into());
         map.insert("created_at".into(), self.created_at.to_rfc3339().into());
-        map.insert("enabled".into(), self.enabled.into());
         map.insert("id".into(), self.id.clone().into());
         map.insert("interval_secs".into(), self.interval_secs.into());
         map.insert("kind".into(), kind);
@@ -80,7 +97,7 @@ impl AutomationRule {
         map.insert("quantity".into(), self.quantity.into());
         map.insert("symbol".into(), self.symbol.clone().into());
         map.insert("threshold".into(), self.threshold.into());
-        serde_json::to_string(&serde_json::Value::Object(map)).unwrap_or_default()
+        map
     }
 
     pub fn is_due(&self, now: DateTime<Utc>) -> bool {
@@ -96,9 +113,24 @@ impl AutomationRule {
     }
 }
 
+/// Why a rule was not switched on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SwitchError {
+    #[error(
+        "This is a live automation: it is switched on only after you review and confirm it in \
+         Running or Automations"
+    )]
+    Unconfirmed,
+    #[error("The automation no longer exists")]
+    NotFound,
+    #[error("The automation changed after it was confirmed. Review and confirm it again")]
+    Changed,
+}
+
 /// A change to a rule's definition, reported to the [`RuleVersionHook`] so it can be versioned.
 pub struct RuleChange<'a> {
-    /// "create" | "enable" | "disable" | "allow_short" | "delete" | "restore" | "edit"
+    /// "create" | "enable" | "disable" | "allow_short" | "allow_short_off" (which also switched the
+    /// rule off) | "delete" | "restore" | "restore_off" (a live rule the version had on, kept off)
     pub action: &'static str,
     /// The rule after the change (for a delete, the rule as it was).
     pub rule: &'a AutomationRule,
@@ -179,12 +211,20 @@ impl AutomationEngine {
     }
 
     /// Put a rule back to a stored definition (audit restore). The run counters of an existing rule
-    /// are kept; a rule that was deleted comes back with fresh counters.
+    /// are kept; a rule that was deleted comes back with fresh counters. A restore never switches a
+    /// live rule on: it stays on only when it is on now and the version would do exactly the same.
     pub fn apply_restored(&self, restored: AutomationRule) -> AutomationRule {
-        let merged = {
+        let (merged, held_off) = {
             let mut rules = self.rules.write().unwrap_or_else(PoisonError::into_inner);
-            let merged = match rules.get(&restored.id) {
+            let current = rules.get(&restored.id);
+            let enabled = restored.enabled
+                && (!restored.is_live()
+                    || current
+                        .is_some_and(|c| c.enabled && c.definition() == restored.definition()));
+            let held_off = restored.enabled && !enabled;
+            let merged = match current {
                 Some(current) => AutomationRule {
+                    enabled,
                     last_run_at: current.last_run_at,
                     last_result: current.last_result.clone(),
                     orders_day: current.orders_day.clone(),
@@ -193,6 +233,7 @@ impl AutomationEngine {
                     ..restored
                 },
                 None => AutomationRule {
+                    enabled,
                     last_run_at: None,
                     last_result: None,
                     orders_day: None,
@@ -202,10 +243,11 @@ impl AutomationEngine {
                 },
             };
             rules.insert(merged.id.clone(), merged.clone());
-            merged
+            (merged, held_off)
         };
         self.save();
-        self.notify("restore", &merged, false);
+        let action = if held_off { "restore_off" } else { "restore" };
+        self.notify(action, &merged, false);
         merged
     }
 
@@ -302,6 +344,7 @@ impl AutomationEngine {
             .cloned()
     }
 
+    /// A new paper rule is saved switched on, a new live rule switched off.
     #[allow(clippy::too_many_arguments)]
     pub fn add_rule(
         &self,
@@ -315,7 +358,7 @@ impl AutomationEngine {
         broker_id: String,
         allow_short: bool,
     ) -> AutomationRule {
-        let rule = AutomationRule {
+        let mut rule = AutomationRule {
             id: Uuid::new_v4().to_string(),
             name,
             kind,
@@ -326,7 +369,7 @@ impl AutomationEngine {
             threshold: threshold.clamp(0.0, 1.0),
             broker_id,
             allow_short,
-            enabled: true,
+            enabled: false,
             created_at: Utc::now(),
             last_run_at: None,
             last_result: None,
@@ -334,6 +377,7 @@ impl AutomationEngine {
             orders_today: 0,
             holding: None,
         };
+        rule.enabled = !rule.is_live();
         self.rules
             .write()
             .unwrap_or_else(PoisonError::into_inner)
@@ -356,17 +400,70 @@ impl AutomationEngine {
         removed.is_some()
     }
 
-    pub fn set_enabled(&self, id: &str, enabled: bool) -> bool {
+    /// Switch a rule off, or a paper rule on. A live rule that is off is not switched on here: that
+    /// takes [`switch_on`](Self::switch_on). `Ok(false)` when the rule does not exist.
+    pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<bool, SwitchError> {
+        let mut rules = self.rules.write().unwrap_or_else(PoisonError::into_inner);
+        let Some(r) = rules.get_mut(id) else {
+            return Ok(false);
+        };
+        let changed = r.enabled != enabled;
+        if changed && enabled && r.is_live() {
+            return Err(SwitchError::Unconfirmed);
+        }
+        r.enabled = enabled;
+        let rule = r.clone();
+        drop(rules);
+        self.save();
+        if changed {
+            self.notify(if enabled { "enable" } else { "disable" }, &rule, false);
+        }
+        Ok(true)
+    }
+
+    /// Switch a rule on once its owner has confirmed it. `definition` is the
+    /// [`AutomationRule::definition`] they were shown; nothing happens when the rule is no longer
+    /// that. The caller must not call this without their confirmation.
+    pub fn switch_on(&self, id: &str, definition: &str) -> Result<(), SwitchError> {
+        let mut rules = self.rules.write().unwrap_or_else(PoisonError::into_inner);
+        let r = rules.get_mut(id).ok_or(SwitchError::NotFound)?;
+        if r.definition() != definition {
+            return Err(SwitchError::Changed);
+        }
+        let changed = !r.enabled;
+        r.enabled = true;
+        let rule = r.clone();
+        drop(rules);
+        self.save();
+        if changed {
+            self.notify("enable", &rule, false);
+        }
+        Ok(())
+    }
+
+    /// Allow or forbid short selling for a rule. False when the rule does not exist. Allowing it
+    /// widens what a live rule may do, so one that is on is switched off. Forbidding it only
+    /// narrows, and the rule has to stay on to cover a short it holds.
+    pub fn set_allow_short(&self, id: &str, allow: bool) -> bool {
         let mut rules = self.rules.write().unwrap_or_else(PoisonError::into_inner);
         match rules.get_mut(id) {
             Some(r) => {
-                let changed = r.enabled != enabled;
-                r.enabled = enabled;
+                let changed = r.allow_short != allow;
+                r.allow_short = allow;
+                let switched_off = changed && allow && r.is_live() && r.enabled;
+                if switched_off {
+                    r.enabled = false;
+                }
                 let rule = r.clone();
                 drop(rules);
                 self.save();
                 if changed {
-                    self.notify(if enabled { "enable" } else { "disable" }, &rule, false);
+                    let action = if switched_off {
+                        "allow_short_off"
+                    } else {
+                        "allow_short"
+                    };
+                    self.notify(action, &rule, false);
                 }
                 true
             }
@@ -374,22 +471,13 @@ impl AutomationEngine {
         }
     }
 
-    /// Allow or forbid short selling for a rule. False when the rule does not exist.
-    pub fn set_allow_short(&self, id: &str, allow: bool) -> bool {
+    /// Say on a rule why it is as it is, without counting a run.
+    pub fn note(&self, id: &str, text: &str) {
         let mut rules = self.rules.write().unwrap_or_else(PoisonError::into_inner);
-        match rules.get_mut(id) {
-            Some(r) => {
-                let changed = r.allow_short != allow;
-                r.allow_short = allow;
-                let rule = r.clone();
-                drop(rules);
-                self.save();
-                if changed {
-                    self.notify("allow_short", &rule, false);
-                }
-                true
-            }
-            None => false,
+        if let Some(r) = rules.get_mut(id) {
+            r.last_result = Some(text.chars().take(400).collect());
+            drop(rules);
+            self.save();
         }
     }
 
@@ -524,7 +612,7 @@ mod tests {
         let stored = e.get(&r.id).unwrap();
         assert!(!stored.is_due(Utc::now()));
         assert_eq!(stored.last_result.as_deref(), Some("ok"));
-        e.set_enabled(&r.id, false);
+        assert_eq!(e.set_enabled(&r.id, false), Ok(true));
         assert!(e.due_rules().is_empty());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
@@ -695,8 +783,8 @@ mod tests {
         let hook = Arc::new(Recording(Default::default()));
         e.set_version_hook(hook.clone());
         let r = with_actor("user", || sample(&e));
-        with_actor("user", || e.set_enabled(&r.id, false));
-        with_actor("user", || e.set_enabled(&r.id, false)); // unchanged
+        let _ = with_actor("user", || e.set_enabled(&r.id, false));
+        let _ = with_actor("user", || e.set_enabled(&r.id, false)); // unchanged
         with_actor("copilot", || e.set_allow_short(&r.id, true));
         e.record_order(&r.id);
         e.record_run(&r.id, "x".into());
@@ -737,6 +825,174 @@ mod tests {
         // The stored form reads back as a rule.
         let back: AutomationRule = serde_json::from_str(&before).unwrap();
         assert_eq!(back.id, r.id);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    // ── switching live rules on ──
+
+    fn add_at(e: &AutomationEngine, broker: &str) -> AutomationRule {
+        e.add_rule(
+            "r".into(),
+            AutomationKind::ModelSignal,
+            "INFY.NS".into(),
+            "m".into(),
+            60,
+            5.0,
+            0.6,
+            broker.into(),
+            false,
+        )
+    }
+
+    /// An engine holding one live rule that is already on, as an older build saved it.
+    fn already_on() -> (AutomationEngine, PathBuf, String) {
+        let dir = std::env::temp_dir().join(format!("apex-auto-test-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("automations.json");
+        std::fs::write(
+            &path,
+            r#"[{"id":"on","name":"live","kind":"model_signal","symbol":"INFY.NS","model_id":"m",
+            "interval_secs":60,"quantity":5.0,"threshold":0.6,"broker_id":"zerodha","allow_short":false,
+            "enabled":true,"created_at":"2025-01-01T00:00:00Z","last_run_at":null,"last_result":null}]"#,
+        )
+        .unwrap();
+        (AutomationEngine::new(path.clone()), path, "on".into())
+    }
+
+    fn on(e: &AutomationEngine, id: &str) -> bool {
+        e.get(id).unwrap().enabled
+    }
+
+    #[test]
+    fn a_new_live_rule_is_saved_switched_off_and_a_paper_rule_on() {
+        let (e, path) = engine();
+        let live = add_at(&e, "zerodha");
+        assert!(!live.enabled);
+        assert!(!on(&AutomationEngine::new(path.clone()), &live.id));
+        assert!(add_at(&e, "paper").enabled);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_live_rule_is_not_switched_on_by_the_plain_switch_and_off_always_works() {
+        let (e, path) = engine();
+        let live = add_at(&e, "zerodha");
+        let _ = e.set_enabled(&live.id, true);
+        assert!(!on(&e, &live.id));
+        let paper = add_at(&e, "paper");
+        let _ = e.set_enabled(&paper.id, false);
+        let _ = e.set_enabled(&paper.id, true);
+        assert!(on(&e, &paper.id));
+        let (old, old_path, id) = already_on();
+        // Asking again for what already holds changes nothing.
+        let _ = old.set_enabled(&id, true);
+        assert!(on(&old, &id), "rules already on at upgrade stay on");
+        let _ = old.set_enabled(&id, false);
+        assert!(!on(&old, &id));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        let _ = std::fs::remove_dir_all(old_path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_live_rule_is_switched_on_only_with_the_definition_that_was_shown() {
+        let (e, path) = engine();
+        let hook = Arc::new(Recording(Default::default()));
+        let live = add_at(&e, "zerodha");
+        e.set_version_hook(hook.clone());
+        assert_eq!(e.set_enabled(&live.id, true), Err(SwitchError::Unconfirmed));
+        let shown = live.definition();
+        assert!(e.set_allow_short(&live.id, true));
+        assert_eq!(e.switch_on(&live.id, &shown), Err(SwitchError::Changed));
+        assert!(!on(&e, &live.id));
+        let shown = e.get(&live.id).unwrap().definition();
+        // The run counters and the switch are not part of what was shown.
+        e.record_run(&live.id, "x".into());
+        assert_eq!(e.switch_on(&live.id, &shown), Ok(()));
+        assert!(on(&AutomationEngine::new(path.clone()), &live.id));
+        assert_eq!(e.get(&live.id).unwrap().definition(), shown);
+        assert_eq!(e.switch_on("missing", &shown), Err(SwitchError::NotFound));
+        let seen = hook.0.lock().unwrap().clone();
+        let actions: Vec<&str> = seen.iter().map(|c| c.0.as_str()).collect();
+        assert_eq!(actions, ["allow_short", "enable"]);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn every_part_of_a_rule_but_the_switch_is_part_of_its_definition() {
+        let (e, path) = engine();
+        let rule = add_at(&e, "zerodha");
+        let changes: [fn(&mut AutomationRule); 9] = [
+            |r| r.id.push('x'),
+            |r| r.name.push('x'),
+            |r| r.symbol.push('x'),
+            |r| r.model_id.push('x'),
+            |r| r.interval_secs += 1,
+            |r| r.quantity += 1.0,
+            |r| r.threshold += 0.1,
+            |r| r.broker_id.push('x'),
+            |r| r.allow_short = true,
+        ];
+        for change in changes {
+            let mut other = rule.clone();
+            change(&mut other);
+            assert_ne!(other.definition(), rule.definition());
+        }
+        let mut switched = rule.clone();
+        switched.enabled = true;
+        assert_eq!(switched.definition(), rule.definition());
+        assert_ne!(switched.audit_content(), rule.audit_content());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn allowing_shorts_on_a_live_rule_that_is_on_switches_it_off() {
+        let (e, path, id) = already_on();
+        assert!(e.set_allow_short(&id, false), "nothing changes");
+        assert!(on(&e, &id));
+        assert!(e.set_allow_short(&id, true));
+        assert!(!on(&e, &id));
+        assert!(e.get(&id).unwrap().allow_short);
+        assert!(!on(&AutomationEngine::new(path.clone()), &id));
+        let paper = add_at(&e, "paper");
+        assert!(e.set_allow_short(&paper.id, true));
+        assert!(on(&e, &paper.id));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn forbidding_shorts_only_narrows_so_a_live_rule_stays_on_to_cover() {
+        let (e, path, id) = already_on();
+        let mut shorting = e.get(&id).unwrap();
+        shorting.allow_short = true;
+        std::fs::write(&path, serde_json::to_string(&[shorting]).unwrap()).unwrap();
+        let e = AutomationEngine::new(path.clone());
+        assert!(e.set_allow_short(&id, false));
+        assert!(on(&e, &id));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_restore_never_switches_a_live_rule_on() {
+        let (e, path, id) = already_on();
+        let version = e.get(&id).unwrap();
+        // On now, and the version is the same definition: nothing about it changes.
+        assert!(e.apply_restored(version.clone()).enabled);
+        // On now, and the version would do something else.
+        let other = AutomationRule {
+            quantity: 500.0,
+            ..version.clone()
+        };
+        assert!(!e.apply_restored(other).enabled);
+        // Off now: the version's switch does not come back with it.
+        assert!(!e.apply_restored(version.clone()).enabled);
+        // Deleted: it comes back off.
+        assert!(e.remove_rule(&id));
+        assert!(!e.apply_restored(version.clone()).enabled);
+        assert!(!on(&AutomationEngine::new(path.clone()), &id));
+        // A paper rule restores as it was.
+        let paper = add_at(&e, "paper");
+        let _ = e.set_enabled(&paper.id, false);
+        assert!(e.apply_restored(paper.clone()).enabled);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
