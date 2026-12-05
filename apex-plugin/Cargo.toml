@@ -1,0 +1,16 @@
+[package]
+name = "apex-plugin"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+apex-plugin-api = { path = "../apex-plugin-api" }
+hex = { workspace = true }
+# Ed25519. Already in the lock file through rustls and used by apex-journal.
+ring = "0.17"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+# Turns a wasm32-unknown-unknown module into a component. This version is already in the lock file.
+wit-component = "0.244"

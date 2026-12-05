@@ -6,6 +6,15 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (plugin SDK, host and catalog, first increment, not yet used by the app)
+- `apex-plugin-api` crate: the plugin manifest (`plugin.toml`) with kinds, capabilities, network and credential permissions and limits; a semantically versioned host API; user grants, so an update cannot widen its own access; and the WebAssembly Interface Types contract for a market data plugin.
+- `apex-plugin-host` crate: a sandbox on wasmtime for plugin components, with no WASI. All network traffic goes through the host, which enforces the per-host, per-path permission list, follows no redirect, refuses addresses on the local network, and puts credentials into requests by handle (inject and sign directives) so a plugin never sees them. Memory, CPU, wall time, request rate and output are limited; a trapping or runaway plugin loses its instance and is disabled after repeated faults. A conformance suite gives each market data plugin a badge.
+- `apex-plugin` crate and CLI (`keygen`, `pack`, `sign`, `verify`, `inspect`): Ed25519-signed plugin packages and a signed static catalog index with expiry, rollback protection and revocation.
+- An example market data plugin for an invented demo exchange (`plugins/example-market-data`).
+- Only market data plugins load, and the contract cannot express a request that writes: no plugin can place an order.
+- `rust-toolchain.toml` names the `wasm32-unknown-unknown` target, which the plugin tests build for.
+- Design, including the threat model and the measured cost of crossing the sandbox: `docs/superpowers/specs/2026-12-05-phase6-plugins-design.md`.
+
 ### Added (market data v2, first increment, not yet used by the app)
 - `apex-refdata` crate: an instrument master with venue-independent keys (`OPT:XNSE:NIFTY:2026-12-31:24000:CE`) for equities, futures, options, perpetuals and spot pairs; tick size, lot size, multiplier and currency only where a source states them; mapping to and from today's string symbols and Zerodha trading symbols, and loading of Zerodha's instrument list.
 - `apex-md` crate: a 64-byte market data event with exchange and receive times and sequence numbers; bounded single-producer single-consumer rings; L2 books that detect sequence gaps and resynchronise from a snapshot; a conflated feed for the interface; a single-writer core loop whose results depend only on the order of events; and a bridge to and from today's `Tick`.

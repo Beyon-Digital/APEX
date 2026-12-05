@@ -1,0 +1,5 @@
+# Sandboxed plugins are WebAssembly: the plugin host's tests build the ones in `plugins/` from
+# source, so every checkout, CI included, needs the target.
+[toolchain]
+channel = "stable"
+targets = ["wasm32-unknown-unknown"]

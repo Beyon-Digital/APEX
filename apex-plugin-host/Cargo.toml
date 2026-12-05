@@ -1,0 +1,29 @@
+[package]
+name = "apex-plugin-host"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+apex-md = { path = "../apex-md" }
+apex-model = { path = "../apex-model" }
+apex-plugin = { path = "../apex-plugin" }
+apex-plugin-api = { path = "../apex-plugin-api" }
+apex-refdata = { path = "../apex-refdata" }
+base64 = { workspace = true }
+hex = { workspace = true }
+reqwest = { workspace = true }
+# SHA-256 and HMAC for credential directives.
+ring = "0.17"
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "time"] }
+url = "2"
+# The smallest set that compiles and runs components: no WASI, no cache, no async, no GC, no
+# threads.
+wasmtime = { version = "36", default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+apex-plugin-example-md = { path = "../plugins/example-market-data" }
+# Builds a component with an import the host does not offer.
+wasm-encoder = "0.244"
