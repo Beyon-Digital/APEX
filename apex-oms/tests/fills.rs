@@ -201,24 +201,20 @@ async fn a_fill_may_overtake_the_acknowledgement() {
     let rig = Rig::unlimited().await;
     let venue = FakeVenue::paper();
     let order = buy("10", "100");
-    let release = rig.log.hold("oms.submitted");
+    let answer = venue.hold_answers();
     let task = {
         let (oms, venue, order) = (rig.oms.clone(), venue.clone(), order.clone());
         tokio::spawn(async move { oms.submit(&*venue, order, None, actor()).await })
     };
-    eventually("the order", || {
-        rig.oms.order(&order.client_order_id).is_some()
-    })
-    .await;
-    let fill = {
-        let (oms, fill) = (rig.oms.clone(), fill_of(&order, "t1", "10", "100"));
-        tokio::spawn(async move { oms.record_fill("paper", fill, actor()).await })
-    };
-    eventually("the fill", || rig.position() == qty("10")).await;
-    release.send(true).unwrap();
+    eventually("the venue call", || venue.placed() == 1).await;
+    rig.oms
+        .record_fill("paper", fill_of(&order, "t1", "10", "100"), actor())
+        .await
+        .unwrap();
+    answer.send(true).unwrap();
 
-    task.await.unwrap().unwrap();
-    fill.await.unwrap().unwrap();
+    let sent = task.await.unwrap().unwrap();
+    assert_eq!(sent.journal_error, None);
 
     let record = rig.oms.order(&order.client_order_id).unwrap();
     assert_eq!(record.life.state(), OrderState::Filled);
@@ -427,4 +423,16 @@ async fn a_venue_amendment_changes_the_room_the_order_takes() {
         .await
         .unwrap();
     assert_eq!(rig.oms.exposure("paper", "NSE:INFY").working_buy, qty("25"));
+}
+
+#[tokio::test]
+async fn trades_arriving_in_the_wrong_order_reach_the_same_book() {
+    let rig = Rig::unlimited().await;
+    // The sale is reported before the purchase it closed.
+    outside(&rig, Side::Sell, "t2", "5", "110").await;
+    outside(&rig, Side::Buy, "t1", "5", "100").await;
+
+    assert!(rig.position().is_zero());
+    assert_eq!(rig.oms.daily_pnl("paper"), money("50"));
+    assert_eq!(rig.oms.cash("paper"), money("50"));
 }

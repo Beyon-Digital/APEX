@@ -10,6 +10,7 @@ mod event;
 mod kill;
 mod log;
 mod oms;
+mod reconcile;
 mod risk;
 mod state;
 mod types;
@@ -17,9 +18,13 @@ mod venue;
 
 pub use book::Position;
 pub use error::OmsError;
-pub use kill::{FlattenCommand, KillCommand, KillLevel};
+pub use kill::{FlattenCommand, KillCommand, KillLevel, KillPlan, Receipt};
 pub use log::{CommitFuture, EventLog};
-pub use oms::{Applied, Clock, FillOutcome, Oms, OmsConfig, Outcome, Submitted};
+pub use oms::{
+    Applied, CancelOutcome, Cancellation, Clock, FillOutcome, Oms, OmsConfig, Outcome,
+    PendingLookup, Resolution, Submitted,
+};
+pub use reconcile::{Break, BrokerSnapshot, SnapshotOrder, SnapshotPosition};
 pub use types::{
     Anomaly, Exposure, FillReport, Halt, NewOrder, OrderKind, OrderRecord, Refusal, RiskLimits,
     Side, ORDER_VENUES,

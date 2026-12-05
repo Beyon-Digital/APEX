@@ -1,6 +1,6 @@
 //! The `oms.*` journal records. State is the fold of these and nothing else.
 
-use crate::{Anomaly, NewOrder, Side};
+use crate::{Anomaly, Break, KillLevel, NewOrder, Side};
 use apex_model::{ClientOrderId, Notional, OrderEvent, Px, Qty, TradeId, VenueOrderId};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
@@ -56,6 +56,43 @@ pub(crate) enum Event {
         client_order_id: Option<ClientOrderId>,
         detail: String,
     },
+    /// The day's realized loss reached the limit.
+    LossHalt {
+        venue: String,
+        day: NaiveDate,
+        loss: Notional,
+        limit: Notional,
+    },
+    /// A person lifted a loss halt. `baseline` is the realized P&L at that moment; the limit
+    /// counts from there.
+    LossHaltCleared {
+        venue: String,
+        day: NaiveDate,
+        baseline: Notional,
+    },
+    Kill {
+        level: KillLevel,
+        reason: String,
+    },
+    /// A person lifted the kill switch.
+    Resumed,
+    PositionAdjusted {
+        venue: String,
+        instrument: String,
+        change: Qty,
+        price: Px,
+        reason: String,
+    },
+    CashAdjusted {
+        venue: String,
+        amount: Notional,
+        reason: String,
+    },
+    /// What a reconciliation found. Kept for the audit; changes nothing.
+    Reconciled {
+        venue: String,
+        breaks: Vec<Break>,
+    },
 }
 
 impl Event {
@@ -76,6 +113,13 @@ impl Event {
             Event::Order { .. } => "oms.order",
             Event::Fill { .. } => "oms.fill",
             Event::Anomaly { .. } => "oms.anomaly",
+            Event::LossHalt { .. } => "oms.loss_halt",
+            Event::LossHaltCleared { .. } => "oms.loss_halt_cleared",
+            Event::Kill { .. } => "oms.kill",
+            Event::Resumed => "oms.resumed",
+            Event::PositionAdjusted { .. } => "oms.position_adjusted",
+            Event::CashAdjusted { .. } => "oms.cash_adjusted",
+            Event::Reconciled { .. } => "oms.reconciled",
         }
     }
 }

@@ -1,7 +1,8 @@
 //! Kill switch levels and the commands the host carries out for them.
 
-use crate::Side;
-use apex_model::{ClientOrderId, Qty, VenueOrderId};
+use crate::state::State;
+use crate::{OmsError, Side};
+use apex_model::{ClientOrderId, OrderState, Qty, VenueOrderId};
 use serde::{Deserialize, Serialize};
 
 /// Each level includes the ones before it.
@@ -42,4 +43,66 @@ pub enum KillCommand {
     },
     /// Call [`Oms::flatten`](crate::Oms::flatten).
     Flatten(FlattenCommand),
+}
+
+/// The record of a kill, on its way to the disk. The kill itself is already in force.
+pub struct Receipt(pub(crate) Result<crate::CommitFuture, OmsError>);
+
+impl Receipt {
+    /// Wait until the kill is on record, or learn that it could not be.
+    pub async fn durable(self) -> Result<(), OmsError> {
+        self.0?.await?;
+        Ok(())
+    }
+}
+
+/// A kill that is in force, and what is left to do for it.
+pub struct KillPlan {
+    /// The level now in force.
+    pub level: KillLevel,
+    pub commands: Vec<KillCommand>,
+    pub receipt: Receipt,
+}
+
+/// What the kill switch still asks of the host, as the state stands.
+pub(crate) fn commands(state: &State) -> Vec<KillCommand> {
+    let mut commands = Vec::new();
+    let Some((level, _)) = state.kill else {
+        return commands;
+    };
+    if level < KillLevel::CancelAll {
+        return commands;
+    }
+    for record in state.working_orders() {
+        let venue = record.venue.clone();
+        let client_order_id = record.life.client_order_id().clone();
+        match record.life.state() {
+            OrderState::Submitting | OrderState::Unknown => commands.push(KillCommand::Lookup {
+                venue,
+                client_order_id,
+            }),
+            // A flatten order is the way out; cancelling it would undo the level that sent it.
+            _ if record.flatten && level == KillLevel::Flatten => {}
+            _ => commands.push(KillCommand::Cancel {
+                venue,
+                client_order_id,
+                venue_order_id: record.life.venue_order_id().cloned(),
+            }),
+        }
+    }
+    if level == KillLevel::Flatten {
+        for (venue, account) in &state.accounts {
+            for instrument in account.positions.keys() {
+                if let Some((side, quantity)) = state.uncovered(venue, instrument) {
+                    commands.push(KillCommand::Flatten(FlattenCommand {
+                        venue: venue.clone(),
+                        instrument: instrument.clone(),
+                        side,
+                        quantity,
+                    }));
+                }
+            }
+        }
+    }
+    commands
 }

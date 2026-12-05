@@ -179,15 +179,15 @@ async fn a_submission_abandoned_while_with_the_venue_becomes_unknown() {
     let venue = FakeVenue::paper();
     venue.hang.store(true, Ordering::SeqCst);
     let order = buy("10", "100");
+    let task = {
+        let (oms, venue, order) = (rig.oms.clone(), venue.clone(), order.clone());
+        tokio::spawn(async move { oms.submit(&*venue, order, None, actor()).await })
+    };
+    eventually("the venue call", || venue.placed() == 1).await;
 
-    let abandoned = tokio::time::timeout(
-        Duration::from_millis(300),
-        rig.oms.submit(&*venue, order.clone(), None, actor()),
-    )
-    .await;
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
 
-    assert!(abandoned.is_err());
-    assert_eq!(venue.placed(), 1);
     assert_eq!(rig.state(&order), OrderState::Unknown);
 }
 
@@ -197,14 +197,18 @@ async fn a_submission_abandoned_before_it_was_sent_is_cancelled() {
     let venue = FakeVenue::paper();
     let _held = rig.log.hold("oms.submitted");
     let order = buy("10", "100");
-
-    let abandoned = tokio::time::timeout(
-        Duration::from_millis(100),
-        rig.oms.submit(&*venue, order.clone(), None, actor()),
-    )
+    let task = {
+        let (oms, venue, order) = (rig.oms.clone(), venue.clone(), order.clone());
+        tokio::spawn(async move { oms.submit(&*venue, order, None, actor()).await })
+    };
+    eventually("the order", || {
+        rig.oms.order(&order.client_order_id).is_some()
+    })
     .await;
 
-    assert!(abandoned.is_err());
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+
     assert_eq!(venue.placed(), 0);
     assert_eq!(rig.state(&order), OrderState::Cancelled);
 }

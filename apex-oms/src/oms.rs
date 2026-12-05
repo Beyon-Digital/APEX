@@ -6,17 +6,19 @@
 //! never makes a record durable ahead of an earlier one.
 
 use crate::event::{Event, Trade, PREFIX};
-use crate::risk;
 use crate::state::{ApplyError, Change, State};
+use crate::{kill, reconcile, risk};
 use crate::{
-    Anomaly, CommitFuture, EventLog, Exposure, FillReport, NewOrder, OmsError, OrderRecord,
-    Position, RiskLimits, Venue, VenueError, ORDER_VENUES,
+    Anomaly, Break, BrokerSnapshot, CommitFuture, EventLog, Exposure, FillReport, FlattenCommand,
+    Halt, KillCommand, KillLevel, KillPlan, NewOrder, OmsError, OrderKind, OrderRecord, Position,
+    Receipt, RiskLimits, Venue, VenueError, VenueState, ORDER_VENUES,
 };
 use apex_journal::{Actor, ActorKind, JournalError, NewEvent, Record};
 use apex_model::{
-    ClientOrderId, Notional, OrderEvent, OrderState, Px, TransitionError, VenueOrderId,
+    ClientOrderId, Notional, OrderEvent, OrderState, Px, Qty, TransitionError, VenueOrderId,
 };
 use chrono::NaiveDate;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// The current trading day, as the host defines it.
@@ -68,10 +70,49 @@ pub enum FillOutcome {
     Conflict(String),
 }
 
+/// What the venue said to a cancel request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CancelOutcome {
+    /// Taken. The order is cancelled when the venue reports it.
+    Requested,
+    Refused(String),
+    Unknown(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cancellation {
+    pub outcome: CancelOutcome,
+    /// Set when the request or its answer could not be put on record.
+    pub journal_error: Option<String>,
+}
+
+/// An order that may be working, to be looked up at its venue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingLookup {
+    pub venue: String,
+    pub client_order_id: ClientOrderId,
+    pub venue_order_id: Option<VenueOrderId>,
+    pub state: OrderState,
+}
+
+/// What looking an order up achieved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resolution {
+    /// The venue did not find it. That proves nothing, and nothing changed.
+    NotFound,
+    Updated(OrderState),
+    /// The venue has more filled than the trades it listed. The order stays as it is, keeping
+    /// its room, until they are seen.
+    MissingTrades(Qty),
+}
+
 struct Core {
     state: State,
     /// Why nothing more can be recorded.
     unavailable: Option<String>,
+    /// A kill that is in force and found no room in the journal. It goes in before anything
+    /// else, so that nothing later can be on record without it.
+    owed: Option<NewEvent>,
 }
 
 /// What applying one order event led to.
@@ -99,6 +140,13 @@ fn usable_name(what: &str, name: &str) -> Result<(), OmsError> {
         return Err(OmsError::Invalid(format!(
             "{what} is 1 to 128 bytes without control characters"
         )));
+    }
+    Ok(())
+}
+
+fn explained(reason: &str) -> Result<(), OmsError> {
+    if reason.trim().is_empty() {
+        return Err(OmsError::Invalid("an adjustment needs a reason".into()));
     }
     Ok(())
 }
@@ -176,15 +224,53 @@ impl Oms {
         // Once this is durable, so is everything appended before it, and replay sees it all.
         log.append(encode(own_actor(), &Event::Opened)?)?.await?;
         let state = replayed(log.as_ref())?;
-        Ok(Oms {
+        let oms = Oms {
             log,
             config,
             clock,
             core: Mutex::new(Core {
                 state,
                 unavailable: None,
+                owed: None,
             }),
-        })
+        };
+        oms.recover().await?;
+        Ok(oms)
+    }
+
+    /// What a restart has to put on record: whatever was being sent is now of unknown outcome,
+    /// and a loss that calls for a halt gets one.
+    async fn recover(&self) -> Result<(), OmsError> {
+        let last = {
+            let mut core = self.lock();
+            let mut last = None;
+            let interrupted: Vec<_> = core
+                .state
+                .working_orders()
+                .filter(|record| record.life.state() == OrderState::Submitting)
+                .map(|record| record.life.client_order_id().clone())
+                .collect();
+            for client_order_id in interrupted {
+                let event = Event::Order {
+                    client_order_id,
+                    change: OrderEvent::OutcomeUnknown {
+                        reason: "APEX stopped while the order was being submitted".into(),
+                    },
+                };
+                last = Some(self.record(&mut core, own_actor(), &event)?);
+            }
+            let accounts: Vec<_> = core.state.accounts.keys().cloned().collect();
+            for venue in accounts {
+                if let Some(tripped) = self.trip_if_breached(&mut core, &venue) {
+                    last = Some(tripped?);
+                }
+            }
+            last
+        };
+        match last {
+            Some(commit) => self.durable(commit).await,
+            None => Ok(()),
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Core> {
@@ -205,7 +291,16 @@ impl Oms {
         event: &Event,
     ) -> Result<CommitFuture, OmsError> {
         Self::available(core)?;
-        self.log.append(encode(actor, event)?).map_err(|error| {
+        if let Some(owed) = core.owed.clone() {
+            // Not awaited: the commit of anything after it covers it.
+            drop(self.enqueue(core, owed)?);
+            core.owed = None;
+        }
+        self.enqueue(core, encode(actor, event)?)
+    }
+
+    fn enqueue(&self, core: &mut Core, event: NewEvent) -> Result<CommitFuture, OmsError> {
+        self.log.append(event).map_err(|error| {
             if matches!(error, JournalError::Poisoned(_) | JournalError::Closed) {
                 core.unavailable = Some(error.to_string());
             }
@@ -235,6 +330,40 @@ impl Oms {
     ) -> Result<CommitFuture, OmsError> {
         let change = core.state.prepare(event)?;
         self.commit(core, actor, event, change)
+    }
+
+    /// Make a change that only tightens, whether or not the journal will take its record.
+    fn force(
+        &self,
+        core: &mut Core,
+        actor: Actor,
+        event: &Event,
+    ) -> Result<CommitFuture, OmsError> {
+        let change = core.state.prepare(event)?;
+        let commit = self.append(core, actor, event);
+        core.state.install(change);
+        commit
+    }
+
+    /// Halt an account whose day's loss has reached the limit, if it is not halted already.
+    fn trip_if_breached(
+        &self,
+        core: &mut Core,
+        venue: &str,
+    ) -> Option<Result<CommitFuture, OmsError>> {
+        let limit = self.config.limits.max_daily_loss?;
+        let today = (self.clock)();
+        if core.state.recorded_trip(venue, today).is_some() {
+            return None;
+        }
+        let trip = core.state.breach(venue, today, limit)?;
+        let event = Event::LossHalt {
+            venue: venue.to_string(),
+            day: trip.day,
+            loss: trip.loss,
+            limit: trip.limit,
+        };
+        Some(self.force(core, own_actor(), &event))
     }
 
     /// Wait for a record to reach stable storage. If it cannot, the state in memory is ahead of
@@ -313,7 +442,9 @@ impl Oms {
             if core.state.orders.contains_key(&order.client_order_id) {
                 return Err(OmsError::DuplicateOrder(order.client_order_id));
             }
-            match risk::assess(&core.state, &self.config.limits, &account, &order, mark) {
+            let today = (self.clock)();
+            let limits = &self.config.limits;
+            match risk::assess(&core.state, limits, &account, &order, mark, today) {
                 Ok(price) => {
                     let event = Event::Submitted {
                         venue: account,
@@ -364,6 +495,13 @@ impl Oms {
             abandoned.armed = false;
             return Err(error);
         }
+        // Things may have changed while the record was being written.
+        if let Some((refusal, withdrawn)) = self.withdraw(&order.client_order_id, &actor) {
+            abandoned.armed = false;
+            // Not sent either way; if this cannot be recorded, the order replays as unknown.
+            let _ = self.settled(withdrawn).await;
+            return Err(refusal);
+        }
         abandoned.sent = true;
         let reply = venue.place(&order).await;
         abandoned.armed = false;
@@ -393,6 +531,47 @@ impl Oms {
         })
     }
 
+    /// Why an order whose record has just become durable must not be sent after all. One that is
+    /// still waiting to be sent is cancelled here.
+    fn withdraw(
+        &self,
+        id: &ClientOrderId,
+        actor: &Actor,
+    ) -> Option<(OmsError, Result<Step, OmsError>)> {
+        let mut core = self.lock();
+        let record = match core.state.order(id) {
+            Ok(record) => record,
+            Err(error) => return Some((error.into(), Ok(Step::Duplicate))),
+        };
+        let state = record.life.state();
+        if state != OrderState::Submitting {
+            let changed = format!("order {id} became {state:?} before it could be sent");
+            return Some((OmsError::Invalid(changed), Ok(Step::Duplicate)));
+        }
+        let refusal = if record.flatten {
+            let order = &record.order;
+            if !matches!(core.state.kill, Some((KillLevel::Flatten, _))) {
+                Some(OmsError::Flatten("the kill switch was lifted".into()))
+            } else if !core
+                .state
+                .still_reducing(&record.venue, &order.instrument, order.side)
+            {
+                Some(OmsError::Flatten(
+                    "the position changed before the order could be sent".into(),
+                ))
+            } else {
+                None
+            }
+        } else {
+            let today = (self.clock)();
+            core.state
+                .halt(&record.venue, today, self.config.limits.max_daily_loss)
+                .map(|halt| OmsError::Refused(halt.into()))
+        }?;
+        let cancelled = self.step(&mut core, actor.clone(), id, OrderEvent::Cancelled);
+        Some((refusal, cancelled))
+    }
+
     /// Record the venue's answer to a placement. The venue may have told us more through another
     /// channel before the answer arrived.
     async fn settle(
@@ -408,9 +587,14 @@ impl Oms {
             {
                 return Ok(());
             }
-            self.step(&mut core, actor, id, event)?
+            self.step(&mut core, actor, id, event)
         };
-        match step {
+        self.settled(step).await
+    }
+
+    /// Wait for whatever an order event wrote.
+    async fn settled(&self, step: Result<Step, OmsError>) -> Result<(), OmsError> {
+        match step? {
             Step::Recorded(commit) | Step::Contradiction(_, Some(commit)) => {
                 self.durable(commit).await
             }
@@ -487,7 +671,7 @@ impl Oms {
                 fill.trade_id, fill.quantity, fill.price
             )));
         }
-        let (outcome, commit) = {
+        let (outcome, commit, tripped) = {
             let mut core = self.lock();
             Self::available(&core)?;
             let today = (self.clock)();
@@ -513,9 +697,15 @@ impl Oms {
             } else {
                 Some(self.commit(&mut core, actor, &event, change)?)
             };
-            (outcome, commit)
+            let tripped = self.trip_if_breached(&mut core, venue);
+            (outcome, commit, tripped)
         };
-        if let Some(commit) = commit {
+        // The halt is written after the trade, so its commit covers both.
+        let last = match tripped {
+            Some(tripped) => Some(tripped?),
+            None => commit,
+        };
+        if let Some(commit) = last {
             self.durable(commit).await?;
         }
         Ok(outcome)
@@ -566,6 +756,371 @@ impl Oms {
     /// Everything a venue reported that does not fit the record.
     pub fn anomalies(&self) -> Vec<Anomaly> {
         self.lock().state.anomalies.clone()
+    }
+
+    /// Ask the venue to cancel an order. Cancelling reduces risk, so the request goes out
+    /// whether or not it can be recorded, and without waiting for the disk.
+    pub async fn cancel(
+        &self,
+        venue: &dyn Venue,
+        id: &ClientOrderId,
+        actor: Actor,
+    ) -> Result<Cancellation, OmsError> {
+        let (venue_order_id, requested) = {
+            let mut core = self.lock();
+            self.owned_by(&core, id, venue.id())?;
+            let life = &core.state.order(id)?.life;
+            let (state, venue_order_id) = (life.state(), life.venue_order_id().cloned());
+            let requested = match state {
+                OrderState::Open | OrderState::PartiallyFilled => {
+                    Some(self.step(&mut core, actor.clone(), id, OrderEvent::RequestCancel))
+                }
+                // Asked before and not answered: ask again.
+                OrderState::PendingCancel => None,
+                other => return Err(OmsError::NotCancellable(other)),
+            };
+            (venue_order_id, requested)
+        };
+        let reply = venue.cancel(id, venue_order_id.as_ref()).await;
+        let mut journal_error = match requested {
+            Some(requested) => self.settled(requested).await.err(),
+            None => None,
+        };
+        let outcome = match reply {
+            Ok(()) => CancelOutcome::Requested,
+            Err(VenueError::Unknown(reason)) => CancelOutcome::Unknown(reason),
+            Err(VenueError::Refused(reason)) => {
+                let event = OrderEvent::CancelRejected {
+                    reason: reason.clone(),
+                };
+                let rejected = self.step(&mut self.lock(), actor, id, event);
+                let error = self.settled(rejected).await.err();
+                journal_error = journal_error.or(error);
+                CancelOutcome::Refused(reason)
+            }
+        };
+        Ok(Cancellation {
+            outcome,
+            journal_error: journal_error.map(|error| error.to_string()),
+        })
+    }
+
+    /// Every order that may be working, to be looked up at its venue: after a restart, this is
+    /// what has to be found out. Nothing is ever sent again.
+    pub fn pending_lookups(&self) -> Vec<PendingLookup> {
+        self.lock()
+            .state
+            .working_orders()
+            .map(|record| PendingLookup {
+                venue: record.venue.clone(),
+                client_order_id: record.life.client_order_id().clone(),
+                venue_order_id: record.life.venue_order_id().cloned(),
+                state: record.life.state(),
+            })
+            .collect()
+    }
+
+    /// Ask the venue about an order by its client order id, and take what it says: the
+    /// acknowledgement, the trades, then the state.
+    pub async fn resolve(
+        &self,
+        venue: &dyn Venue,
+        id: &ClientOrderId,
+        actor: Actor,
+    ) -> Result<Resolution, OmsError> {
+        let account = venue.id().to_string();
+        self.owned_by(&self.lock(), id, &account)?;
+        let found = venue.lookup(id).await.map_err(OmsError::Venue)?;
+        let Some(found) = found else {
+            return Ok(Resolution::NotFound);
+        };
+        let ack = OrderEvent::Ack {
+            venue_order_id: found.venue_order_id.clone(),
+        };
+        self.report(&account, id, ack, actor.clone()).await?;
+        // A larger quantity makes room for the trades; a smaller one has to wait for them.
+        if found.quantity > self.life_of(id)?.0 {
+            self.follow_amendment(&account, id, found.quantity, actor.clone())
+                .await?;
+        }
+        for mut fill in found.fills {
+            fill.client_order_id = Some(id.clone());
+            fill.venue_order_id
+                .get_or_insert_with(|| found.venue_order_id.clone());
+            self.record_fill(&account, fill, actor.clone()).await?;
+        }
+        let (quantity, filled, _) = self.life_of(id)?;
+        let missing = found.filled.checked_sub(filled);
+        if let Some(missing) = missing.filter(|missing| missing.is_positive()) {
+            let anomaly = Anomaly {
+                venue: account,
+                client_order_id: Some(id.clone()),
+                detail: format!(
+                    "the venue reports {} filled, the trades seen add up to {filled}",
+                    found.filled
+                ),
+            };
+            self.note(anomaly, actor).await?;
+            return Ok(Resolution::MissingTrades(missing));
+        }
+        if found.quantity < quantity {
+            self.follow_amendment(&account, id, found.quantity, actor.clone())
+                .await?;
+        }
+        let last = match found.state {
+            VenueState::Working | VenueState::Filled => None,
+            VenueState::Cancelled => Some(OrderEvent::Cancelled),
+            VenueState::Rejected(reason) => Some(OrderEvent::Rejected { reason }),
+            VenueState::Expired => Some(OrderEvent::Expired),
+        };
+        if let Some(event) = last {
+            self.report(&account, id, event, actor).await?;
+        }
+        Ok(Resolution::Updated(self.life_of(id)?.2))
+    }
+
+    /// Take the venue's total quantity, where the order is in a state that can be amended. In any
+    /// other state the final state or the trades matter more than the figure.
+    async fn follow_amendment(
+        &self,
+        venue: &str,
+        id: &ClientOrderId,
+        quantity: Qty,
+        actor: Actor,
+    ) -> Result<(), OmsError> {
+        let (_, filled, state) = self.life_of(id)?;
+        if matches!(state, OrderState::Open | OrderState::PartiallyFilled) && quantity > filled {
+            let amended = OrderEvent::Amended { quantity };
+            self.report(venue, id, amended, actor).await?;
+        }
+        Ok(())
+    }
+
+    /// Quantity, filled quantity and state of an order.
+    fn life_of(&self, id: &ClientOrderId) -> Result<(Qty, Qty, OrderState), OmsError> {
+        let core = self.lock();
+        let life = &core.state.order(id)?.life;
+        Ok((life.quantity(), life.filled(), life.state()))
+    }
+
+    /// Put an anomaly on record, once.
+    async fn note(&self, anomaly: Anomaly, actor: Actor) -> Result<(), OmsError> {
+        let commit = {
+            let mut core = self.lock();
+            let event = Event::anomaly(anomaly);
+            let change = core.state.prepare(&event)?;
+            if change.redundant {
+                return Ok(());
+            }
+            self.commit(&mut core, actor, &event, change)?
+        };
+        self.durable(commit).await
+    }
+
+    /// Why an account may not send new orders now, if it may not.
+    pub fn halt(&self, venue: &str) -> Option<Halt> {
+        let core = self.lock();
+        let today = (self.clock)();
+        core.state
+            .halt(venue, today, self.config.limits.max_daily_loss)
+    }
+
+    /// Lift a daily loss halt before the day is over. For a person only. The loss stays on the
+    /// books; the limit counts again from here.
+    pub async fn clear_loss_halt(&self, venue: &str, actor: Actor) -> Result<(), OmsError> {
+        let commit = {
+            let mut core = self.lock();
+            let today = (self.clock)();
+            let limit = self.config.limits.max_daily_loss;
+            let halted = core.state.recorded_trip(venue, today).is_some()
+                || limit.is_some_and(|limit| core.state.breach(venue, today, limit).is_some());
+            if !halted {
+                return Ok(());
+            }
+            let event = Event::LossHaltCleared {
+                venue: venue.to_string(),
+                day: today,
+                baseline: core.state.realized_on(venue, today),
+            };
+            self.record(&mut core, actor, &event)?
+        };
+        self.durable(commit).await
+    }
+
+    /// Turn the kill switch to at least `level`. It is in force on return, whether or not the
+    /// journal works, and it never waits for the disk.
+    pub fn kill(&self, level: KillLevel, reason: &str, actor: Actor) -> KillPlan {
+        let mut core = self.lock();
+        let level = core
+            .state
+            .kill
+            .as_ref()
+            .map_or(level, |(now, _)| level.max(*now));
+        let event = Event::Kill {
+            level,
+            reason: reason.to_string(),
+        };
+        let recorded = self.force(&mut core, actor.clone(), &event);
+        if matches!(recorded, Err(OmsError::Journal(JournalError::QueueFull))) {
+            core.owed = encode(actor, &event).ok();
+        }
+        KillPlan {
+            level,
+            commands: kill::commands(&core.state),
+            receipt: Receipt(recorded),
+        }
+    }
+
+    pub fn kill_level(&self) -> Option<KillLevel> {
+        self.lock().state.kill.as_ref().map(|(level, _)| *level)
+    }
+
+    /// What the kill switch still asks of the host. Take it again after carrying commands out,
+    /// until it is empty.
+    pub fn kill_commands(&self) -> Vec<KillCommand> {
+        kill::commands(&self.lock().state)
+    }
+
+    /// Carry out a flatten command: the one way past a halt, and only while the kill switch is at
+    /// flatten. The market order can only reduce the position, so it needs no price and no value
+    /// limit. It is recorded before it is sent, like any other.
+    pub async fn flatten(
+        &self,
+        venue: &dyn Venue,
+        command: &FlattenCommand,
+        params: BTreeMap<String, String>,
+        actor: Actor,
+    ) -> Result<Submitted, OmsError> {
+        let account = venue.id().to_string();
+        if !ORDER_VENUES.contains(&account.as_str()) {
+            return Err(OmsError::VenueNotAllowed(account));
+        }
+        let refuse = |why: &str| Err(OmsError::Flatten(why.to_string()));
+        if account != command.venue {
+            return refuse("the command is for another venue");
+        }
+        let mut order = NewOrder::new(
+            command.instrument.clone(),
+            command.side,
+            command.quantity,
+            OrderKind::Market,
+        );
+        order.params = params;
+        let commit = {
+            let mut core = self.lock();
+            Self::available(&core)?;
+            if !matches!(core.state.kill, Some((KillLevel::Flatten, _))) {
+                return refuse("the kill switch is not at flatten");
+            }
+            let fits = core
+                .state
+                .uncovered(&account, &command.instrument)
+                .is_some_and(|(side, free)| {
+                    side == command.side
+                        && command.quantity.is_positive()
+                        && command.quantity <= free
+                });
+            if !fits {
+                return refuse("the order would not simply reduce what is left to close");
+            }
+            let event = Event::Submitted {
+                venue: account,
+                order: order.clone(),
+                valued_at: None,
+                flatten: true,
+            };
+            self.record(&mut core, actor.clone(), &event)?
+        };
+        self.send(venue, order, commit, actor).await
+    }
+
+    /// Lift the kill switch. For a person only.
+    pub async fn resume(&self, actor: Actor) -> Result<(), OmsError> {
+        let commit = {
+            let mut core = self.lock();
+            if core.state.kill.is_none() {
+                return Ok(());
+            }
+            self.record(&mut core, actor, &Event::Resumed)?
+        };
+        self.durable(commit).await
+    }
+
+    /// Correct a position by hand, for what the fills cannot know: holdings from before APEX, a
+    /// corporate action, a settled break. `change` is added at `price`; no P&L is realized.
+    pub async fn adjust_position(
+        &self,
+        venue: &str,
+        instrument: &str,
+        change: Qty,
+        price: Px,
+        reason: &str,
+        actor: Actor,
+    ) -> Result<(), OmsError> {
+        usable_name("a venue", venue)?;
+        usable_name("an instrument", instrument)?;
+        explained(reason)?;
+        if change.is_zero() || !price.is_positive() {
+            return Err(OmsError::Invalid(
+                "an adjustment needs a change and a positive price".into(),
+            ));
+        }
+        let event = Event::PositionAdjusted {
+            venue: venue.to_string(),
+            instrument: instrument.to_string(),
+            change,
+            price,
+            reason: reason.to_string(),
+        };
+        self.write(actor, event).await
+    }
+
+    /// Add to or take from the cash book by hand: an opening balance, a transfer, a charge.
+    pub async fn adjust_cash(
+        &self,
+        venue: &str,
+        amount: Notional,
+        reason: &str,
+        actor: Actor,
+    ) -> Result<(), OmsError> {
+        usable_name("a venue", venue)?;
+        explained(reason)?;
+        let event = Event::CashAdjusted {
+            venue: venue.to_string(),
+            amount,
+            reason: reason.to_string(),
+        };
+        self.write(actor, event).await
+    }
+
+    async fn write(&self, actor: Actor, event: Event) -> Result<(), OmsError> {
+        let commit = self.record(&mut self.lock(), actor, &event)?;
+        self.durable(commit).await
+    }
+
+    /// Compare the book and the working orders with a snapshot from the broker, and record what
+    /// differs. Neither is changed.
+    pub async fn reconcile(
+        &self,
+        venue: &str,
+        snapshot: &BrokerSnapshot,
+        cash_tolerance: Notional,
+        actor: Actor,
+    ) -> Result<Vec<Break>, OmsError> {
+        usable_name("a venue", venue)?;
+        let (breaks, commit) = {
+            let mut core = self.lock();
+            let breaks = reconcile::compare(&core.state, venue, snapshot, cash_tolerance)
+                .ok_or_else(|| OmsError::Invalid("a snapshot figure is out of range".into()))?;
+            let event = Event::Reconciled {
+                venue: venue.to_string(),
+                breaks: breaks.clone(),
+            };
+            let commit = self.record(&mut core, actor, &event)?;
+            (breaks, commit)
+        };
+        self.durable(commit).await?;
+        Ok(breaks)
     }
 
     /// Why the manager stopped taking orders, if a journal failure stopped it.

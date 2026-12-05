@@ -6,6 +6,13 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (order manager, not yet used by the app)
+- `apex-oms` crate: an order manager whose state is rebuilt only from the audit journal. An order is on stable storage before it is sent, and is not sent if that fails. Only paper trading and Zerodha may be sent orders.
+- A risk gate that counts the position, every order that may be working and the new order, refuses an order with no known price, and keeps room reserved for orders whose outcome is unknown. Its daily loss halt survives a restart and ends with the trading day.
+- An independent position, cash and realized P&L book built from fills identified by venue trade ids, so a repeated fill counts once and cost basis survives a restart.
+- Reconciliation against a broker snapshot that reports differences and overwrites nothing; restart recovery that lists orders to look up by client order id and resends nothing; and a kill switch with three levels (halt, cancel all, flatten) issued as commands for the host to carry out.
+- Design: `docs/superpowers/specs/2026-12-05-phase3-oms-design.md`.
+
 ### Added (audit journal v2 and order core, not yet used by the app)
 - `apex-model` crate: exact fixed-point price, quantity and amount types (12 decimal places, checked arithmetic, no floating point), client order ids that fit the strictest venue tag, and an order state machine with an `Unknown` state for submissions whose outcome is not known.
 - `apex-journal` crate: one totally ordered, hash-chained audit journal. A single writer thread lets waiting events share one fsync; checkpoints are signed with a device key; an interrupted write is repaired on open with the removed bytes kept; edits, deletions, reordering and truncation below a checkpoint are refused.

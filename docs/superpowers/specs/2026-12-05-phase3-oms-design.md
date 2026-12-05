@@ -54,7 +54,7 @@ The mutex is never held across an `await`. State changes become visible before t
 
 1. Under the lock: refuse a venue that may not be sent orders, a repeated client order id, and anything the risk gate rejects. Otherwise record `oms.submitted`.
 2. Await the commit. If it fails, nothing is sent and the manager stops accepting orders until it is reopened.
-3. Look at the halts again. A kill or loss halt that arrived meanwhile cancels the order unsent.
+3. Look again. A kill or loss halt that arrived meanwhile cancels the order unsent. An order that is no longer `Submitting` (a person settled it by hand) is not sent. A flatten order is also withdrawn if the position has shrunk so that it could now flip it.
 4. Call `Venue::place`.
 5. Record `Ack`, `Rejected` (only on a positive refusal) or `OutcomeUnknown`.
 
@@ -93,6 +93,15 @@ Unrealized P&L is not counted, and P&L is summed per account in one currency.
   * a fill that arrived without a usable order reference is booked, and attached to the order later, when a repeat names the order or the acknowledgement reveals the venue order id. It is never counted twice.
 * A real trade the order cannot take (overfill, fill of a refused order, wrong instrument or side) is still counted in the book, because the position moved, and listed as an anomaly. A fill for an order APEX does not know is counted the same way.
 * A fill with a quantity or price that is not positive is refused. Negative-priced instruments are not supported yet.
+* Average cost is applied in the order trades are recorded. Trades that arrive out of time order reach the same position and cash, but intermediate P&L, and the day it falls on, can differ from the venue's.
+* The first report of a trade fixes its fee and day; a later repeat does not change them. A charge learned late is a cash adjustment, which does not count as P&L.
+
+## What an adapter must guarantee
+
+* Trade ids unique per account for all time. A venue that restarts its numbering daily needs the date or exchange made part of the id; otherwise a new trade looks like a conflicting repeat and is not counted.
+* An order's trades delivered before its final state when they are pushed. `resolve` enforces this from the venue's filled quantity; `report` cannot.
+* `VenueError::Refused` only for a positive refusal. Anything doubtful is `Unknown`.
+* A mark passed to `submit` only while it is fresh.
 
 ## Reconciliation
 
@@ -100,7 +109,7 @@ Unrealized P&L is not counted, and P&L is summed per account in one currency.
 
 ## Restart
 
-Open replays the journal, moves every `Submitting` order to `Unknown`, re-evaluates the loss limit, and waits for those records to be durable. `pending_lookups()` lists every order that may be working. `resolve(venue, id)` asks the venue by client order id and applies what it reports: acknowledgement, quantity, trades (deduplicated), then the final state. If the venue says more filled than the trades it listed, the final state is not applied, so the order keeps its reservation. A lookup that finds nothing changes nothing. **Nothing is ever resubmitted.**
+Open replays the journal, moves every `Submitting` order to `Unknown`, re-evaluates the loss limit, and waits for those records to be durable. `pending_lookups()` lists every order that may be working. `resolve(venue, id)` asks the venue by client order id and applies what it reports: acknowledgement, quantity (only while the order can be amended), trades (deduplicated), then the final state. If the venue says more filled than the trades it listed, the final state is not applied, so the order keeps its reservation. A lookup that finds nothing changes nothing. **Nothing is ever resubmitted.**
 
 ## Kill switch
 
@@ -110,7 +119,7 @@ Open replays the journal, moves every `Submitting` order to `Unknown`, re-evalua
 | `CancelAll` | Halt | `Cancel` for each acknowledged working order, `Lookup` for each `Submitting` or `Unknown` one |
 | `Flatten` | Halt and cancel | the above, and `Flatten` for each position not already covered by working reducing orders |
 
-`kill` is synchronous and never waits for the disk; it halts even when the journal is broken, and returns the plan with a receipt for the record. The host carries the commands out (`cancel`, `resolve`, `flatten`) and takes a fresh plan until it is empty. Levels only rise until `resume`, which only a person calls.
+`kill` is synchronous and never waits for the disk; it halts even when the journal is broken, and returns the plan with a receipt for the record. The host carries the commands out (`cancel`, `resolve`, `flatten`) and takes a fresh plan until it is empty. A cancel not yet confirmed stays listed. Under `Flatten`, the flatten orders themselves are not listed for cancelling. A position booked for an account that may not be sent orders is still listed, but `flatten` refuses it: it has to be closed at that venue. Levels only rise until `resume`, which only a person calls.
 
 `flatten` is the only way past the halt, and only while a `Flatten` kill is in force: a market order, strictly reducing, no larger than the uncovered position, so that concurrent or repeated commands cannot flip it. It needs no price (getting out must not depend on a quote) and skips value limits. It is still recorded and durable before it is sent.
 
@@ -123,8 +132,8 @@ Cancels reduce risk, so they are sent whether or not they can be recorded.
 | Commit of `oms.submitted` fails | Nothing sent; manager unavailable until reopened |
 | Commit of an outcome fails | Caller is told the outcome and that it is not on record; replays as unknown |
 | Crash between commit and send, or during send | `Unknown` after restart; looked up, never resent |
-| Journal queue full | The operation is refused and changes nothing (kill still halts) |
-| Journal broken | No new or flatten orders; cancels and kill still work; use the broker's own tools to close positions |
+| Journal queue full | The operation is refused and changes nothing. A kill still halts, and its record is written ahead of the next one |
+| Journal broken | No new or flatten orders; cancels and kill still work; use the broker's own tools to close positions. Reports and trades are refused, and are asked for again after reopening |
 
 ## Not in this increment
 

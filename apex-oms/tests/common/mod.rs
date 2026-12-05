@@ -96,6 +96,7 @@ pub struct FakeVenue {
     on_place: Mutex<Option<PlaceHook>>,
     /// While set, `place` never returns.
     pub hang: AtomicBool,
+    answer: Mutex<Option<watch::Receiver<bool>>>,
 }
 
 impl FakeVenue {
@@ -110,6 +111,7 @@ impl FakeVenue {
             found: Mutex::default(),
             on_place: Mutex::default(),
             hang: AtomicBool::new(false),
+            answer: Mutex::default(),
         })
     }
 
@@ -127,6 +129,13 @@ impl FakeVenue {
 
     pub fn reply_to_cancel(&self, reply: Result<(), VenueError>) {
         self.cancel_replies.lock().unwrap().push_back(reply);
+    }
+
+    /// `place` takes the order but does not answer until `true` is sent.
+    pub fn hold_answers(&self) -> watch::Sender<bool> {
+        let (release, held) = watch::channel(false);
+        *self.answer.lock().unwrap() = Some(held);
+        release
     }
 
     pub fn knows(&self, id: &ClientOrderId, found: Result<Option<VenueOrder>, String>) {
@@ -151,6 +160,10 @@ impl Venue for FakeVenue {
         }
         if self.hang.load(Ordering::SeqCst) {
             std::future::pending::<()>().await;
+        }
+        let held = self.answer.lock().unwrap().clone();
+        if let Some(mut held) = held {
+            let _ = held.wait_for(|open| *open).await;
         }
         tokio::task::yield_now().await;
         let reply = self.place_replies.lock().unwrap().pop_front();
@@ -195,6 +208,7 @@ pub struct TestLog {
     broken: AtomicBool,
     fail_commit_of: Mutex<Option<&'static str>>,
     hold: Mutex<Option<(&'static str, watch::Receiver<bool>)>>,
+    queue_full: AtomicBool,
 }
 
 impl TestLog {
@@ -204,6 +218,7 @@ impl TestLog {
             broken: AtomicBool::new(false),
             fail_commit_of: Mutex::default(),
             hold: Mutex::default(),
+            queue_full: AtomicBool::new(false),
         })
     }
 
@@ -216,6 +231,11 @@ impl TestLog {
     /// broken from then on.
     pub fn fail_commit_of(&self, kind: &'static str) {
         *self.fail_commit_of.lock().unwrap() = Some(kind);
+    }
+
+    /// The next append is refused because the queue is full; the journal itself is fine.
+    pub fn refuse_once(&self) {
+        self.queue_full.store(true, Ordering::SeqCst);
     }
 
     /// Commits of this kind do not resolve until `true` is sent.
@@ -248,6 +268,9 @@ impl EventLog for TestLog {
     fn append(&self, event: NewEvent) -> Result<CommitFuture, JournalError> {
         if self.broken.load(Ordering::SeqCst) {
             return Err(poisoned());
+        }
+        if self.queue_full.swap(false, Ordering::SeqCst) {
+            return Err(JournalError::QueueFull);
         }
         if *self.fail_commit_of.lock().unwrap() == Some(event.kind.as_str()) {
             self.break_now();

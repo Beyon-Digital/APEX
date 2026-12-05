@@ -38,6 +38,8 @@ pub struct VenueOrder {
     pub state: VenueState,
 }
 
+// The lint fires on the `#[must_use]` that the macro adds to every method.
+#[allow(clippy::double_must_use)]
 #[async_trait]
 pub trait Venue: Send + Sync {
     /// Names the account; orders and positions are kept under it.

@@ -2,8 +2,9 @@
 //! at, or why not. The caller holds the lock, so the answer and the reservation are one step.
 
 use crate::state::State;
-use crate::{NewOrder, OrderKind, Refusal, RiskLimits, Side};
+use crate::{Halt, NewOrder, OrderKind, Refusal, RiskLimits, Side};
 use apex_model::{Notional, Px, Qty, Rounding};
+use chrono::NaiveDate;
 
 /// The price to check an order at: never lower than what it could trade at, as far as is known.
 /// `None` when that is not known.
@@ -28,13 +29,26 @@ fn valuation(order: &NewOrder, mark: Option<Px>) -> Option<Px> {
     }
 }
 
+impl From<Halt> for Refusal {
+    fn from(halt: Halt) -> Self {
+        match halt {
+            Halt::Kill { reason, .. } => Refusal::Killed(reason),
+            Halt::DailyLoss { day, loss, limit } => Refusal::DailyLoss { day, loss, limit },
+        }
+    }
+}
+
 pub(crate) fn assess(
     state: &State,
     limits: &RiskLimits,
     venue: &str,
     order: &NewOrder,
     mark: Option<Px>,
+    today: NaiveDate,
 ) -> Result<Px, Refusal> {
+    if let Some(halt) = state.halt(venue, today, limits.max_daily_loss) {
+        return Err(halt.into());
+    }
     if !order.quantity.is_positive() {
         return Err(Refusal::Quantity);
     }

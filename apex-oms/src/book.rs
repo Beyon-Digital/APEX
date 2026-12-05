@@ -19,7 +19,7 @@ impl Position {
     /// The position after a trade of `change` units (negative to sell) at `price`, with the P&L
     /// it realizes. Average cost: a reduction releases cost in proportion, and what crosses zero
     /// opens at the trade price. `None` if a figure is out of range.
-    fn traded(self, change: Qty, price: Px) -> Option<(Position, Notional)> {
+    pub(crate) fn traded(self, change: Qty, price: Px) -> Option<(Position, Notional)> {
         let value = price.checked_notional(change, Rounding::HalfEven)?;
         let quantity = self.quantity.checked_add(change)?;
         if self.quantity.is_zero() || self.quantity.is_positive() == change.is_positive() {
