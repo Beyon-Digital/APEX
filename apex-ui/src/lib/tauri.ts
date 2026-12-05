@@ -2,7 +2,7 @@ import type { QuoteDto, OrderDto, PositionDto, NewOrderRequestDto, RiskStatusDto
 import { mockApproveTools, mockPythonReply, mockPythonRuns } from './mockCopilot';
 import { handleMlMock, mockEstimatorSource, recordMockActivity } from './mockMl';
 import { handleRunMock, setMockSessions } from './mockRun';
-import { handleStrategyMock, mockStrategySource, writeStrategyAsCopilot } from './mockStrategy';
+import { handleStrategyMock, mockStrategySource, setMockBacktest, writeStrategyAsCopilot, type MockBacktestPatch } from './mockStrategy';
 import { isSecretKey, ledgerHead, ledgerOrderEvent, ledgerPut, ledgerTombstone, redactConfig, redactUserinfo, REDACTED, registerLedgerApplier } from './mockLedger';
 
 const IS_TAURI = typeof window !== 'undefined' && '__TAURI__' in window;
@@ -1633,6 +1633,8 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
   hooks.rejectOrder = (symbol: string, reason: string) => outcome(symbol, 'Rejected', reason);
   hooks.fillOrder = (symbol: string) => outcome(symbol, 'Filled', null);
   hooks.writeStrategyAsCopilot = (name: string, content: string) => writeStrategyAsCopilot(name, content);
+  // Backtest specs: change what the sample backtest says.
+  hooks.setMockBacktest = (patch: MockBacktestPatch) => setMockBacktest(patch);
   // Shorting specs: replace the mock positions, and say whether a broker can hold short positions.
   // Place a paper order as a given source (automation / strategy / copilot / manual): the same path the order ticket uses.
   hooks.placeOrderAs = (tag: string | null, overrides: Partial<NewOrderRequestDto> = {}) =>
