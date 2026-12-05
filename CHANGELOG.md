@@ -6,6 +6,18 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (packaging)
+- Release installers ship their own CPython 3.12 for running strategies and backtests, fetched at a pinned python-build-standalone release and checked against pinned SHA-256 sums by `scripts/fetch-python.sh`. ML training and scoring still need an interpreter with the `apex-python` dependencies, named in `APEX_ML_PYTHON_PATH`.
+
+### Changed (packaging)
+- A release build, including one made on a developer's machine, keeps its settings, data, models and strategies in the operating system's app folders, no longer in the source checkout it was built from. To keep earlier state, quit the app and copy `config/apex.toml`, `data/`, `models/`, `strategies/`, `notebooks/`, `estimators/` and `algorithms/` across; `data/` holds the credential vault, the audit ledger and the risk halt state.
+- The optional JSON trace (`APEX_JSON_TRACE=1`) is written to the operating system's log folder instead of `logs/` under the current directory.
+- The `.deb` package no longer depends on the system `python3`.
+
+### Fixed (packaging)
+- Installed builds could not start on a machine without the source checkout: the Python sources were bundled where the app never looked. A missing interpreter is now reported when Python is used, and does not stop the app from opening.
+- The Rust tests no longer use Unix-only APIs outside Unix-only code, which stopped them compiling on Windows.
+
 ### Added (window and settings)
 - The desktop window reopens at the size and position it was left in, including maximized and full screen.
 

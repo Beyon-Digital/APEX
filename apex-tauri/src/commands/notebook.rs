@@ -8,7 +8,7 @@ use tokio::process::Command;
 use uuid::Uuid;
 
 use crate::commands::python_runtime::{
-    build_python_path, enrich_python_error, resolve_python_executable, RuntimePaths,
+    apply_python_env, enrich_python_error, resolve_python_executable, RuntimePaths,
 };
 use crate::commands::versioned_files;
 use crate::dto::{
@@ -176,13 +176,13 @@ pub async fn run_notebook_cell(
         "APEX_NOTEBOOK_PYTHON",
         &["APEX_STRATEGY_PYTHON", "APEX_PYTHON_PATH"],
     )?;
-    let python_path = build_python_path(&runtime_paths)?;
+    let mut command = Command::new(&python);
+    apply_python_env(&mut command, &runtime_paths, &python)?;
 
-    let output = Command::new(&python)
+    let output = command
         .arg("-c")
         .arg(script)
         .current_dir(runtime_paths.work_root())
-        .env("PYTHONPATH", python_path)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()

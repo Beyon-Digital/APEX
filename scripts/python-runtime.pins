@@ -1,0 +1,12 @@
+# The CPython the app ships, from https://github.com/astral-sh/python-build-standalone.
+# scripts/fetch-python.sh refuses any target without a SHA-256 here.
+#
+# To move to another release, change both values below and replace each checksum with the digest
+# GitHub publishes for the matching `install_only_stripped.tar.gz` asset (also in the release's
+# SHA256SUMS file).
+PYTHON_VERSION=3.12.16
+PBS_RELEASE=20261201
+aarch64-apple-darwin=36a3944fac60849b70a557f7b3ae6bbe71ffd8776a903b836e9517067de83f65
+x86_64-apple-darwin=67787e702e1deee0e5b718668371b122ae3df669298890c47a5a1b03874b1607
+x86_64-unknown-linux-gnu=9c494efad4224aa6f6ed2e0083ff26abd2a743c6698451fd99758974b453a617
+x86_64-pc-windows-msvc=952f83b16f7e8023bac5e1c48dba9e4c1b9a14d63341eb5433c05869093acb97
