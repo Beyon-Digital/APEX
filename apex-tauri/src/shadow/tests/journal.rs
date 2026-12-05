@@ -143,7 +143,12 @@ fn credentials_in_error_texts_do_not_reach_the_journal() {
         true,
     );
     shadow.observe(
-        &event("", "", "kill_switch", json!({"phase": "done", "failed": [url]})),
+        &event(
+            "",
+            "",
+            "kill_switch",
+            json!({"phase": "done", "failed": [url]}),
+        ),
         true,
     );
     shadow.flush();
@@ -151,7 +156,10 @@ fn credentials_in_error_texts_do_not_reach_the_journal() {
 
     let text = journal_lines(&dir);
     assert!(!text.contains("CANARY"), "{text}");
-    assert!(text.contains("api.example.com"), "the rest of the text stays");
+    assert!(
+        text.contains("api.example.com"),
+        "the rest of the text stays"
+    );
 }
 
 /// An old ledger that cannot write.
@@ -190,7 +198,10 @@ fn a_stalled_shadow_never_holds_up_the_caller_and_records_what_it_lost() {
 
     let began = Instant::now();
     for n in 0..100 {
-        shadow.observe(&event("paper", &format!("o{n}"), "cancel_requested", json!({})), true);
+        shadow.observe(
+            &event("paper", &format!("o{n}"), "cancel_requested", json!({})),
+            true,
+        );
     }
     assert!(
         began.elapsed() < Duration::from_secs(1),
@@ -203,7 +214,10 @@ fn a_stalled_shadow_never_holds_up_the_caller_and_records_what_it_lost() {
     drop(stalled);
     shadow.flush();
     // Room again: this one goes in.
-    shadow.observe(&event("paper", "after", "cancel_requested", json!({})), true);
+    shadow.observe(
+        &event("paper", "after", "cancel_requested", json!({})),
+        true,
+    );
     shadow.flush();
     stop(&shadow);
 
@@ -227,15 +241,49 @@ fn a_stalled_shadow_never_holds_up_the_caller_and_records_what_it_lost() {
 }
 
 #[test]
+fn a_panic_in_the_shadow_is_reported_and_the_caller_carries_on() {
+    let dir = Temp::new("panic");
+    let shadow = start(&dir);
+
+    let broken = shadow.clone();
+    let asked = std::thread::spawn(move || broken.with_book(|_| panic!("a bug in the shadow")));
+    let _: std::thread::Result<Option<()>> = asked.join();
+
+    // The activity entry is the last thing the report does.
+    let began = Instant::now();
+    while activity(&dir.0, "journal.failed").is_empty() {
+        assert!(began.elapsed() < Duration::from_secs(20), "not reported");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    shadow.observe(&event("paper", "", "submitted", intent("r1")), true);
+    let status = shadow.status();
+    assert_eq!(status.state, JournalState::Failed);
+    assert!(status.error.as_deref().unwrap().contains("panicked"));
+    assert!(status.dropped_events >= 1, "{status:?}");
+    stop(&shadow);
+}
+
+#[test]
 fn the_risk_state_a_run_starts_with_and_every_reset_are_recorded() {
     let dir = Temp::new("risk");
     let shadow = start(&dir);
     shadow.risk_state(true, Some("Max daily loss reached".into()), -120.5, 100.0);
     shadow.observe(
-        &event("", "", "risk_halt", json!({"reason": "Max daily loss reached"})),
+        &event(
+            "",
+            "",
+            "risk_halt",
+            json!({"reason": "Max daily loss reached"}),
+        ),
         true,
     );
-    shadow.risk_reset("user", true, Some("Max daily loss reached".into()), -120.5, 100.0);
+    shadow.risk_reset(
+        "user",
+        true,
+        Some("Max daily loss reached".into()),
+        -120.5,
+        100.0,
+    );
     shadow.flush();
     stop(&shadow);
 

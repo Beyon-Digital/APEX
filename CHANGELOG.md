@@ -6,6 +6,15 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (journal and order manager in shadow mode)
+- The app now writes every order intent, venue answer, status update, fill, risk halt and reset, live arm and disarm and kill switch use to the new audit journal in `journal/` under its data folder, next to the existing audit ledger. The existing order path, risk engine and ledger stay in charge: no order is refused, delayed or changed by this.
+- The journal's device key is created once in `keys/journal-device.key` (mode 0600). The vault is not used because it is locked when the app starts. If the journal cannot be opened or does not verify, the app starts and trades as before and says so in the log and the activity record.
+- A shadow order manager builds its own paper and Zerodha positions from those events and reports where they differ from the app's positions in the log and the activity record. It changes nothing and reaches no broker.
+- Recording never waits on the order path: events go through a bounded queue, and what does not fit is recorded as a gap.
+- `get_journal_status`: whether the journal is open and verified, its last record and last signed checkpoint, lost events and the current differences.
+- `apex-oms` can list positions, find an order by the venue's id and compare with a broker snapshot without recording.
+- Design: `docs/superpowers/specs/2026-12-05-phase3-wiring-design.md`.
+
 ### Added (packaging)
 - Release installers ship their own CPython 3.12 for running strategies and backtests, fetched at a pinned python-build-standalone release and checked against pinned SHA-256 sums by `scripts/fetch-python.sh`. ML training and scoring still need an interpreter with the `apex-python` dependencies, named in `APEX_ML_PYTHON_PATH`.
 

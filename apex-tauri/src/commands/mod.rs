@@ -12,6 +12,7 @@ pub mod copilot_web;
 pub mod data;
 pub mod graph;
 pub mod health;
+pub mod journal;
 pub mod ledger_cmds;
 pub mod live;
 pub mod market;

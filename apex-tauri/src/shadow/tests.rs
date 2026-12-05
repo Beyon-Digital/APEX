@@ -1,5 +1,6 @@
 //! The shadow against a real journal in temporary folders. No broker is contacted.
 
+mod app;
 mod book;
 mod breaks;
 mod journal;

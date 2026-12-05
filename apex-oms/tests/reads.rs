@@ -10,11 +10,7 @@ use common::*;
 async fn positions_lists_what_is_held_per_account_and_leaves_out_what_is_flat() {
     let rig = Rig::unlimited().await;
     rig.oms
-        .record_fill(
-            "paper",
-            outside_fill(Side::Buy, "t1", "10", "100"),
-            actor(),
-        )
+        .record_fill("paper", outside_fill(Side::Buy, "t1", "10", "100"), actor())
         .await
         .unwrap();
     let mut other = outside_fill(Side::Sell, "t2", "3", "50");
@@ -72,11 +68,7 @@ async fn an_order_is_found_by_the_venues_id_even_after_it_has_finished() {
 async fn compare_reports_the_same_breaks_as_reconcile_and_records_nothing() {
     let rig = Rig::unlimited().await;
     rig.oms
-        .record_fill(
-            "paper",
-            outside_fill(Side::Buy, "t1", "10", "100"),
-            actor(),
-        )
+        .record_fill("paper", outside_fill(Side::Buy, "t1", "10", "100"), actor())
         .await
         .unwrap();
     let before = rig.log.kinds();
@@ -89,10 +81,7 @@ async fn compare_reports_the_same_breaks_as_reconcile_and_records_nothing() {
         open_orders: None,
     };
 
-    let breaks = rig
-        .oms
-        .compare("paper", &snapshot, Notional::ZERO)
-        .unwrap();
+    let breaks = rig.oms.compare("paper", &snapshot, Notional::ZERO).unwrap();
 
     assert_eq!(
         breaks,

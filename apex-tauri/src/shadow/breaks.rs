@@ -150,7 +150,11 @@ impl Breaks {
             if known.is_some_and(|known| same_figures(known, now)) {
                 continue;
             }
-            let Some(before) = self.seen.get(key).filter(|before| same_figures(before, now)) else {
+            let Some(before) = self
+                .seen
+                .get(key)
+                .filter(|before| same_figures(before, now))
+            else {
                 continue;
             };
             let mut confirmed = now.clone();

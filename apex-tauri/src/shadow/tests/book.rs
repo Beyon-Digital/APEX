@@ -6,7 +6,13 @@ use apex_model::{OrderState, Qty, VenueOrderId};
 use apex_oms::{OrderRecord, Side};
 use std::collections::BTreeMap;
 
-pub fn submitted(broker: &str, request: &str, symbol: &str, side: &str, quantity: f64) -> OrderAuditEvent {
+pub fn submitted(
+    broker: &str,
+    request: &str,
+    symbol: &str,
+    side: &str,
+    quantity: f64,
+) -> OrderAuditEvent {
     event(
         broker,
         "",
@@ -61,7 +67,14 @@ impl Seen<'_> {
     }
 }
 
-pub fn place(shadow: &Shadow, broker: &str, request: &str, order: &str, symbol: &str, quantity: f64) {
+pub fn place(
+    shadow: &Shadow,
+    broker: &str,
+    request: &str,
+    order: &str,
+    symbol: &str,
+    quantity: f64,
+) {
     shadow.observe(&submitted(broker, request, symbol, "buy", quantity), true);
     shadow.observe(&accepted(broker, request), true);
     shadow.observe(&acked(broker, request, order), true);
@@ -74,7 +87,11 @@ pub fn reliance(filled: f64, average: f64) -> Seen<'static> {
         symbol: "RELIANCE.NS",
         side: "buy",
         quantity: 10.0,
-        status: if filled >= 10.0 { "filled" } else { "partially_filled" },
+        status: if filled >= 10.0 {
+            "filled"
+        } else {
+            "partially_filled"
+        },
         filled,
         average,
     }
@@ -146,7 +163,13 @@ fn a_filled_paper_order_reaches_the_shadow_book() {
     clean(&shadow);
     stop(&shadow);
     let records = records(&dir);
-    for kind in ["app.submitted", "oms.submitted", "oms.order", "app.fill", "oms.fill"] {
+    for kind in [
+        "app.submitted",
+        "oms.submitted",
+        "oms.order",
+        "app.fill",
+        "oms.fill",
+    ] {
         assert!(!of_kind(&records, kind).is_empty(), "no {kind}");
     }
 }
@@ -172,7 +195,10 @@ fn cumulative_fills_become_one_trade_per_change_and_a_repeat_counts_once() {
         .with_book(|book| book.position("zerodha", "RELIANCE.NS").cost.to_string())
         .unwrap();
     assert_eq!(cost, "1060");
-    assert_eq!(order(&shadow, "zerodha", "250101000001").life.state(), OrderState::Filled);
+    assert_eq!(
+        order(&shadow, "zerodha", "250101000001").life.state(),
+        OrderState::Filled
+    );
     clean(&shadow);
     stop(&shadow);
     assert_eq!(of_kind(&records(&dir), "oms.fill").len(), 2);
@@ -182,7 +208,14 @@ fn cumulative_fills_become_one_trade_per_change_and_a_repeat_counts_once() {
 fn what_was_booked_before_a_restart_is_not_booked_again() {
     let dir = Temp::new("book-restart");
     let shadow = start(&dir);
-    place(&shadow, "zerodha", "r1", "250101000001", "RELIANCE.NS", 10.0);
+    place(
+        &shadow,
+        "zerodha",
+        "r1",
+        "250101000001",
+        "RELIANCE.NS",
+        10.0,
+    );
     shadow.observe(&reliance(4.0, 100.0).event("fill"), true);
     stop(&shadow);
 
@@ -212,7 +245,10 @@ fn an_order_apex_did_not_place_is_booked_from_its_fills() {
     // And the part already counted is remembered across a restart.
     let shadow = start(&dir);
     shadow.observe(&report, true);
-    assert_eq!(positions(&shadow, "zerodha"), held(&[("RELIANCE.NS", "-3")]));
+    assert_eq!(
+        positions(&shadow, "zerodha"),
+        held(&[("RELIANCE.NS", "-3")])
+    );
     clean(&shadow);
     stop(&shadow);
 }
@@ -221,13 +257,22 @@ fn an_order_apex_did_not_place_is_booked_from_its_fills() {
 fn a_report_that_overtakes_the_acknowledgement_is_still_counted_once() {
     let dir = Temp::new("book-race");
     let shadow = start(&dir);
-    shadow.observe(&submitted("zerodha", "r1", "RELIANCE.NS", "buy", 10.0), true);
+    shadow.observe(
+        &submitted("zerodha", "r1", "RELIANCE.NS", "buy", 10.0),
+        true,
+    );
     shadow.observe(&accepted("zerodha", "r1"), true);
     shadow.observe(&reliance(10.0, 100.0).event("fill"), true);
     shadow.observe(&acked("zerodha", "r1", "250101000001"), true);
 
-    assert_eq!(positions(&shadow, "zerodha"), held(&[("RELIANCE.NS", "10")]));
-    assert_eq!(order(&shadow, "zerodha", "250101000001").life.state(), OrderState::Filled);
+    assert_eq!(
+        positions(&shadow, "zerodha"),
+        held(&[("RELIANCE.NS", "10")])
+    );
+    assert_eq!(
+        order(&shadow, "zerodha", "250101000001").life.state(),
+        OrderState::Filled
+    );
     clean(&shadow);
     stop(&shadow);
 }
@@ -236,7 +281,10 @@ fn a_report_that_overtakes_the_acknowledgement_is_still_counted_once() {
 fn an_order_of_unknown_outcome_is_kept_and_named_when_it_is_found() {
     let dir = Temp::new("book-unknown");
     let shadow = start(&dir);
-    shadow.observe(&submitted("zerodha", "r1", "RELIANCE.NS", "buy", 10.0), true);
+    shadow.observe(
+        &submitted("zerodha", "r1", "RELIANCE.NS", "buy", 10.0),
+        true,
+    );
     shadow.observe(&accepted("zerodha", "r1"), true);
     shadow.observe(
         &event(
@@ -264,7 +312,10 @@ fn an_order_of_unknown_outcome_is_kept_and_named_when_it_is_found() {
         true,
     );
     shadow.observe(&reliance(10.0, 100.0).event("fill"), true);
-    assert_eq!(order(&shadow, "zerodha", "250101000001").life.state(), OrderState::Filled);
+    assert_eq!(
+        order(&shadow, "zerodha", "250101000001").life.state(),
+        OrderState::Filled
+    );
     clean(&shadow);
     stop(&shadow);
 }
@@ -275,7 +326,12 @@ fn refused_orders_leave_the_book_alone() {
     let shadow = start(&dir);
     shadow.observe(&submitted("paper", "r1", "AAPL", "buy", 2.0), true);
     shadow.observe(
-        &event("paper", "", "risk_rejected", json!({"request_id": "r1", "reason": "no"})),
+        &event(
+            "paper",
+            "",
+            "risk_rejected",
+            json!({"request_id": "r1", "reason": "no"}),
+        ),
         true,
     );
     shadow.observe(&submitted("zerodha", "r2", "TCS", "buy", 1.0), true);
@@ -291,13 +347,19 @@ fn refused_orders_leave_the_book_alone() {
     );
 
     assert!(positions(&shadow, "paper").is_empty());
-    assert!(shadow.with_book(|book| book.pending_lookups()).unwrap().is_empty());
+    assert!(shadow
+        .with_book(|book| book.pending_lookups())
+        .unwrap()
+        .is_empty());
     clean(&shadow);
     stop(&shadow);
     let records = records(&dir);
     // The risk engine's refusal is not an order of the shadow's; the broker's refusal is.
     assert_eq!(of_kind(&records, "oms.submitted").len(), 1);
-    assert_eq!(of_kind(&records, "oms.order")[0].payload["change"]["type"], "rejected");
+    assert_eq!(
+        of_kind(&records, "oms.order")[0].payload["change"]["type"],
+        "rejected"
+    );
 }
 
 #[test]
@@ -311,11 +373,17 @@ fn an_amendment_and_a_cancel_reach_the_shadow_order() {
     seen.average = 0.0;
     shadow.observe(&seen.event("modified"), true);
     assert_eq!(order(&shadow, "paper", "PAPER-1").life.quantity(), qty("3"));
-    shadow.observe(&event("paper", "PAPER-1", "cancel_requested", json!({})), true);
+    shadow.observe(
+        &event("paper", "PAPER-1", "cancel_requested", json!({})),
+        true,
+    );
     seen.status = "cancelled";
     shadow.observe(&seen.event("cancelled"), true);
 
-    assert_eq!(order(&shadow, "paper", "PAPER-1").life.state(), OrderState::Cancelled);
+    assert_eq!(
+        order(&shadow, "paper", "PAPER-1").life.state(),
+        OrderState::Cancelled
+    );
     assert!(positions(&shadow, "paper").is_empty());
     clean(&shadow);
     stop(&shadow);
@@ -328,7 +396,14 @@ fn the_paper_account_starts_empty_with_each_run_and_a_live_one_does_not() {
     place(&shadow, "paper", "r1", "PAPER-1", "AAPL", 2.0);
     shadow.observe(&paper_fill("PAPER-1", "AAPL", 2.0).event("fill"), true);
     place(&shadow, "paper", "r2", "PAPER-2", "AAPL", 5.0);
-    place(&shadow, "zerodha", "r3", "250101000001", "RELIANCE.NS", 10.0);
+    place(
+        &shadow,
+        "zerodha",
+        "r3",
+        "250101000001",
+        "RELIANCE.NS",
+        10.0,
+    );
     shadow.observe(&reliance(10.0, 100.0).event("fill"), true);
     stop(&shadow);
 
@@ -343,8 +418,14 @@ fn the_paper_account_starts_empty_with_each_run_and_a_live_one_does_not() {
     shadow.observe(&report, true);
 
     assert!(positions(&shadow, "paper").is_empty());
-    assert_eq!(order(&shadow, "paper", "PAPER-2").life.state(), OrderState::Cancelled);
-    assert_eq!(positions(&shadow, "zerodha"), held(&[("RELIANCE.NS", "10")]));
+    assert_eq!(
+        order(&shadow, "paper", "PAPER-2").life.state(),
+        OrderState::Cancelled
+    );
+    assert_eq!(
+        positions(&shadow, "zerodha"),
+        held(&[("RELIANCE.NS", "10")])
+    );
     clean(&shadow);
     stop(&shadow);
     let records = records(&dir);
@@ -403,7 +484,12 @@ fn events_are_still_recorded_when_the_order_history_cannot_be_replayed() {
     let status = shadow.status();
     assert_eq!(status.state, JournalState::Open, "{status:?}");
     assert!(!status.shadow.running);
-    assert!(status.shadow.error.as_deref().unwrap().contains("cannot be applied"));
+    assert!(status
+        .shadow
+        .error
+        .as_deref()
+        .unwrap()
+        .contains("cannot be applied"));
     assert_eq!(activity(&dir.0, "journal.shadow_unavailable").len(), 1);
     stop(&shadow);
     assert_eq!(of_kind(&records(&dir), "app.submitted").len(), 1);

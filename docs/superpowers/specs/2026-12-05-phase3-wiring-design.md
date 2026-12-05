@@ -30,7 +30,7 @@ All of it lives in `apex-tauri/src/shadow/`. `apex-core` is not changed.
 * If the journal's own queue is full, the shadow thread waits for it. The pressure then reaches the bounded queue above, which drops with a gap.
 * The journal is opened on the shadow thread, so a long verification does not delay the window. Events that arrive meanwhile queue.
 
-The only writes the shadow makes to the old ledger are activity entries, on a change of condition (unavailable, failed, a gap, a break appearing or clearing).
+The only writes the shadow makes to the old ledger are activity entries, on a change of condition (unavailable, failed, recovered, a gap, a break appearing or clearing). They take the ledger's process-wide lock like any activity entry, which is why they are tied to changes and never written per event.
 
 ## Where the journal and its key live
 
@@ -51,7 +51,7 @@ The runtime data directory is used, not `general.data_dir`, for the same reason 
 
 ## When the journal cannot be used
 
-Missing key, another APEX holding the lock, a verification failure, an unreadable directory: the app starts and trades as today. The log gets an error, the activity record gets `journal.unavailable` with the reason, and the status command reports `state: "failed"`. Nothing is repaired, moved or restarted beyond the torn-tail recovery `apex-journal` itself performs. A write failure during a run (the journal poisons itself) is reported as `journal.failed` and recording stops until the next start. Events offered after either are counted in `dropped_events`.
+Missing key, another APEX holding the lock, a verification failure, an unreadable directory: the app starts and trades as today. The log gets an error, the activity record gets `journal.unavailable` with the reason, and the status command reports `state: "failed"`. Nothing is repaired, moved or restarted beyond the torn-tail recovery `apex-journal` itself performs. A write failure during a run (the journal poisons itself), or a panic on the shadow thread, is reported as `journal.failed` and recording stops until the next start. Events offered after any of these are counted in `dropped_events`.
 
 If the journal opens but its `oms.*` history cannot be replayed, events are still recorded; only the shadow order manager is off (`journal.shadow_unavailable`).
 
@@ -69,7 +69,7 @@ Every event the order audit sink receives is written as `app.<event>` (`app.subm
 
 The journal actor is built from the event's actor and source: the source id (automation rule, strategy path, copilot turn) becomes the actor id, with code version and hash and model where the source has them, and the run id as session.
 
-**Credentials.** Events carry order fields and broker error texts, no credentials. Error and reason texts are passed through the settings redactor (`scrub_error`) before they are written.
+**Credentials.** Events carry order fields and broker error texts, no credentials. Error and reason texts are passed through the settings redactor (`scrub_error`, which also clips them to 300 characters) before they are written.
 
 ## The shadow order manager
 
@@ -134,6 +134,8 @@ On exit the app asks the shadow to finish what is queued and close the journal, 
 ## What the shadow cannot see
 
 * Venue trade ids, exchange timestamps, individual partial fills between two polls, fees and charges.
+* A venue correcting an average price without a new quantity: the order manager reports no change.
+* Anything from before the journal existed: nothing is imported.
 * Positions and holdings that predate the journal; trades made elsewhere unless the broker pushes them.
 * Zerodha orders still working from a previous run: the app does not poll them, so the shadow keeps them as working until a push names them.
 * Refusals that return before the order manager writes an event: input validation, a refused modification (experimental adapter or live guard), an unknown broker, live order previews and confirmations.

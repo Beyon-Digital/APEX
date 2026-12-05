@@ -6,8 +6,8 @@ use super::record::Observation;
 use super::status::JournalBreakDto;
 use super::{AppBook, Core, Message, ShadowOptions, JOURNAL_DIR, KEY_DIR, KEY_FILE};
 use apex_journal::{
-    Actor, ActorKind, DeviceKey, Journal, JournalError, NewEvent, Options, Pending, CHECKPOINT_FILE,
-    JOURNAL_FILE,
+    Actor, ActorKind, DeviceKey, Journal, JournalError, NewEvent, Options, Pending,
+    CHECKPOINT_FILE, JOURNAL_FILE,
 };
 use apex_model::Notional;
 use serde_json::{json, Value};
@@ -163,12 +163,14 @@ impl Session {
         let Some(book) = &mut self.book else {
             return Ok(());
         };
-        if !ShadowBook::concerns(&event.event, &event.broker_id) {
+        if !ShadowBook::concerns(&event.broker_id) {
             return Ok(());
         }
-        // The order manager waits for its own records, so what is queued goes to disk first and
-        // leaves it room.
-        self.writer.sync().await?;
+        // The order manager waits for its own records, so before it writes any, what is queued
+        // goes to disk and leaves it room.
+        if ShadowBook::may_write(&event.event) {
+            self.writer.sync().await?;
+        }
         if let Err(error) = book.apply(observation, observation.actor(&self.id)).await {
             core.failed(&event.event, &error);
         }
@@ -204,6 +206,7 @@ impl Worker {
                 None => self.core.count_dropped(1),
             },
             Message::Gap(dropped) => self.gap(dropped).await,
+            #[cfg(test)]
             Message::Flush(done) => {
                 self.settle().await;
                 let _ = done.send(());
@@ -228,7 +231,10 @@ impl Worker {
         let Some(session) = &mut self.session else {
             return; // counted when it was lost
         };
-        tracing::warn!(dropped, "the shadow journal queue was full; events were lost");
+        tracing::warn!(
+            dropped,
+            "the shadow journal queue was full; events were lost"
+        );
         let result = session
             .note(
                 "shadow.gap",
@@ -241,15 +247,23 @@ impl Worker {
             .lost_said
             .is_none_or(|said| said.elapsed() >= GAP_NOTICE_EVERY)
         {
-            self.core.say(
-                "journal.gap",
-                "The audit journal fell behind and did not record some events",
-                false,
-                Some(format!("events_not_recorded={}", self.lost)),
-            );
-            self.lost = 0;
-            self.lost_said = Some(Instant::now());
+            self.say_losses();
         }
+    }
+
+    /// Put the losses not yet mentioned in the activity record.
+    fn say_losses(&mut self) {
+        if self.lost == 0 {
+            return;
+        }
+        self.core.say(
+            "journal.gap",
+            "The audit journal fell behind and did not record some events",
+            false,
+            Some(format!("events_not_recorded={}", self.lost)),
+        );
+        self.lost = 0;
+        self.lost_said = Some(Instant::now());
     }
 
     /// Compare the book with the app's positions and report what changed. Neither is changed.
@@ -312,6 +326,7 @@ impl Worker {
     /// Finish and release the journal, which signs a final checkpoint.
     async fn close(&mut self) {
         self.settle().await;
+        self.say_losses();
         self.core.closing();
         self.session = None;
     }

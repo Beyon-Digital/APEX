@@ -18,10 +18,13 @@ mod tests;
 
 pub use status::{JournalState, JournalStatusDto};
 
+use apex_core::application::order_trade_manager::OrderTradeManager;
+use apex_core::domain::models::OrderSide;
 use apex_core::ports::audit::{OrderAuditEvent, OrderAuditSink};
 use apex_journal::Journal;
 use record::Observation;
 use serde_json::json;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
@@ -81,13 +84,18 @@ enum Message {
     /// This many events were lost here.
     Gap(u64),
     /// Answered once everything before it is on disk.
+    #[cfg(test)]
     Flush(SyncSender<()>),
     #[cfg(test)]
     Compare(Box<AppBook>, SyncSender<()>),
     #[cfg(test)]
-    Look(Box<dyn FnOnce(Option<&apex_oms::Oms>) + Send>),
+    Look(Look),
     Shutdown(SyncSender<()>),
 }
+
+/// A test's look at the shadow order manager.
+#[cfg(test)]
+type Look = Box<dyn FnOnce(Option<&apex_oms::Oms>) + Send>;
 
 #[derive(Default)]
 struct Live {
@@ -105,8 +113,10 @@ struct Core {
     failed: AtomicU64,
     app: OnceLock<tauri::AppHandle>,
     /// Reads the app's positions.
-    positions: OnceLock<Box<dyn Fn() -> AppBook + Send + Sync>>,
+    positions: OnceLock<PositionSource>,
 }
+
+type PositionSource = Box<dyn Fn() -> AppBook + Send + Sync>;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -269,7 +279,14 @@ impl Shadow {
         let shared = core.clone();
         let thread = std::thread::Builder::new()
             .name("apex-shadow".into())
-            .spawn(move || worker::run(shared, options, inbox));
+            .spawn(move || {
+                let watched = shared.clone();
+                let run = AssertUnwindSafe(move || worker::run(shared, options, inbox));
+                // A bug in here must not be silent. Callers carry on either way.
+                if catch_unwind(run).is_err() {
+                    watched.broke("the shadow thread panicked");
+                }
+            });
         if let Err(error) = thread {
             core.unavailable(&format!("the shadow thread could not start: {error}"));
         }
@@ -299,6 +316,7 @@ impl Shadow {
     }
 
     /// An event of the order trail, and whether the audit ledger took it.
+    #[cfg(test)]
     pub fn observe(&self, event: &OrderAuditEvent, ledger_recorded: bool) {
         self.observation(Observation::new(event.clone(), Some(ledger_recorded)));
     }
@@ -398,9 +416,47 @@ impl Shadow {
             .expect("the shadow thread did not answer")
     }
 
+    /// Compare against the positions of this order manager: the paper account, and the others
+    /// that may be sent orders while they are signed in.
+    pub fn watch_orders(&self, otm: &Arc<OrderTradeManager>) {
+        // Weak: the order manager holds the sink that holds this handle.
+        let otm = Arc::downgrade(otm);
+        self.watch_positions(move || {
+            let Some(otm) = otm.upgrade() else {
+                return AppBook {
+                    brokers: Vec::new(),
+                    positions: Vec::new(),
+                };
+            };
+            let mut brokers = otm.authenticated_broker_ids();
+            brokers.retain(|broker| apex_oms::ORDER_VENUES.contains(&broker.as_str()));
+            let positions = otm
+                .get_positions()
+                .into_iter()
+                .map(|position| AppPosition {
+                    quantity: match position.side {
+                        OrderSide::Buy => position.quantity,
+                        OrderSide::Sell => -position.quantity.abs(),
+                    },
+                    broker_id: position.broker_id,
+                    symbol: position.symbol.0,
+                })
+                .collect();
+            AppBook { brokers, positions }
+        });
+    }
+
     /// Where the app's positions are read from when it is time to compare. Set once.
     pub fn watch_positions(&self, source: impl Fn() -> AppBook + Send + Sync + 'static) {
         let _ = self.core.positions.set(Box::new(source));
+    }
+
+    /// Compare now with the positions the watched source reads.
+    #[cfg(test)]
+    pub fn compare_watched(&self) {
+        if let Some(read) = self.core.positions.get() {
+            self.compare_now(read());
+        }
     }
 
     /// Compare now, after everything offered so far.

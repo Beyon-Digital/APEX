@@ -73,7 +73,10 @@ fn a_difference_seen_twice_is_a_break_and_is_said_once() {
     let differs = || both(vec![app("paper", "AAPL", 5.0), app("paper", "MSFT", -1.0)]);
 
     shadow.compare_now(differs());
-    assert!(found(&shadow).is_empty(), "one sighting may be a fill in flight");
+    assert!(
+        found(&shadow).is_empty(),
+        "one sighting may be a fill in flight"
+    );
     shadow.compare_now(differs());
 
     let expected = vec![
@@ -90,7 +93,10 @@ fn a_difference_seen_twice_is_a_break_and_is_said_once() {
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(!said[0].ok);
     let details = said[0].details.as_deref().unwrap();
-    assert!(details.contains("AAPL") && details.contains("MSFT"), "{details}");
+    assert!(
+        details.contains("AAPL") && details.contains("MSFT"),
+        "{details}"
+    );
     assert_eq!(of_kind(&records(&dir), "oms.reconciled").len(), 1);
 }
 

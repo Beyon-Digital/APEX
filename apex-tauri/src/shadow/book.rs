@@ -47,11 +47,7 @@ impl Venue for ReplayVenue<'_> {
         self.answer.clone()
     }
 
-    async fn cancel(
-        &self,
-        _: &ClientOrderId,
-        _: Option<&VenueOrderId>,
-    ) -> Result<(), VenueError> {
+    async fn cancel(&self, _: &ClientOrderId, _: Option<&VenueOrderId>) -> Result<(), VenueError> {
         Err(VenueError::Refused("the shadow reaches no venue".into()))
     }
 
@@ -302,10 +298,24 @@ impl ShadowBook {
         &self.oms
     }
 
-    /// Whether an event can change the book, so that it may have to wait for the disk.
-    pub fn concerns(event: &str, venue: &str) -> bool {
+    /// Whether events of this venue feed the book.
+    pub fn concerns(venue: &str) -> bool {
         ORDER_VENUES.contains(&venue)
-            && !matches!(event, "cancel_requested" | "cancel_failed" | "modify_failed")
+    }
+
+    /// Whether applying an event can make the order manager write, and so wait for the disk.
+    pub fn may_write(event: &str) -> bool {
+        matches!(
+            event,
+            "broker_ack"
+                | "rejected"
+                | "outcome_unknown"
+                | "outcome_resolved"
+                | "status"
+                | "fill"
+                | "cancelled"
+                | "modified"
+        )
     }
 
     pub async fn apply(&mut self, observation: &Observation, actor: Actor) -> Result<(), String> {
