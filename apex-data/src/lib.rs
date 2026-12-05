@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod capture;
+mod catalog;
 mod csv_import;
 mod error;
 mod import;
@@ -18,6 +19,9 @@ mod sim;
 mod store;
 
 pub use capture::{CaptureOptions, CaptureWriter, Recovery};
+pub use catalog::{
+    Catalog, CatalogOptions, Gap, GapKind, Grade, InstrumentEntry, Quality, SourceEntry,
+};
 pub use csv_import::{
     read_csv, AmbiguousTime, BarColumns, BarTiming, CsvSpec, InstrumentFrom, Layout, SideColumn,
     Stamp, TimeFormat, TimeSpec, Zone,
