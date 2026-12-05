@@ -20,7 +20,7 @@ Rules that hold throughout:
 | Phase 2: Trade blotter, positions, order ticket | draft | #27 |
 | Safe position closing, by hand and from automations, strategies and the Copilot | drafts | #29, #32 |
 | Phase 2: Run area, watchlist, alerts | draft | #33 |
-| Backend confirmation before a live automation switches on | in progress | `fix/live-automation-confirm` |
+| Backend confirmation before a live automation switches on | draft; rules already on at upgrade stay on | #34 |
 | Phase 2: Build area, one page per strategy | in progress | `feat/phase2-build` |
 | Phase 2: ML job API, Research, Monitor, onboarding, Copilot streaming | not started | |
 | Phase P: bundled Python, resource layout, OS log folder | draft, CI green | #19 |
@@ -39,13 +39,14 @@ Rules that hold throughout:
 | Phase 8: wiring into the app and Python, replacing the old backtester | not started | |
 | Phase 9: ecosystem services, colocated gateway | later, needs the owner | |
 
-`integration/studio` combines #19 to #33. It passes format, lint and 1,593 Rust tests (6 ignored; #33 changes no Rust), the build, lint, bundle and design checks, and all 697 browser tests against the in-browser mock.
+`integration/studio` combines #19 to #34. Its code is that of #34's branch, which passed format, lint, 1,618 Rust tests (6 ignored), the build, lint, bundle and design checks, and all 714 browser tests against the in-browser mock.
 
-#25 to #33, apart from the green ones above, target `integration/base-N` snapshots so that each diff shows only its own work; CI does not run on them until they are pointed at `main`.
+#25 to #34, apart from the green ones above, target `integration/base-N` snapshots so that each diff shows only its own work; CI does not run on them until they are pointed at `main`.
 
-Suggested merge order: #19, #20, #22, #21, #23, #24, then #25, #26, #27, #28, #29, #30, #31, #32, #33, pointing each at `main` first and resolving the changelog.
+Suggested merge order: #19, #20, #22, #21, #23, #24, then #25, #26, #27, #28, #29, #30, #31, #32, #33, #34, pointing each at `main` first and resolving the changelog.
 
 ## Needs the owner
 
 - Apple and Windows signing certificates, and an updater key pair.
+- Deciding whether Python that the Copilot writes and runs in Agent mode needs a sandbox or an approval: today it can write the app's data folder.
 - Trying the desktop app by hand, and anything involving live broker orders.
