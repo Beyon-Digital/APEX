@@ -37,7 +37,7 @@ export const PANEL_DEFS: PanelDef[] = [
   { id: 'graph', title: 'Graph', w: 6, h: 12, minW: 3, minH: 8 },
   { id: 'analytics', title: 'Analytics', w: 6, h: 12, minW: 3, minH: 8 },
   { id: 'backtest', title: 'Backtest', w: 8, h: 14, minW: 4, minH: 8 },
-  { id: 'strategy', title: 'Strategy IDE', w: 8, h: 16, minW: 5, minH: 10 },
+  { id: 'strategy', title: 'Strategies', w: 8, h: 16, minW: 5, minH: 10 },
   { id: 'ml', title: 'ML workbench', w: 8, h: 14, minW: 5, minH: 10 },
   { id: 'data', title: 'Stored data', w: 6, h: 12, minW: 3, minH: 6 },
   { id: 'running', title: 'Running', w: 12, h: 12, minW: 4, minH: 6 },
@@ -202,8 +202,8 @@ export const PRESETS: Record<string, { label: string; tiles: TileItem[] }> = {
   build: {
     label: 'Build',
     tiles: [
-      tile('chart', 0, 0, 8, 12),
-      tile('strategy', 0, 12, 8, 12),
+      tile('chart', 0, 0, 8, 9),
+      tile('strategy', 0, 9, 8, 15),
       tile('copilot', 8, 0, 4, 24),
     ],
   },
@@ -222,7 +222,7 @@ export const PRESETS: Record<string, { label: string; tiles: TileItem[] }> = {
 export const AREA_DEFAULTS: Record<AreaId, TileItem[]> = {
   get trade() { return tradingTiles(); },
   research: PRESETS.research.tiles,
-  build: [tile('strategy', 0, 0, 12, 16), tile('backtest', 0, 16, 12, 14)],
+  build: [tile('strategy', 0, 0, 12, 24)],
   run: [tile('running', 0, 0, 12, 12), tile('automations', 0, 12, 7, 14), tile('positions', 7, 12, 5, 14), tile('blotter', 0, 26, 12, 10)],
   monitor: [tile('activity', 0, 0, 6, 14), tile('health', 6, 0, 6, 14), tile('blotter', 0, 14, 12, 10)],
 };

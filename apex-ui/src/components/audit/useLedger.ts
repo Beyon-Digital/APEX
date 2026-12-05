@@ -29,7 +29,8 @@ export function useVersionHistory(kind: VersionedKind, id: string, enabled = tru
   return { versions, loading, error, reload };
 }
 
-/** Objects of one kind that are currently deleted (their history is kept and they can be restored). */
+/** Objects of one kind that are currently deleted (their history is kept and they can be restored).
+ * A name that a rename left behind is not one: that object lives on under its new name. */
 export function useDeletedObjects(kind: VersionedKind, enabled: boolean) {
   const activityVersion = useArtifactStore((s) => s.activityVersion);
   const [objects, setObjects] = useState<VersionedObjectDto[]>([]);
@@ -41,7 +42,7 @@ export function useDeletedObjects(kind: VersionedKind, enabled: boolean) {
     if (!enabled) return;
     let stale = false;
     ledgerObjects(kind, true)
-      .then((list) => { if (!stale) { setObjects(list.filter((o) => o.deleted)); setError(null); } })
+      .then((list) => { if (!stale) { setObjects(list.filter((o) => o.deleted && !o.renamed_to)); setError(null); } })
       .catch((e) => { if (!stale) setError(errorText(e)); });
     return () => { stale = true; };
   }, [kind, enabled, tick, activityVersion]);

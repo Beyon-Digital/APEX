@@ -1008,7 +1008,8 @@ export interface VersionDto {
   /** 1, 2, 3... within this object. */
   version: number;
   /** "external" = the file was changed outside APEX and was picked up as a new version. */
-  action: 'create' | 'update' | 'delete' | 'restore' | 'external';
+  /** "rename": the first version under a new name, continuing a version of the old one. */
+  action: 'create' | 'update' | 'delete' | 'restore' | 'external' | 'rename';
   actor: ActivityActor | 'external';
   ts: string;
   /** SHA-256 of the content; null for a delete marker. */
@@ -1040,6 +1041,8 @@ export interface VersionedObjectDto {
   head_version: number;
   /** The current state is a delete marker. The history is still readable and the object can be restored. */
   deleted: boolean;
+  /** Set when the delete marker is what a rename left: the object lives on under this name. */
+  renamed_to?: string;
   versions: number;
   created_at: string;
   updated_at: string;
@@ -1210,4 +1213,36 @@ export interface AdapterCapabilities {
   execution: { simulated: boolean; order_types: string[]; time_in_force: 'day'[]; order_fields: OrderFieldDto[] } | null;
   shorting: { supported: boolean; enabled: boolean };
   live_order_entry: { allowed: boolean; blocked_reason: string | null };
+}
+
+// ── One strategy's record ────────────────────────────────────────────
+
+/** One thing the activity log holds about a strategy. */
+export interface StrategyEventDto {
+  id: string;
+  ts: string;
+  actor: string;
+  /** "strategy.backtest" | "strategy.start" | "strategy.stop" | "strategy.rename" | "strategy.delete" | "strategy.restore" */
+  action: string;
+  ok: boolean;
+  summary: string;
+  details: string | null;
+  /** The name the strategy had when this was recorded. */
+  strategy_id: string;
+  /** The version and content hash that ran, where the entry says. */
+  version: number | null;
+  hash: string | null;
+  /** For a session: the broker, and "paper" or "live". */
+  broker_id: string | null;
+  mode: 'paper' | 'live' | null;
+}
+
+export interface StrategyRecordDto {
+  path: string;
+  /** Every version, newest first, following the strategy back through its earlier names. */
+  versions: VersionDto[];
+  /** Newest first. */
+  events: StrategyEventDto[];
+  /** There was more in the activity log than was read. */
+  truncated: boolean;
 }

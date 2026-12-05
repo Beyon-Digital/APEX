@@ -167,6 +167,37 @@ impl VersionRecord {
     }
 }
 
+// ── Renames ───────────────────────────────────────────────────────────
+
+// An object's id is its path, and records are never rewritten, so a rename is two records that
+// point at each other: the new name begins with action "rename" saying which version it continues,
+// and the old name ends with a delete marker saying where it went.
+
+/// Start of the summary of the first record under a new name.
+pub const RENAMED_FROM: &str = "Renamed from ";
+/// Start of the summary of the delete marker left on the old name.
+pub const RENAMED_TO: &str = "Renamed to ";
+
+/// The name and version a "rename" record continues.
+pub fn rename_source(record: &VersionRecord) -> Option<(String, u32)> {
+    if record.action != "rename" {
+        return None;
+    }
+    let (id, version) = record
+        .summary
+        .strip_prefix(RENAMED_FROM)?
+        .rsplit_once(" version ")?;
+    Some((id.to_string(), version.parse().ok()?))
+}
+
+/// Where the object went, when this record is the delete marker a rename left behind.
+pub fn renamed_to(record: &VersionRecord) -> Option<&str> {
+    record
+        .is_tombstone()
+        .then(|| record.summary.strip_prefix(RENAMED_TO))
+        .flatten()
+}
+
 /// One entry of an event stream. Serializes flat: `{seq, ts, prev_hash, hash, ...payload}`, which is
 /// the shape of the TypeScript `OrderEventDto` for the "orders" stream.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -186,6 +217,9 @@ pub struct ObjectSummary {
     pub object_id: String,
     pub head_version: u32,
     pub deleted: bool,
+    /// Set when the delete marker is what a rename left: the object lives on under this name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub renamed_to: Option<String>,
     pub versions: u32,
     pub created_at: String,
     pub updated_at: String,
@@ -921,6 +955,7 @@ impl Ledger {
                     object_id: id.clone(),
                     head_version: head.version,
                     deleted: head.is_tombstone(),
+                    renamed_to: renamed_to(head).map(String::from),
                     versions: ix.len() as u32,
                     created_at: first.ts.clone(),
                     updated_at: head.ts.clone(),

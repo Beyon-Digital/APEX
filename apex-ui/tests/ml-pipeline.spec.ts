@@ -75,7 +75,7 @@ test.describe('Custom ML Pipeline Execution', () => {
 
   test('should run a strategy backtest and display metrics', async ({ page }) => {
     await page.getByTestId('strategy-backtest-setup').click();
-    const backtestButton = page.getByTestId('run-backtest');
+    const backtestButton = page.getByTestId('backtest-run');
     await backtestButton.click();
 
     const backtestResults = page.getByTestId('backtest-results');
@@ -109,7 +109,8 @@ test.describe('Custom ML Pipeline Execution', () => {
 
 test('backtest inputs explain validation and identify stale results', async ({ page }) => {
   await page.goto('/');
-  await page.getByTestId('tab-backtest').click();
+  await page.getByTestId('tab-strategy').click();
+  await page.getByTestId('strategy-backtest-setup').click();
   const run = page.getByTestId('backtest-run');
   await expect(run).toBeEnabled();
   await page.getByTestId('backtest-quantity').fill('0');

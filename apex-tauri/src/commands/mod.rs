@@ -34,6 +34,7 @@ pub mod scanner;
 pub mod settings;
 pub mod signal_policy;
 pub mod strategy;
+pub mod strategy_manage;
 pub mod vault;
 pub mod versioned_files;
 

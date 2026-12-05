@@ -114,6 +114,101 @@ fn sessions() -> &'static Sessions {
     SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// The strategy a session key names, spelled as the ledger knows it.
+fn session_strategy(paths: &python_runtime::RuntimePaths, key: &str) -> String {
+    normalize_strategy_path(key, paths)
+        .map(|full| super::strategy::strategy_id(paths, &full))
+        .unwrap_or_else(|_| super::copilot_tools::audit::strategy_target(key))
+}
+
+/// Run `op` on strategy files only while none of `ids` has a session, starting and stopping ones
+/// included. No session can start while it runs. `doing` names the refused action ("delete").
+pub(crate) fn while_not_running<T>(
+    paths: &python_runtime::RuntimePaths,
+    ids: &[&str],
+    doing: &str,
+    op: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    // Read first: registering a session locks the details before the sessions.
+    let brokers: HashMap<String, String> = session_details()
+        .into_iter()
+        .map(|s| (s.path, s.broker_id))
+        .collect();
+    let map = sessions().lock().map_err(|e| e.to_string())?;
+    for key in map.keys().filter(|k| !k.starts_with("symbol:")) {
+        let id = session_strategy(paths, key);
+        if ids.contains(&id.as_str()) {
+            let on = brokers
+                .get(key)
+                .map(|b| format!(" on {b}"))
+                .unwrap_or_default();
+            return Err(format!(
+                "{id} has a running session{on}. Stop it and wait for it to finish, then {doing} it."
+            ));
+        }
+    }
+    op()
+}
+
+/// Act as a session of `key` until dropped.
+#[cfg(test)]
+pub(crate) fn pretend_running(key: &str) -> impl Drop {
+    struct Running(String);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            if let Ok(mut map) = sessions().lock() {
+                map.remove(&self.0);
+            }
+        }
+    }
+    let (tx, _) = watch::channel(false);
+    sessions().lock().unwrap().insert(key.to_string(), tx);
+    Running(key.to_string())
+}
+
+// The summaries a session writes to the activity log. The strategy page reads the broker back from
+// them (see [`broker_in_summary`]), so they are written in one place.
+
+pub(crate) fn started_summary(
+    path: &str,
+    symbol: &str,
+    timeframe: &str,
+    broker_id: &str,
+    quantity: f64,
+) -> String {
+    let label = if broker_id == "paper" {
+        "PAPER"
+    } else {
+        "LIVE"
+    };
+    format!("Started {path}: {symbol} {timeframe} on {broker_id} ({label}), quantity {quantity}")
+}
+
+fn stopped_summary(path: &str, symbol: &str, broker_id: &str, orders: u32) -> String {
+    format!("Stopped {path} ({symbol} on {broker_id}, {orders} orders)")
+}
+
+fn failed_summary(path: &str, symbol: &str, broker_id: &str) -> String {
+    format!("Session of {path} ended with an error ({symbol} on {broker_id})")
+}
+
+fn not_started_summary(path: &str, broker_id: &str) -> String {
+    format!("Could not start {path} on {broker_id}")
+}
+
+/// The broker a `strategy.start` or `strategy.stop` summary names, if it names one.
+pub(crate) fn broker_in_summary(action: &str, summary: &str) -> Option<String> {
+    if !matches!(action, "strategy.start" | "strategy.stop") {
+        return None;
+    }
+    let (_, rest) = summary.rsplit_once(" on ")?;
+    let broker: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    (!broker.is_empty()).then_some(broker)
+}
+
 /// Snapshot of a strategy session, for the UI and the AI copilot.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SessionInfo {
@@ -386,12 +481,9 @@ pub async fn run(
             .unwrap_or_else(|| ("?".into(), "paper".into(), 0));
         let provenance = session_provenance(&path, &run_started).map(|p| p.details("strategy"));
         let (summary, details) = match &result {
-            Ok(_) => (
-                format!("Stopped {path} ({symbol} on {broker}, {orders} orders)"),
-                provenance,
-            ),
+            Ok(_) => (stopped_summary(&path, &symbol, &broker, orders), provenance),
             Err(error) => (
-                format!("Session of {path} ended with an error ({symbol} on {broker})"),
+                failed_summary(&path, &symbol, &broker),
                 Some(match provenance {
                     Some(p) => format!("{error} | {p}"),
                     None => error.clone(),
@@ -413,7 +505,7 @@ pub async fn run(
             .get("broker_id")
             .and_then(Value::as_str)
             .unwrap_or("paper");
-        let summary = format!("Could not start {path} on {broker}");
+        let summary = not_started_summary(&path, broker);
         crate::activity::record_info(
             state,
             actor,
@@ -461,6 +553,10 @@ async fn run_session(
         let mut map = sessions().lock().map_err(|e| e.to_string())?;
         if map.contains_key(&path) {
             return Err("This strategy already has a running session".into());
+        }
+        // Checked under the same lock a rename or delete holds, so neither can slip in between.
+        if !full_path.is_file() {
+            return Err(format!("Strategy file not found: {path}"));
         }
         map.insert(path.clone(), tx);
     }
@@ -1123,7 +1219,7 @@ async fn run_inner(
         "strategy.start",
         "strategy",
         path,
-        &format!("Started {path}: {symbol} {tf} on {broker_id} ({label}), quantity {quantity}"),
+        &started_summary(path, &symbol, tf, broker_id, quantity),
         true,
         provenance.as_ref().map(|p| p.details("strategy")),
     );

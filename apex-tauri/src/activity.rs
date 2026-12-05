@@ -177,6 +177,13 @@ fn dto_of(event: crate::ledger::EventRecord) -> Option<ActivityDto> {
     serde_json::from_value(value).ok()
 }
 
+/// What a reader can choose entries by.
+pub struct EntryKey<'a> {
+    pub kind: &'a str,
+    pub action: &'a str,
+    pub target_id: &'a str,
+}
+
 /// Newest entries first, optionally filtered by kind and/or target, from a ledger plus any legacy
 /// files that are still waiting to be imported.
 pub fn read_from(
@@ -186,15 +193,27 @@ pub fn read_from(
     kind: Option<&str>,
     target_id: Option<&str>,
 ) -> Vec<ActivityDto> {
+    read_where(ledger, legacy_dir, limit, &|entry| {
+        kind.map(|k| entry.kind == k).unwrap_or(true)
+            && target_id.map(|t| entry.target_id == t).unwrap_or(true)
+    })
+}
+
+/// [`read_from`] with any choice of entries.
+pub fn read_where(
+    ledger: Option<&Ledger>,
+    legacy_dir: &Path,
+    limit: usize,
+    matches: &dyn Fn(EntryKey) -> bool,
+) -> Vec<ActivityDto> {
     let limit = limit.clamp(1, 1000);
-    let matches = |kind_: &str, target: &str| {
-        kind.map(|k| kind_ == k).unwrap_or(true) && target_id.map(|t| target == t).unwrap_or(true)
-    };
     let filter = |v: &serde_json::Value| {
-        matches(
-            v.get("kind").and_then(|x| x.as_str()).unwrap_or(""),
-            v.get("target_id").and_then(|x| x.as_str()).unwrap_or(""),
-        )
+        let text = |key: &str| v.get(key).and_then(|x| x.as_str()).unwrap_or("");
+        matches(EntryKey {
+            kind: text("kind"),
+            action: text("action"),
+            target_id: text("target_id"),
+        })
     };
     let from_stream: Vec<ActivityDto> = ledger
         .map(|l| l.read_events(STREAM, &filter, limit))
@@ -221,7 +240,13 @@ pub fn read_from(
     all.sort_by_key(when);
     all.reverse();
     all.into_iter()
-        .filter(|e| matches(&e.kind, &e.target_id))
+        .filter(|e| {
+            matches(EntryKey {
+                kind: &e.kind,
+                action: &e.action,
+                target_id: &e.target_id,
+            })
+        })
         .take(limit)
         .collect()
 }
