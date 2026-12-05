@@ -13,6 +13,18 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 - A working order's quantity or limit price can be changed; a live change needs live trading armed and is reviewed first.
 - "Cancel all" cancels the working orders shown, one at a time, after listing them, and reports each that could not be cancelled. It does not halt trading.
 
+### Added (trade: positions)
+- Positions are on the same grid, with the last price (marked when old), value in the instrument's currency, side in words and the broker.
+- A position can be closed with a market order that is previewed and confirmed first. A live close needs the broker's extra fields chosen by hand, live trading armed and a confirmation that still holds; a change in the position voids the preview.
+
+### Changed (trade: layout)
+- In windows narrower than 1280px the order ticket and positions beside the chart are wider.
+
+### Fixed (trade: positions)
+- A held symbol that is not on the watchlist is subscribed, so it has a price.
+- A failed read of positions is reported with a way to try again instead of leaving the panel empty.
+- Order events from different brokers with the same order id no longer overwrite each other.
+
 ### Added (packaging)
 - Release installers ship their own CPython 3.12 for running strategies and backtests, fetched at a pinned python-build-standalone release and checked against pinned SHA-256 sums by `scripts/fetch-python.sh`. ML training and scoring still need an interpreter with the `apex-python` dependencies, named in `APEX_ML_PYTHON_PATH`.
 

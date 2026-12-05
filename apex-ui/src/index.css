@@ -51,9 +51,23 @@ html, body, #root {
     outline-offset: 2px !important;
 }
 
-/* A grid row's ring is drawn inside it: outside, the scrolling box would clip it. */
+/* A grid row's ring is drawn inside its cells: an outline round the row is painted over by the
+   pinned cells and clipped by the scrolling box. The transparent outline shows in forced colours. */
 tr.data-grid-row:focus-visible:not(.monaco-editor *) {
+    outline-color: transparent !important;
     outline-offset: -2px !important;
+}
+
+tr.data-grid-row:focus-visible > td {
+    box-shadow: inset 0 2px 0 var(--accent), inset 0 -2px 0 var(--accent);
+}
+
+tr.data-grid-row:focus-visible > td:first-child {
+    box-shadow: inset 2px 0 0 var(--accent), inset 0 2px 0 var(--accent), inset 0 -2px 0 var(--accent);
+}
+
+tr.data-grid-row:focus-visible > td:last-child {
+    box-shadow: inset -2px 0 0 var(--accent), inset 0 2px 0 var(--accent), inset 0 -2px 0 var(--accent);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -70,7 +70,8 @@ export function useOrderStream() {
           // Merge into the live store — event payloads must not clobber rows
           // seeded by the orders poller/initial fetch.
           const current = useOrderStore.getState().openOrders;
-          const idx = current.findIndex((o) => o.id === event.payload.id);
+          // Order ids can repeat between brokers.
+          const idx = current.findIndex((o) => o.id === event.payload.id && o.broker_id === event.payload.broker_id);
           const next = [...current];
           if (idx >= 0) {
             next[idx] = event.payload;
@@ -96,7 +97,7 @@ export function useOrderStream() {
  * Subscribe to position update events from Tauri.
  */
 export function usePositionStream() {
-  const setPositions = useOrderStore((s) => s.setPositions);
+  const applyPosition = useOrderStore((s) => s.applyPosition);
   const unlistenRef = useRef<UnlistenFn | null>(null);
 
   useEffect(() => {
@@ -108,16 +109,7 @@ export function usePositionStream() {
       try {
         const { listen } = await import('@tauri-apps/api/event');
         const unlisten = await listen<PositionDto>('position-update', (event) => {
-          if (!mounted || !event.payload?.symbol) return;
-          const current = useOrderStore.getState().positions;
-          const idx = current.findIndex((p) => p.symbol === event.payload.symbol && p.broker_id === event.payload.broker_id);
-          const next = [...current];
-          if (idx >= 0) {
-            next[idx] = event.payload;
-          } else {
-            next.push(event.payload);
-          }
-          setPositions(next.filter((position) => position.quantity !== 0));
+          if (mounted && event.payload?.symbol) applyPosition(event.payload);
         });
         unlistenRef.current = unlisten;
       } catch {
@@ -129,7 +121,7 @@ export function usePositionStream() {
       mounted = false;
       unlistenRef.current?.();
     };
-  }, [setPositions]);
+  }, [applyPosition]);
 }
 
 /**

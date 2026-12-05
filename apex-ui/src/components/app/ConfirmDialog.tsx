@@ -69,7 +69,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             <AlertDialog.Cancel asChild>
               <Button ref={cancelRef} disabled={busy} data-testid={testIds?.cancel ?? 'confirm-cancel'}>{cancelLabel}</Button>
             </AlertDialog.Cancel>
-            <Button variant={dangerous ? 'danger' : 'primary'} disabled={busy || confirmDisabled} onClick={onConfirm} data-testid={testIds?.confirm ?? 'confirm-accept'}>
+            {/* The second click of a double click is not a second decision. */}
+            <Button variant={dangerous ? 'danger' : 'primary'} disabled={busy || confirmDisabled} onClick={(event) => { if (event.detail <= 1) onConfirm(); }} data-testid={testIds?.confirm ?? 'confirm-accept'}>
               {confirmLabel}
             </Button>
           </div>

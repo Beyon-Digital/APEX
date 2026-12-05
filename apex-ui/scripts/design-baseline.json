@@ -254,9 +254,6 @@
     "uppercase": 2,
     "rawControl": 11
   },
-  "src/components/trading/PositionsPanel.tsx": {
-    "arbitrary": 3
-  },
   "src/components/trading/Watchlist.tsx": {
     "arbitrary": 8,
     "rawControl": 3

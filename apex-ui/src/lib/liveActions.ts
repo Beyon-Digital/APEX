@@ -1,9 +1,19 @@
-import { getRiskStatus, killSwitch, setLiveArmed } from './tauri';
+import { getLiveStatus, getRiskStatus, killSwitch, setLiveArmed } from './tauri';
 import { useLiveStore } from '../stores/liveStore';
 import { useNotificationStore } from '../stores/notificationStore';
 import { useRiskStore } from '../stores/riskStore';
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** Read the live safeguards now rather than at the next poll. A failed read changes nothing. */
+export async function refreshLiveStatus(): Promise<void> {
+  try {
+    const status = await getLiveStatus();
+    if (typeof status?.armed === 'boolean') useLiveStore.getState().setStatus(status);
+  } catch {
+    // the poll tries again
+  }
+}
 
 /** Disarming never asks: it only makes things safer. */
 export async function disarmLive(): Promise<void> {

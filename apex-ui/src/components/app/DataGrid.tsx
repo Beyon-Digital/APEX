@@ -62,6 +62,13 @@ const ACTION_PX = 24;
 const cell = 'h-7 border-b border-border px-2 py-0 align-middle';
 const pinnedCell = 'bg-surface group-hover:bg-surface-2 group-focus-within:bg-surface-2';
 
+/** Centred while there is room, and scrolled from the top when there is not. */
+const Centred: React.FC<{ children: React.ReactNode; testId?: string }> = ({ children, testId }) => (
+  <div className="flex min-h-0 flex-1 overflow-auto p-2" data-testid={testId}>
+    <div className="m-auto flex flex-col items-center gap-2 text-center">{children}</div>
+  </div>
+);
+
 /**
  * The grid for market data: sorted by TanStack Table, only the rows in view drawn by TanStack
  * Virtual. One row is in the tab order; arrows, Home, End and Page keys move it.
@@ -158,18 +165,18 @@ export function DataGrid<T>({
 
   if (error && rows.length === 0 && !loading) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto p-4 text-center">
+      <Centred>
         <p role="alert" className="max-w-reading break-words text-sm text-danger">Could not load {label.toLowerCase()}: {error}</p>
         <Button size="compact" onClick={onRetry}>Try again</Button>
-      </div>
+      </Centred>
     );
   }
   if (!loading && rows.length === 0) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto p-4 text-center" data-testid="grid-empty">
+      <Centred testId="grid-empty">
         <p className="text-sm text-text-2">{empty.message}</p>
         <Button size="compact" onClick={empty.onAction}>{empty.actionLabel}</Button>
-      </div>
+      </Centred>
     );
   }
 

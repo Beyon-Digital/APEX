@@ -34,7 +34,7 @@ export const OrderBlotter: React.FC = () => {
   const shown = useMemo(() => filterOrders(orders, filters), [orders, filters]);
   const filtering = (Object.keys(NO_FILTERS) as (keyof typeof NO_FILTERS)[]).some((key) => filters[key] !== NO_FILTERS[key]);
   const working = shown.filter(isWorking);
-  const columns = orderColumns(access);
+  const columns = orderColumns(shown, access);
   const brokers = [...new Set([...orders.map((o) => o.broker_id), ...(filters.broker === 'all' ? [] : [filters.broker]), ...connections.filter((c) => c.execution_available || c.mode === 'paper').map((c) => c.broker_id)])]
     .map((id) => ({ id, name: access(id).name }));
 

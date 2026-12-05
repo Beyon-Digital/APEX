@@ -1,57 +1,73 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
+import { LogOut } from 'lucide-react';
+import { usePositionQuotes } from '../../hooks/usePositionQuotes';
+import { useBrokerAccess } from '../../lib/brokerAccess';
+import { sessionBlock } from '../../lib/orderRequest';
+import { positionKey, refreshPositions } from '../../lib/positions';
+import type { PositionDto } from '../../lib/types';
 import { useOrderStore } from '../../stores/orderStore';
-import { PnlValue } from '../common/PnlValue';
-import { formatPrice, formatQuantity } from '../../lib/format';
+import { useTicketStore } from '../../stores/ticketStore';
+import { DataGrid, type RowAction } from '../app/DataGrid';
+import { ClosePositionDialog } from './ClosePositionDialog';
+import { positionColumns } from './positionColumns';
 
 export const PositionsPanel: React.FC = () => {
   const positions = useOrderStore((s) => s.positions);
+  const read = useOrderStore((s) => s.positionsRead);
+  const error = useOrderStore((s) => s.positionsError);
+  const access = useBrokerAccess();
+  const showTicket = useTicketStore((s) => s.show);
+  const [closing, setClosing] = useState<PositionDto | null>(null);
+
+  const rows = useMemo(() => positions.filter((p) => p.quantity !== 0), [positions]);
+  const symbols = useMemo(() => [...new Set(rows.map((p) => p.symbol))], [rows]);
+  const quotes = usePositionQuotes(symbols);
+
+  const actions = (position: PositionDto): RowAction[] => {
+    const broker = access(position.broker_id);
+    // A missing session token does not disable the button: the dialog says what to do about it.
+    return [{
+      id: 'close',
+      label: `Close ${position.symbol} position`,
+      icon: <LogOut size={16} strokeWidth={1.5} aria-hidden="true" />,
+      testId: `position-close-${position.broker_id}-${position.symbol}`,
+      disabled: Boolean(broker.blocked),
+      reason: broker.blocked ?? sessionBlock(broker) ?? undefined,
+      onSelect: () => setClosing(position),
+    }];
+  };
 
   return (
-    <div className="flex flex-col h-full" data-testid="positions-panel">
-      <div className="flex items-center justify-between border-b border-[var(--border-color)] px-4 py-3">
-        <span className="text-sm font-semibold text-text-primary">Positions</span>
-        <span className="text-xs text-text-muted">{positions.length} open</span>
+    <div className="flex h-full min-h-0 flex-col" data-testid="positions-panel">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
+        <h2 className="text-sm font-semibold text-text">Positions</h2>
+        <span className="text-xs tabular-nums text-text-3">{!read && rows.length === 0 ? (error ? 'Unavailable' : 'Loading') : `${rows.length} open`}</span>
       </div>
-      <div className="flex-1 overflow-auto">
-        {positions.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center px-4 text-center">
-            <p className="text-sm text-text-secondary">No open positions</p>
-            <p className="mt-1 text-xs text-text-muted">Open holdings will appear here.</p>
-          </div>
-        ) : (
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-[var(--border-color)] text-xs text-text-muted">
-                <th className="px-3 py-1.5 text-left font-normal">Symbol</th>
-                <th className="px-3 py-1.5 text-right font-normal">Qty</th>
-                <th className="px-3 py-1.5 text-right font-normal">Avg</th>
-                <th className="px-3 py-1.5 text-right font-normal">P&L</th>
-              </tr>
-            </thead>
-            <tbody>
-              {positions.map((pos) => (
-                <tr key={`${pos.broker_id}:${pos.symbol}`} className="border-b border-[var(--border-color)] hover:bg-surface-2" data-testid={`position-${pos.symbol}`}>
-                  <td className="px-3 py-2 font-mono text-sm" data-testid="position-row">
-                    <span className={pos.side === 'Buy' ? 'text-bull' : 'text-bear'}>
-                      {pos.side === 'Buy' ? '▲' : '▼'}
-                    </span>{' '}
-                    {pos.symbol}
-                  </td>
-                  <td className="px-3 py-2 font-mono text-sm text-right" data-numeric>
-                    {formatQuantity(pos.quantity)}
-                  </td>
-                  <td className="px-3 py-2 font-mono text-sm text-right" data-numeric>
-                    {formatPrice(pos.avg_price, pos.symbol)}
-                  </td>
-                  <td className="px-3 py-1.5 text-right">
-                    <PnlValue value={pos.pnl} className="text-sm" />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <DataGrid
+        label="Positions"
+        columns={positionColumns(rows, access, quotes)}
+        rows={rows}
+        rowKey={positionKey}
+        rowTestId="position-row"
+        rowAttributes={(position) => ({ 'data-position': positionKey(position) })}
+        loading={!read && !error}
+        error={error}
+        onRetry={() => void refreshPositions()}
+        empty={{ message: 'No open positions.', actionLabel: 'Place an order', onAction: showTicket }}
+        actions={actions}
+        actionSlots={1}
+        onActivate={(position) => { if (!access(position.broker_id).blocked) setClosing(position); }}
+        initialSorting={[{ id: 'symbol', desc: false }]}
+      />
+      {closing && (
+        <ClosePositionDialog
+          key={positionKey(closing)}
+          position={closing}
+          current={rows.find((p) => positionKey(p) === positionKey(closing))}
+          access={access(closing.broker_id)}
+          onClose={() => setClosing(null)}
+        />
+      )}
     </div>
   );
 };
