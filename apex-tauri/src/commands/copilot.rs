@@ -1081,7 +1081,8 @@ async fn exec_tool(
             let positions = state.otm.get_positions();
             Ok(
                 json!({"count": positions.len(), "positions": positions.iter().map(|p| {
-                json!({"symbol": p.symbol.0, "quantity": p.quantity,
+                json!({"symbol": p.symbol.0, "broker_id": p.broker_id, "product": p.product,
+                       "side": format!("{:?}", p.side), "quantity": p.quantity,
                        "avg_price": p.avg_price, "pnl": p.pnl, "pnl_pct": p.pnl_pct})
             }).collect::<Vec<_>>()}),
             )

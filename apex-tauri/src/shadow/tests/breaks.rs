@@ -66,6 +66,21 @@ fn matching_positions_are_no_break() {
 }
 
 #[test]
+fn products_that_cancel_each_other_out_are_no_break_against_a_flat_book() {
+    let dir = Temp::new("offset");
+    let shadow = start(&dir);
+    for _ in 0..3 {
+        shadow.compare_now(both(vec![
+            app("zerodha", "RELIANCE.NS", 10.0),
+            app("zerodha", "RELIANCE.NS", -10.0),
+        ]));
+    }
+    assert!(found(&shadow).is_empty(), "{:?}", found(&shadow));
+    assert_eq!(shadow.status().failed_events, 0);
+    stop(&shadow);
+}
+
+#[test]
 fn a_difference_seen_twice_is_a_break_and_is_said_once() {
     let dir = Temp::new("break");
     let shadow = start(&dir);

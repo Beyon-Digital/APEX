@@ -10,7 +10,7 @@ use crate::broker_runtime::{
 use crate::commands::python_runtime::RuntimePaths;
 use crate::config::CopilotConfig;
 use crate::config::{AppConfig, StorageBackendKind};
-use crate::live_guard::LiveTradingGuard;
+use crate::live_guard::{LiveTradingGuard, OrderSlot};
 use crate::vault::Vault;
 use anyhow::{anyhow, Result};
 use apex_adapters::execution::paper_trading::PaperTradingAdapter;
@@ -39,6 +39,8 @@ use crate::quote_batches::{forward_quote_batches, QUOTE_BATCH_INTERVAL};
 use crate::shadow::{Shadow, ShadowOptions, ShadowSink};
 use apex_core::ports::audit::OrderAuditEvent;
 use apex_core::ports::execution::OutcomeUnknown;
+
+mod close;
 
 /// How a live order was authorised.
 pub enum LiveAuth<'a> {
@@ -768,7 +770,19 @@ impl AppState {
                 return Err(reason);
             }
         };
-        match self.otm.submit_order_with(order, broker_id, ctx).await {
+        let sent = self.otm.submit_order_with(order, broker_id, ctx).await;
+        self.settle_live_submission(sent, slot, broker_id).await
+    }
+
+    /// What follows sending a live order: it is cancelled if live trading was stopped while it
+    /// was on its way, and a refused one gives back its place in the day's budget.
+    async fn settle_live_submission(
+        &self,
+        sent: Result<apex_core::domain::models::OrderId>,
+        slot: OrderSlot<'_>,
+        broker_id: &str,
+    ) -> std::result::Result<apex_core::domain::models::OrderId, String> {
+        match sent {
             Ok(id) => {
                 // The order was past the checks when the user pulled the plug (kill
                 // switch, disarm, or a risk halt). It is now at the broker, so cancel it.
@@ -793,6 +807,49 @@ impl AppState {
                 Err(error.to_string())
             }
         }
+    }
+
+    /// What a preview says about an order: its estimated value, and for a live broker what
+    /// stands in the way of sending it.
+    pub(crate) fn preview_checks(
+        &self,
+        broker_id: &str,
+        order: &apex_core::domain::models::NewOrderRequest,
+    ) -> (Option<f64>, Vec<String>) {
+        let reference = order.price.or(order.stop_price).or_else(|| {
+            self.aggregator
+                .get_cached_quote(&order.symbol.0)
+                .map(|q| q.last)
+        });
+        let estimated_value = reference.map(|price| price * order.quantity);
+
+        let mut warnings = Vec::new();
+        if broker_id != "paper" {
+            if !self.live_guard.is_armed() {
+                warnings.push("Live trading is not armed.".to_string());
+            }
+            if order.quantity > self.live_guard.max_qty_per_order() {
+                warnings.push(format!(
+                    "Quantity exceeds the live per-order limit of {}.",
+                    self.live_guard.max_qty_per_order()
+                ));
+            }
+            if self.live_guard.orders_today() >= self.live_guard.max_orders_per_day() {
+                warnings.push("Daily live order limit reached.".to_string());
+            }
+            if self.risk.is_halted() {
+                warnings.push("Trading is halted by the risk engine.".to_string());
+            }
+            if estimated_value.is_none() {
+                warnings.push("No live quote; order value cannot be estimated.".to_string());
+            }
+        }
+        (estimated_value, warnings)
+    }
+
+    /// Whether what a preview found still allows a live confirmation to be issued.
+    pub(crate) fn confirmable(warnings: &[String]) -> bool {
+        warnings.iter().all(|w| w.starts_with("No live quote"))
     }
 
     /// Change a working order. Live modifications are gated like new orders: they

@@ -147,7 +147,7 @@ async fn the_app_starts_and_trades_when_the_journal_cannot_be_opened() {
     let id = buy(&state, 2.0).await.expect("and trades");
 
     assert!(!id.0.is_empty());
-    assert_eq!(state.otm.position("paper", "AAPL").unwrap().quantity, 2.0);
+    assert_eq!(state.otm.signed_quantity("paper", "AAPL"), 2.0);
     state.shadow.flush();
     let status = state.shadow.status();
     assert_eq!(status.state, JournalState::Failed, "{status:?}");

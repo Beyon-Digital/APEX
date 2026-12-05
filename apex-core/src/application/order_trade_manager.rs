@@ -8,11 +8,14 @@ use tracing::{error, info, warn};
 use crate::bus::message_bus::{BusMessage, MessageBus, Topic};
 use crate::domain::models::*;
 use crate::ports::audit::{AuditContext, OrderAuditEvent, OrderAuditSink};
-use crate::ports::execution::{ExecutionPort, OutcomeUnknown};
+use crate::ports::execution::{ExecutionPort, ListedOrder, OutcomeUnknown};
 use crate::ports::market_data::AdapterHealth;
 use crate::ports::storage::StoragePort;
 
 use super::risk_engine::{Exposure, RiskEngine, RiskVerdict};
+
+mod close;
+pub use close::PlannedClose;
 
 /// Paper orders exist only in memory for the current session. Mark any
 /// previously journaled open orders cancelled before accepting new orders.
@@ -92,10 +95,50 @@ pub fn start_order_journal(bus: &MessageBus, storage: Arc<dyn StoragePort>) {
     });
 }
 
-/// Position map key: positions are tracked per broker so a paper position and a
-/// live position in the same symbol never overwrite each other.
-fn position_key(broker_id: &str, symbol: &str) -> String {
-    format!("{broker_id}|{symbol}")
+/// Position map key: positions are tracked per broker, exchange and product, so a paper
+/// position and a live one in the same symbol never overwrite each other, nor do a delivery and
+/// an intraday position at one broker.
+fn position_key(
+    broker_id: &str,
+    symbol: &str,
+    exchange: Option<&str>,
+    product: Option<&str>,
+) -> String {
+    format!(
+        "{broker_id}|{symbol}|{}|{}",
+        exchange.unwrap_or_default(),
+        product.unwrap_or_default()
+    )
+}
+
+fn key_of(broker_id: &str, position: &Position) -> String {
+    position_key(
+        broker_id,
+        &position.symbol.0,
+        position.exchange.as_deref(),
+        position.product.as_deref(),
+    )
+}
+
+/// A position's quantity with its direction: long is positive, short negative.
+fn signed(position: &Position) -> f64 {
+    match position.side {
+        OrderSide::Buy => position.quantity,
+        OrderSide::Sell => -position.quantity.abs(),
+    }
+}
+
+/// Whether an order sent with `order` could reduce a position held in `held`. An order whose
+/// product is not known might.
+fn may_reduce(order: Option<&str>, held: Option<&str>) -> bool {
+    match (order, held) {
+        (Some(order), Some(held)) => order.eq_ignore_ascii_case(held),
+        _ => true,
+    }
+}
+
+fn product_of(request: &NewOrderRequest) -> Option<String> {
+    request.broker_params.as_ref()?.product.clone()
 }
 
 /// Order & Trade Manager — manages all order lifecycle
@@ -112,6 +155,10 @@ pub struct OrderTradeManager {
     next_reservation: std::sync::atomic::AtomicU64,
     /// Tags of orders whose placement outcome is unknown, keyed like `open_orders`.
     unresolved: DashMap<String, String>,
+    /// The margin product of orders APEX sent with one, keyed like `open_orders`.
+    order_products: DashMap<String, String>,
+    /// One reduce-only close at a time at each broker.
+    closing: DashMap<String, Arc<tokio::sync::Mutex<()>>>,
     /// Latest quotes, used to price live market orders for risk checks.
     quote_cache: RwLock<Option<Arc<DashMap<String, Quote>>>>,
     /// Fill quantity and average price already accounted for, per order.
@@ -140,6 +187,7 @@ struct Reservation {
     id: u64,
     broker_id: String,
     symbol: String,
+    product: Option<String>,
     side: OrderSide,
     quantity: f64,
 }
@@ -258,6 +306,8 @@ impl OrderTradeManager {
             reservations: std::sync::Mutex::new(Vec::new()),
             next_reservation: std::sync::atomic::AtomicU64::new(0),
             unresolved: DashMap::new(),
+            order_products: DashMap::new(),
+            closing: DashMap::new(),
             quote_cache: RwLock::new(None),
             fill_seen: DashMap::new(),
             cost_basis: std::sync::Mutex::new(HashMap::new()),
@@ -480,6 +530,17 @@ impl OrderTradeManager {
         } else {
             None
         };
+        self.submit_locked(request, broker_id, ctx).await
+    }
+
+    /// [`submit_order_with`](Self::submit_order_with) for a caller that already holds
+    /// `paper_operations` when the broker is paper.
+    async fn submit_locked(
+        &self,
+        request: NewOrderRequest,
+        broker_id: &str,
+        ctx: AuditContext,
+    ) -> Result<OrderId> {
         let adapter = self.adapter(broker_id)?;
         let request_id = uuid::Uuid::new_v4().to_string();
         let _in_flight = (broker_id != "paper").then(|| InFlight::new(&self.submits_in_flight));
@@ -578,6 +639,10 @@ impl OrderTradeManager {
                 return Err(error);
             }
         };
+        if let Some(product) = product_of(&request) {
+            self.order_products
+                .insert(order_key(broker_id, &order_id.0), product);
+        }
         self.order_ctx
             .insert(order_key(broker_id, &order_id.0), ctx.clone());
         self.order_request
@@ -688,26 +753,32 @@ impl OrderTradeManager {
         exclude: Option<&OrderId>,
         reserved: &[Reservation],
     ) -> Exposure {
+        let adapter = self.adapter(broker_id).ok();
+        let same = |other: &str| {
+            adapter.as_ref().map_or(other == symbol.0, |adapter| {
+                adapter.same_instrument(other, &symbol.0)
+            })
+        };
         let mut exposure = Exposure::default();
+        let mut held = std::collections::HashSet::new();
         for position in self.positions.iter() {
             if position.broker_id != broker_id || position.quantity == 0.0 {
                 continue;
             }
-            exposure.open_positions += 1;
-            if position.symbol == *symbol {
-                exposure.position_qty = match position.side {
-                    OrderSide::Buy => position.quantity,
-                    OrderSide::Sell => -position.quantity.abs(),
-                };
+            // A symbol held in two products is one symbol, and both count towards its size.
+            held.insert(position.symbol.0.clone());
+            if same(&position.symbol.0) {
+                exposure.position_qty += signed(&position);
             }
         }
+        exposure.open_positions = held.len();
         let mut add = |side: &OrderSide, quantity: f64| match side {
             OrderSide::Buy => exposure.working_buy += quantity,
             OrderSide::Sell => exposure.working_sell += quantity,
         };
         for order in self.open_orders.iter() {
             if order.broker_id == broker_id
-                && order.symbol == *symbol
+                && same(&order.symbol.0)
                 && !is_final(&order.status)
                 && Some(&order.id) != exclude
             {
@@ -715,7 +786,7 @@ impl OrderTradeManager {
             }
         }
         for r in reserved {
-            if r.broker_id == broker_id && r.symbol == symbol.0 {
+            if r.broker_id == broker_id && same(&r.symbol) {
                 add(&r.side, r.quantity);
             }
         }
@@ -746,6 +817,7 @@ impl OrderTradeManager {
             id,
             broker_id: broker_id.to_string(),
             symbol: request.symbol.0.clone(),
+            product: product_of(request),
             side: request.side.clone(),
             quantity: request.quantity,
         });
@@ -809,6 +881,9 @@ impl OrderTradeManager {
             rejection_reason: Some(unknown.to_string()),
         };
         warn!(broker = broker_id, symbol = %request.symbol.0, %unknown, "order placement outcome unknown");
+        if let Some(product) = product_of(request) {
+            self.order_products.insert(key.clone(), product);
+        }
         self.open_orders.insert(key.clone(), order.clone());
         self.order_ctx.insert(key.clone(), ctx.clone());
         self.audit_last
@@ -839,6 +914,10 @@ impl OrderTradeManager {
         real.broker_id = broker_id.clone();
         let key = order_key(&broker_id, &stand_in.id.0);
         self.unresolved.remove(&key);
+        if let Some((_, product)) = self.order_products.remove(&key) {
+            self.order_products
+                .insert(order_key(&broker_id, &real.id.0), product);
+        }
         self.open_orders.remove(&key);
         let ctx = self
             .order_ctx
@@ -1270,7 +1349,7 @@ impl OrderTradeManager {
         }
 
         // 2. Update position
-        let symbol_key = position_key(&fill.broker_id, &fill.symbol.0);
+        let symbol_key = position_key(&fill.broker_id, &fill.symbol.0, None, None);
         let pnl = if let Some(mut pos) = self.positions.get_mut(&symbol_key) {
             // Existing position — calculate P&L
             let pnl = match (&pos.side, &fill.side) {
@@ -1292,6 +1371,8 @@ impl OrderTradeManager {
                     pnl: 0.0,
                     pnl_pct: 0.0,
                     broker_id: fill.broker_id,
+                    product: None,
+                    exchange: None,
                 },
             );
             0.0
@@ -1317,6 +1398,8 @@ impl OrderTradeManager {
                         pnl: 0.0,
                         pnl_pct: 0.0,
                         broker_id: String::new(),
+                        product: None,
+                        exchange: None,
                     }),
             ),
         );
@@ -1572,11 +1655,17 @@ impl OrderTradeManager {
         let adapter = self.adapter(broker_id)?;
 
         let broker_positions = adapter.get_positions().await?;
+        self.store_positions(broker_id, broker_positions);
+        Ok(())
+    }
 
+    /// Replace what is known of a broker's positions with what it has just reported, telling
+    /// subscribers about each one, closed ones included.
+    fn store_positions(&self, broker_id: &str, broker_positions: Vec<Position>) {
         let live_keys: std::collections::HashSet<_> = broker_positions
             .iter()
             .filter(|p| p.quantity != 0.0)
-            .map(|p| position_key(broker_id, &p.symbol.0))
+            .map(|p| key_of(broker_id, p))
             .collect();
         let closed: Vec<_> = self
             .positions
@@ -1593,15 +1682,11 @@ impl OrderTradeManager {
         }
         for mut broker_pos in broker_positions.into_iter().filter(|p| p.quantity != 0.0) {
             broker_pos.broker_id = broker_id.to_string();
-            self.positions.insert(
-                position_key(broker_id, &broker_pos.symbol.0),
-                broker_pos.clone(),
-            );
+            self.positions
+                .insert(key_of(broker_id, &broker_pos), broker_pos.clone());
             self.bus
                 .publish(Topic::PositionUpdate, BusMessage::PositionData(broker_pos));
         }
-
-        Ok(())
     }
 
     /// Get account balance from a broker
@@ -1623,13 +1708,6 @@ impl OrderTradeManager {
     /// Get all open orders
     pub fn open_orders(&self) -> Vec<Order> {
         self.open_orders.iter().map(|r| r.value().clone()).collect()
-    }
-
-    /// The position a given broker holds in `symbol`, if any.
-    pub fn position(&self, broker_id: &str, symbol: &str) -> Option<Position> {
-        self.positions
-            .get(&position_key(broker_id, symbol))
-            .map(|p| p.clone())
     }
 
     /// Get all positions
@@ -2010,6 +2088,23 @@ mod tests {
         assert_eq!(otm.open_orders()[0].status, OrderStatus::Filled);
     }
 
+    #[test]
+    fn an_adapter_that_does_not_say_how_to_close_closes_nothing() {
+        let held = Position {
+            symbol: Symbol("RELIANCE.NS".into()),
+            quantity: 1.0,
+            avg_price: 1.0,
+            side: OrderSide::Buy,
+            pnl: 0.0,
+            pnl_pct: 0.0,
+            broker_id: "live".into(),
+            product: None,
+            exchange: None,
+        };
+        let error = MockLive::new().close_params(&held).unwrap_err();
+        assert!(error.to_string().contains("cannot be closed"), "{error}");
+    }
+
     #[tokio::test]
     async fn positions_are_tracked_per_broker() {
         let bus = Arc::new(MessageBus::new());
@@ -2028,12 +2123,9 @@ mod tests {
         otm.handle_fill(fill("paper", 5.0)).await;
         otm.handle_fill(fill("zerodha", 7.0)).await;
         assert_eq!(otm.get_positions().len(), 2);
-        assert_eq!(otm.position("paper", "RELIANCE.NS").unwrap().quantity, 5.0);
-        assert_eq!(
-            otm.position("zerodha", "RELIANCE.NS").unwrap().quantity,
-            7.0
-        );
-        assert!(otm.position("binance", "RELIANCE.NS").is_none());
+        assert_eq!(otm.signed_quantity("paper", "RELIANCE.NS"), 5.0);
+        assert_eq!(otm.signed_quantity("zerodha", "RELIANCE.NS"), 7.0);
+        assert!(otm.positions_in("binance", "RELIANCE.NS").is_empty());
     }
 
     fn quote_at(symbol: &str, last: f64, age_secs: i64) -> Quote {

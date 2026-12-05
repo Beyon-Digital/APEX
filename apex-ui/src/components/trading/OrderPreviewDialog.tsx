@@ -93,7 +93,8 @@ export const OrderPreviewDialog: React.FC<Props> = ({
           {access.adapter?.execution?.time_in_force.includes('day') && (<><dt className="text-text-2">Time in force</dt><dd>Day</dd></>)}
           {orderFields(access).map((field) => {
             const chosen = (shown as unknown as Record<string, unknown>)[field.key];
-            const label = field.options.find((option) => option.value === chosen)?.label;
+            // A value the broker reports but does not offer is still shown, as it stands.
+            const label = field.options.find((option) => option.value === chosen)?.label ?? (typeof chosen === 'string' ? chosen : null);
             return label ? <React.Fragment key={field.key}><dt className="text-text-2">{field.label}</dt><dd>{label}</dd></React.Fragment> : null;
           })}
           <dt className="text-text-2">Estimated value</dt>

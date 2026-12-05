@@ -1,4 +1,7 @@
-use crate::dto::{AccountBalanceDto, NewOrderRequestDto, OrderDto, OrderPreviewDto, PositionDto};
+use crate::dto::{
+    AccountBalanceDto, ClosePositionRequestDto, ClosePreviewDto, NewOrderRequestDto, OrderDto,
+    OrderPreviewDto, PositionDto,
+};
 use crate::state::{AppState, LiveAuth};
 use crate::validation;
 use apex_core::domain::models::*;
@@ -48,6 +51,63 @@ fn parse_order(request: &NewOrderRequestDto) -> Result<NewOrderRequest, String> 
     })
 }
 
+/// Validate a UI close request and convert it to the domain type.
+fn parse_close(request: &ClosePositionRequestDto) -> Result<PositionClose, String> {
+    validation::validate_symbol(&request.symbol)?;
+    validation::validate_quantity(request.quantity)?;
+    validation::validate_broker_id(&request.broker_id)?;
+    let named = |value: &Option<String>, field: &str| -> Result<Option<String>, String> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        validation::validate_string_length(value, field)?;
+        let value = value.trim().to_uppercase();
+        Ok((!value.is_empty()).then_some(value))
+    };
+    let side = match request.side.to_lowercase().as_str() {
+        "buy" => OrderSide::Buy,
+        "sell" => OrderSide::Sell,
+        _ => return Err(format!("Invalid side: {}", request.side)),
+    };
+    Ok(PositionClose {
+        symbol: Symbol(request.symbol.clone()),
+        exchange: named(&request.exchange, "exchange")?,
+        product: named(&request.product, "product")?,
+        side,
+        quantity: request.quantity,
+    })
+}
+
+/// What closing all or part of a position would do, against the broker's books as they are now.
+/// For live brokers it issues the confirmation id that `close_position` requires.
+#[tauri::command]
+pub async fn preview_close_position(
+    request: ClosePositionRequestDto,
+    state: State<'_, AppState>,
+) -> Result<ClosePreviewDto, String> {
+    let close = parse_close(&request)?;
+    state.preview_close(&close, &request.broker_id).await
+}
+
+/// Close all or part of a position with a market order that can only reduce it. Live closes need
+/// `confirmation_id` from `preview_close_position`.
+#[tauri::command]
+pub async fn close_position(
+    request: ClosePositionRequestDto,
+    confirmation_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let close = parse_close(&request)?;
+    // A paper market order fills against the latest quote.
+    if request.broker_id == "paper" {
+        state.ensure_quote(&close.symbol.0).await?;
+    }
+    state
+        .guarded_close(close, &request.broker_id, confirmation_id.as_deref())
+        .await
+        .map(|id| id.0)
+}
+
 /// Place a new order. Live orders need `confirmation_id` from `preview_order`.
 #[tauri::command]
 pub async fn place_order(
@@ -89,45 +149,16 @@ pub async fn preview_order(
         return Err(reason.to_string());
     }
     let live = request.broker_id != "paper";
-    let reference = order.price.or(order.stop_price).or_else(|| {
-        state
-            .aggregator
-            .get_cached_quote(&order.symbol.0)
-            .map(|q| q.last)
-    });
-    let estimated_value = reference.map(|price| price * order.quantity);
+    let (estimated_value, warnings) = state.preview_checks(&request.broker_id, &order);
 
-    let mut warnings = Vec::new();
-    if live {
-        if !state.live_guard.is_armed() {
-            warnings.push("Live trading is not armed.".to_string());
-        }
-        if order.quantity > state.live_guard.max_qty_per_order() {
-            warnings.push(format!(
-                "Quantity exceeds the live per-order limit of {}.",
-                state.live_guard.max_qty_per_order()
-            ));
-        }
-        if state.live_guard.orders_today() >= state.live_guard.max_orders_per_day() {
-            warnings.push("Daily live order limit reached.".to_string());
-        }
-        if state.risk.is_halted() {
-            warnings.push("Trading is halted by the risk engine.".to_string());
-        }
-        if estimated_value.is_none() {
-            warnings.push("No live quote; order value cannot be estimated.".to_string());
-        }
-    }
-
-    let (confirmation_id, expires_in_secs) =
-        if live && warnings.iter().all(|w| w.starts_with("No live quote")) {
-            let (id, ttl) = state
-                .live_guard
-                .issue_confirmation(&request.broker_id, &order);
-            (Some(id), ttl)
-        } else {
-            (None, 0)
-        };
+    let (confirmation_id, expires_in_secs) = if live && AppState::confirmable(&warnings) {
+        let (id, ttl) = state
+            .live_guard
+            .issue_confirmation(&request.broker_id, &order);
+        (Some(id), ttl)
+    } else {
+        (None, 0)
+    };
 
     Ok(OrderPreviewDto {
         broker_id: request.broker_id,
@@ -285,4 +316,53 @@ pub async fn get_account_balance(
         .map_err(|e| format!("Failed to get account balance: {}", e))?;
 
     Ok(AccountBalanceDto::from(&balance))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request() -> ClosePositionRequestDto {
+        ClosePositionRequestDto {
+            broker_id: "zerodha".into(),
+            symbol: "INFY.NS".into(),
+            exchange: Some("nse".into()),
+            product: Some("mis".into()),
+            side: "Sell".into(),
+            quantity: 3.0,
+        }
+    }
+
+    #[test]
+    fn a_close_request_names_the_position_exactly() {
+        let close = parse_close(&request()).unwrap();
+        assert_eq!(close.symbol.0, "INFY.NS");
+        assert_eq!(close.exchange.as_deref(), Some("NSE"));
+        assert_eq!(close.product.as_deref(), Some("MIS"));
+        assert_eq!((close.side, close.quantity), (OrderSide::Sell, 3.0));
+
+        let mut plain = request();
+        plain.broker_id = "paper".into();
+        plain.exchange = None;
+        plain.product = Some("  ".into());
+        let close = parse_close(&plain).unwrap();
+        assert_eq!((close.exchange, close.product), (None, None));
+    }
+
+    #[test]
+    fn a_close_request_that_makes_no_sense_is_refused() {
+        let changes: [fn(&mut ClosePositionRequestDto); 6] = [
+            |r| r.side = "close".into(),
+            |r| r.quantity = 0.0,
+            |r| r.quantity = f64::NAN,
+            |r| r.symbol = "".into(),
+            |r| r.broker_id = "nobody".into(),
+            |r| r.product = Some("x".repeat(300)),
+        ];
+        for change in changes {
+            let mut wrong = request();
+            change(&mut wrong);
+            assert!(parse_close(&wrong).is_err(), "{wrong:?}");
+        }
+    }
 }

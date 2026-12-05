@@ -382,6 +382,8 @@ impl ExecutionPort for RobinhoodExecutionAdapter {
                 pnl: 0.0,             // Would need current price to calculate
                 pnl_pct: 0.0,
                 broker_id: "robinhood".to_string(),
+                product: None,
+                exchange: None,
             });
         }
 

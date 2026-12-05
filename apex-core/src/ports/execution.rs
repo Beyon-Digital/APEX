@@ -35,6 +35,14 @@ impl std::fmt::Display for OutcomeUnknown {
 
 impl std::error::Error for OutcomeUnknown {}
 
+/// An order as the broker lists it, with the margin product it carries.
+#[derive(Debug, Clone)]
+pub struct ListedOrder {
+    pub order: Order,
+    /// `None` when the broker has no products or did not name one.
+    pub product: Option<String>,
+}
+
 /// Port trait for order execution (broker adapters)
 #[async_trait]
 pub trait ExecutionPort: Send + Sync {
@@ -77,6 +85,33 @@ pub trait ExecutionPort: Send + Sync {
     /// (placed before a restart or from another app). Used by the kill switch.
     async fn list_open_orders(&self) -> Result<Vec<Order>> {
         Ok(Vec::new())
+    }
+    /// The broker's orders with their products: every working one, and as many finished ones as
+    /// it lists. A reduce-only close reads this to see what could already be closing a position,
+    /// so an unreadable list must be an error, never an empty one.
+    async fn orders_with_product(&self) -> Result<Vec<ListedOrder>> {
+        Ok(self
+            .list_open_orders()
+            .await?
+            .into_iter()
+            .map(|order| ListedOrder {
+                order,
+                product: None,
+            })
+            .collect())
+    }
+    /// The order fields that make a market order on the other side close `position` and nothing
+    /// else. An error says why this position cannot be closed through APEX, which is the answer
+    /// for every adapter that does not say how.
+    fn close_params(&self, _position: &Position) -> Result<Option<BrokerOrderParams>> {
+        Err(anyhow::anyhow!(
+            "{} positions cannot be closed from APEX",
+            self.broker_id()
+        ))
+    }
+    /// Whether two symbols name the same instrument at this broker.
+    fn same_instrument(&self, a: &str, b: &str) -> bool {
+        a == b
     }
     /// True when [`realized_pnl`](Self::realized_pnl) is a real figure. Brokers
     /// that return `false` have their realized P&L derived from fills instead.

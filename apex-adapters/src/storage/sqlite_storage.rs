@@ -506,6 +506,8 @@ impl StoragePort for SqliteStorage {
                 side: decode_enum(&side)?,
                 pnl,
                 pnl_pct,
+                product: None,
+                exchange: None,
             });
         }
         Ok(positions)
@@ -831,6 +833,8 @@ mod tests {
             side: OrderSide::Buy,
             pnl: 50.0,
             pnl_pct: 3.33,
+            product: None,
+            exchange: None,
         };
         storage.write_position(&pos).await.unwrap();
 
@@ -851,6 +855,8 @@ mod tests {
             side: OrderSide::Buy,
             pnl: 50.0,
             pnl_pct: 3.33,
+            product: None,
+            exchange: None,
         };
         storage.write_position(&pos1).await.unwrap();
 
@@ -862,6 +868,8 @@ mod tests {
             side: OrderSide::Buy,
             pnl: 100.0,
             pnl_pct: 3.22,
+            product: None,
+            exchange: None,
         };
         storage.write_position(&pos2).await.unwrap();
 

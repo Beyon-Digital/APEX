@@ -6,6 +6,18 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Fixed (closing positions safely)
+- Zerodha positions held in different products (CNC, MIS, NRML) are no longer added into one position. Each is listed with its own product, exchange, quantity, average price and P&L; the merged row showed the first product's average price, and a long and a short that cancelled out showed nothing at all.
+- A position is closed with the new `close_position` command, which can only reduce it: it reads the broker's orders and positions again as it sends, never sends more than is held less what working orders could already close, never turns a position round or opens one, and uses the position's own product and exchange. A live close keeps arming, a single-use confirmation bound to that exact close, the quantity and daily caps, the risk checks and the audit trail.
+- The close dialog no longer asks for a product, and Positions shows the product of each row.
+- Risk limits, automations and strategy sessions add up a symbol across its products, and see it under any of Zerodha's spellings (`RELIANCE`, `NSE:RELIANCE`, `RELIANCE.NS`). A long and a short that cancel out count towards the open positions limit.
+- A Zerodha reply that does not list positions is reported as a failed read instead of a flat account.
+
+### Changed (closing positions safely)
+- A close is refused while working orders on the same position cover the quantity asked for, until they are cancelled or the close is made smaller.
+- Cover and bracket order (CO, BO) positions have to be exited in Kite.
+- Design: `docs/superpowers/specs/2026-12-05-safe-close-design.md`.
+
 ### Added (plugin SDK, host and catalog, first increment, not yet used by the app)
 - `apex-plugin-api` crate: the plugin manifest (`plugin.toml`) with kinds, capabilities, network and credential permissions and limits; a semantically versioned host API; user grants, so an update cannot widen its own access; and the WebAssembly Interface Types contract for a market data plugin.
 - `apex-plugin-host` crate: a sandbox on wasmtime for plugin components, with no WASI. All network traffic goes through the host, which enforces the per-host, per-path permission list, follows no redirect, refuses addresses on the local network, and puts credentials into requests by handle (inject and sign directives) so a plugin never sees them. Memory, CPU, wall time, request rate and output are limited; a trapping or runaway plugin loses its instance and is disabled after repeated faults. A conformance suite gives each market data plugin a badge.

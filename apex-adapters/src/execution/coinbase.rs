@@ -320,6 +320,8 @@ impl ExecutionPort for CoinbaseExecutionAdapter {
                     pnl: 0.0,
                     pnl_pct: 0.0,
                     broker_id: "coinbase".into(),
+                    product: None,
+                    exchange: None,
                 });
             }
         }

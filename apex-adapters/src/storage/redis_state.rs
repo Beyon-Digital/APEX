@@ -187,6 +187,8 @@ impl RedisStateAdapter {
             pnl: values[3].parse().unwrap_or(0.0),
             pnl_pct: values[4].parse().unwrap_or(0.0),
             broker_id: broker_id.to_string(),
+            product: None,
+            exchange: None,
         }))
     }
 

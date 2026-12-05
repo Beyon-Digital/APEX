@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { positionKey } from '../lib/orders';
 import type { OrderDto, PositionDto, AccountBalanceDto } from '../lib/types';
 
 interface OrderState {
@@ -38,7 +39,7 @@ export const useOrderStore = create<OrderState>((set) => ({
   setOrders: (orders: OrderDto[]) => set({ openOrders: orders }),
   setPositions: (positions: PositionDto[]) => set({ positions, positionsRead: true, positionsError: null }),
   applyPosition: (position: PositionDto) => set((state) => {
-    const others = state.positions.filter((p) => !(p.symbol === position.symbol && p.broker_id === position.broker_id));
+    const others = state.positions.filter((p) => positionKey(p) !== positionKey(position));
     return { positions: position.quantity === 0 ? others : [...others, position] };
   }),
   setPositionsError: (positionsError: string) => set({ positionsError }),
