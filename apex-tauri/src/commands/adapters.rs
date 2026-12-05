@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 
+use crate::adapter_registry::registry;
 use crate::dto::{
     AdapterConfigDto, AdapterFieldDto, AdapterSchemaDto, AdapterTestResultDto,
     SaveAdapterConfigRequest,
 };
 use crate::state::AppState;
 use crate::validation;
+use apex_core::domain::adapter::AdapterCapabilities;
 use tauri::State;
 
 const MAX_FIELD_LEN: usize = 4096;
@@ -20,93 +22,25 @@ fn field(key: &str, label: &str, kind: &str, required: bool, help: &str) -> Adap
     }
 }
 
-fn feed_toggle(exchange: &str) -> AdapterFieldDto {
-    field(
-        "market_data_feed",
-        "Stream public market data",
-        "toggle",
-        false,
-        &format!("Opens a live {exchange} price feed for matching watchlist symbols."),
-    )
-}
-
+/// The credential forms of the adapters in the registry.
 fn broker_schemas() -> Vec<AdapterSchemaDto> {
-    let schema =
-        |id: &str, name: &str, category: &str, description: &str, fields| AdapterSchemaDto {
-            adapter_id: id.into(),
-            display_name: name.into(),
-            category: category.into(),
-            description: description.into(),
-            fields,
-        };
-    vec![
-        schema(
-            "zerodha",
-            "Zerodha Kite",
-            "broker",
-            "Indian equities and derivatives. Create a Kite Connect app, then log in daily to get an access token.",
-            vec![
-                field("api_key", "API key", "secret", true, "From the Kite Connect developer console."),
-                field("api_secret", "API secret", "secret", true, "Used once per login to exchange the request token. Never shown again."),
-                field("redirect_url", "Redirect URL", "text", false, "Must match the redirect URL registered on your Kite Connect app."),
-            ],
-        ),
-        schema(
-            "angel_one",
-            "Angel One",
-            "broker",
-            "SmartAPI access to Indian markets.",
-            vec![
-                field("api_key", "API key", "secret", true, ""),
-                field("client_code", "Client code", "text", true, "Your Angel One login id."),
-            ],
-        ),
-        schema(
-            "groww",
-            "Groww",
-            "broker",
-            "Groww trading API.",
-            vec![field("api_key", "API key", "secret", true, "")],
-        ),
-        schema(
-            "robinhood",
-            "Robinhood",
-            "broker",
-            "US equities and crypto.",
-            vec![field("client_id", "Client id", "secret", false, "Required for order execution; market data only needs an access token.")],
-        ),
-        schema(
-            "binance",
-            "Binance",
-            "broker",
-            "Crypto spot trading and market data.",
-            vec![
-                field("api_key", "API key", "secret", false, "Required for order execution."),
-                field("api_secret", "API secret", "secret", false, ""),
-                field("testnet", "Use testnet", "toggle", false, "Route orders to the Binance testnet."),
-                feed_toggle("Binance"),
-            ],
-        ),
-        schema(
-            "coinbase",
-            "Coinbase Pro",
-            "broker",
-            "Crypto trading and market data.",
-            vec![
-                field("api_key", "API key", "secret", false, "Required for order execution."),
-                field("api_secret", "API secret", "secret", false, ""),
-                field("passphrase", "Passphrase", "secret", false, ""),
-                feed_toggle("Coinbase"),
-            ],
-        ),
-        schema(
-            "polymarket",
-            "Polymarket",
-            "data",
-            "Prediction-market data (experimental).",
-            vec![feed_toggle("Polymarket")],
-        ),
-    ]
+    registry()
+        .configurable()
+        .filter_map(|adapter| {
+            let form = adapter.form.as_ref()?;
+            Some(AdapterSchemaDto {
+                adapter_id: adapter.id.into(),
+                display_name: adapter.display_name.into(),
+                category: form.category.into(),
+                description: form.description.into(),
+                fields: form
+                    .fields
+                    .iter()
+                    .map(|f| field(f.key, f.label, f.kind, f.required, f.help))
+                    .collect(),
+            })
+        })
+        .collect()
 }
 
 fn llm_schema(provider_id: &str, name: &str) -> AdapterSchemaDto {
@@ -183,6 +117,19 @@ fn config_dto(state: &AppState, adapter_id: &str) -> Result<AdapterConfigDto, St
         settings,
         secrets_configured: state.vault.secret_fields(adapter_id)?,
     })
+}
+
+/// What every adapter can do, for interfaces that would otherwise keep their own id lists.
+fn adapter_capabilities(state: &AppState) -> Vec<AdapterCapabilities> {
+    registry().capabilities(state.automations_cfg.allow_live_shorting)
+}
+
+/// Capabilities of every adapter. Connection state is in `list_broker_connections`.
+#[tauri::command]
+pub async fn list_adapter_capabilities(
+    state: State<'_, AppState>,
+) -> Result<Vec<AdapterCapabilities>, String> {
+    Ok(adapter_capabilities(&state))
 }
 
 /// Field definitions for every adapter, used to render the configuration forms.
@@ -549,5 +496,27 @@ mod tests {
         assert_eq!(fields[0].key, "api_key");
         assert_eq!(fields[0].kind, "secret");
         assert!(llm_provider_fields("zerodha").is_none());
+    }
+
+    /// The capability list and the broker list must never disagree about a broker.
+    #[tokio::test]
+    async fn capabilities_agree_with_the_broker_connections() {
+        let (state, _) = crate::commands::copilot_tools::test_support::state("capabilities").await;
+        let capabilities = adapter_capabilities(&state);
+        let brokers = state.broker_connections();
+        assert_eq!(brokers.len(), 8);
+        for broker in brokers {
+            let found = capabilities.iter().find(|c| c.id == broker.broker_id);
+            let found = found.expect(&broker.broker_id);
+            assert_eq!(found.display_name, broker.display_name);
+            assert_eq!(found.shorting.enabled, broker.can_short, "{}", found.id);
+            if found.id != "paper" {
+                assert_eq!(
+                    found.live_order_entry.blocked_reason, broker.live_blocked_reason,
+                    "{}",
+                    found.id
+                );
+            }
+        }
     }
 }

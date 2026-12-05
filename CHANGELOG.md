@@ -6,6 +6,19 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (adapter registry and instruments)
+- `list_adapter_capabilities`: for each adapter, its maturity, asset classes, feed, order types, time-in-force, extra order fields, shorting, depth, and whether live orders are allowed (with the reason when not).
+- `search_instruments`: instruments from the connected Zerodha catalogue and Yahoo Finance, with tick size, lot size and price precision only where the source states them.
+
+### Changed (adapter registry and instruments)
+- One in-process adapter registry replaces the separate lists of broker ids and the per-broker match in the desktop app.
+- Live orders are refused for any adapter id that is not registered, not only for the known experimental ones. Only paper and Zerodha take orders.
+- An order command naming Polymarket now gives the reason it takes no orders instead of "Unknown broker".
+
+### Fixed (adapter registry and instruments)
+- The Binance feed no longer claims stock tickers that end in a coin code, such as ABNB and GBTC.
+- A tick or lot size missing from the Kite instruments list is no longer replaced with 0.05 or 1.
+
 ### Added (window and settings)
 - The desktop window reopens at the size and position it was left in, including maximized and full screen.
 

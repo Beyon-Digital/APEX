@@ -21,6 +21,7 @@ use anyhow::{anyhow, Context};
 use tauri::State;
 use toml_edit::{value, DocumentMut, Item, Table};
 
+use crate::adapter_registry::registry;
 use crate::commands::python_runtime::RuntimePaths;
 use crate::commands::versioned_files;
 use crate::config::{AppConfig, StorageConfig};
@@ -32,25 +33,6 @@ use crate::dto::{
 use crate::ledger::{Kind, Ledger, VersionRecord};
 use crate::state::AppState;
 
-const EXECUTION_ADAPTERS: &[&str] = &[
-    "paper",
-    "zerodha",
-    "angel_one",
-    "groww",
-    "robinhood",
-    "binance",
-    "coinbase",
-];
-const MARKET_DATA_ADAPTERS: &[&str] = &[
-    "yahoo_finance",
-    "zerodha",
-    "angel_one",
-    "groww",
-    "robinhood",
-    "binance",
-    "coinbase",
-    "polymarket",
-];
 const STORAGE_BACKENDS: &[&str] = &["sqlite", "timescale"];
 /// "terminal" is accepted from older settings files; the interface treats it as dark.
 const THEMES: &[&str] = &["system", "dark", "light", "terminal"];
@@ -175,6 +157,10 @@ fn note_external_edit(state: &AppState, config_path: &Path) {
     }
 }
 
+fn owned(ids: Vec<&str>) -> Vec<String> {
+    ids.into_iter().map(String::from).collect()
+}
+
 fn build_settings_dto(
     config: &AppConfig,
     runtime_paths: &RuntimePaths,
@@ -190,17 +176,11 @@ fn build_settings_dto(
         },
         market_data: AdapterPreferenceDto {
             adapter: config.market_data.adapter.clone(),
-            available_adapters: MARKET_DATA_ADAPTERS
-                .iter()
-                .map(|adapter| (*adapter).to_string())
-                .collect(),
+            available_adapters: owned(registry().market_data_ids()),
         },
         execution: AdapterPreferenceDto {
             adapter: config.execution.adapter.clone(),
-            available_adapters: EXECUTION_ADAPTERS
-                .iter()
-                .map(|adapter| (*adapter).to_string())
-                .collect(),
+            available_adapters: owned(registry().execution_ids()),
         },
         risk: RiskSettingsDto {
             max_daily_loss: config.risk.max_daily_loss,
@@ -253,12 +233,12 @@ fn build_settings_dto(
 fn validate_settings_request(request: &AppSettingsUpdateDto) -> anyhow::Result<()> {
     ensure_allowed_adapter(
         request.execution.adapter.trim(),
-        EXECUTION_ADAPTERS,
+        &registry().execution_ids(),
         "execution.adapter",
     )?;
     ensure_allowed_adapter(
         request.market_data.adapter.trim(),
-        MARKET_DATA_ADAPTERS,
+        &registry().market_data_ids(),
         "market_data.adapter",
     )?;
 
