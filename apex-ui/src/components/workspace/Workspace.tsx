@@ -1,7 +1,6 @@
 import { CopilotTile } from '../copilot/CopilotTile';
 import { ActivityPanel } from '../activity/ActivityPanel';
 import { CopilotSidePanel } from '../copilot/CopilotSidePanel';
-import { SymbolField } from '../common/SymbolField';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Watchlist } from '../trading/Watchlist';
 import { DataBrowser } from '../trading/DataBrowser';
@@ -11,6 +10,7 @@ import { CandleChart } from '../charts/CandleChart';
 import { MLWorkbench } from '../ml/MLWorkbench';
 import { HealthMonitor } from '../monitor/HealthMonitor';
 import { AutomationsPanel } from '../monitor/AutomationsPanel';
+import { RunPanel } from '../run/RunPanel';
 import { NotebookEditor } from './NotebookEditor';
 import { NewsPanel } from '../news/NewsPanel';
 import { OrderBlotter } from '../trading/OrderBlotter';
@@ -21,17 +21,13 @@ import { MarketOverview } from '../market/MarketOverview';
 import { AnalyticsPanel } from '../quant/AnalyticsPanel';
 import { BacktestPanel } from '../strategy/BacktestPanel';
 import { ErrorBoundary } from '../common/ErrorBoundary';
-import { addAlert, getAlertRules, removeAlert } from '../../lib/tauri';
+import { AlertsPanel } from '../alerts/AlertsPanel';
 import { SettingsPage } from '../settings/SettingsPage';
 import { AREAS, areaOfTab } from './areas';
 import { withLayoutUndo } from '../../lib/layoutUndo';
 import { Sidebar } from './Sidebar';
 import { useUiStore } from '../../stores/uiStore';
-import { DeletedObjects } from '../audit/DeletedObjects';
-import { VersionHistory } from '../audit/VersionHistory';
-import type { AlertRuleDto } from '../../lib/types';
 import { useMarketStore } from '../../stores/marketStore';
-import { useArtifactStore } from '../../stores/artifactStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { VALID_TABS, type CenterTab } from './workspaceTabs';
 import { TiledWorkspace } from './TiledWorkspace';
@@ -40,54 +36,6 @@ import type { PanelId, TileItem } from './panels';
 // The locally bundled code editor is sizeable; load it when the strategy
 // workspace is first opened while keeping it mounted across tab changes.
 const StrategyIDE = React.lazy(() => import('../strategy/StrategyIDE').then((module) => ({ default: module.StrategyIDE })));
-
-type AlertCondition = 'price_above' | 'price_below';
-
-
-function buildAlertRulePayload(symbol: string, condition: AlertCondition, value: string) {
-  const threshold = Number(value);
-
-  switch (condition) {
-    case 'price_below':
-      return {
-        PriceBelow: {
-          symbol,
-          threshold,
-        },
-      };
-    case 'price_above':
-    default:
-      return {
-        PriceAbove: {
-          symbol,
-          threshold,
-        },
-      };
-  }
-}
-
-function formatAlertRule(ruleJson: string) {
-  try {
-    const parsed = JSON.parse(ruleJson) as Record<string, any>;
-
-    if (parsed.PriceAbove) {
-      return `${parsed.PriceAbove.symbol} price above ${parsed.PriceAbove.threshold}`;
-    }
-    if (parsed.PriceBelow) {
-      return `${parsed.PriceBelow.symbol} price below ${parsed.PriceBelow.threshold}`;
-    }
-    if (parsed.VwapCross) {
-      return `${parsed.VwapCross.symbol} crossed VWAP`;
-    }
-    if (parsed.DailyPnl) {
-      return `Daily P&L below ${parsed.DailyPnl.threshold}`;
-    }
-  } catch {
-    // Fall back to raw JSON if the payload is malformed.
-  }
-
-  return ruleJson;
-}
 
 export const Workspace: React.FC = () => {
   const watchlist = useMarketStore((s) => s.watchlist);
@@ -105,8 +53,8 @@ export const Workspace: React.FC = () => {
   const [saveConfirmation, setSaveConfirmation] = useState(false);
   const [loadConfirmation, setLoadConfirmation] = useState(false);
   const [centerTab, setCenterTab] = useState<CenterTab>(() => useWorkspaceStore.getState().lastTab);
-  // The Build sections take the whole canvas: no watchlist or positions beside them.
-  const researchView = centerTab === 'strategy' || centerTab === 'backtest' || centerTab === 'ml';
+  // The Build sections and Running take the whole canvas: no watchlist or positions beside them.
+  const wholeView = centerTab === 'strategy' || centerTab === 'backtest' || centerTab === 'ml' || centerTab === 'running';
   const [strategyOpened, setStrategyOpened] = useState(false);
   useEffect(() => { if (centerTab === 'strategy') setStrategyOpened(true); }, [centerTab]);
 
@@ -216,7 +164,7 @@ export const Workspace: React.FC = () => {
       case 'chart': return <CandleChart symbol={symbol} />;
       case 'orders': return <OrderEntry defaultSymbol={symbol} />;
       case 'positions': return <PositionsPanel />;
-      case 'alerts': return <div className="h-full overflow-y-auto p-2"><AlertConsole /></div>;
+      case 'alerts': return <AlertsPanel />;
       case 'blotter': return <OrderBlotter />;
       case 'book': return <OrderBookPanel key={symbol} defaultSymbol={symbol} />;
       case 'news': return <NewsPanel />;
@@ -225,6 +173,7 @@ export const Workspace: React.FC = () => {
       case 'analytics': return <AnalyticsPanel defaultSymbol={symbol} />;
       case 'backtest': return <BacktestPanel defaultSymbol={symbol} />;
       case 'market': return <MarketOverview />;
+      case 'running': return <RunPanel />;
       case 'automations': return <AutomationsPanel />;
       case 'data': return <DataBrowser defaultSymbol={symbol} />;
       case 'notebook': return <NotebookEditor />;
@@ -340,12 +289,12 @@ export const Workspace: React.FC = () => {
       <div className="flex min-h-0 flex-1" data-testid="focus-layout">
       <div className="min-h-0 min-w-0 flex-1 grid grid-cols-12 gap-1 p-1 bg-surface-0" data-testid="workspace-panel">
         {/* Left: Watchlist */}
-        <div className={`${researchView ? 'hidden' : centerTab === 'chart' ? 'col-span-3 2xl:col-span-2' : 'col-span-3'} bg-surface-1 rounded-lg overflow-hidden border border-[var(--border-color)]`}>
+        <div className={`${wholeView ? 'hidden' : centerTab === 'chart' ? 'col-span-3 2xl:col-span-2' : 'col-span-3'} bg-surface-1 rounded-lg overflow-hidden border border-[var(--border-color)]`}>
           <Watchlist onSelectSymbol={setSelectedSymbol} selectedSymbol={selectedSymbol} />
         </div>
 
         {/* Center: chart, research, or other workspace sections */}
-        <div className={`${researchView ? 'col-span-12' : centerTab === 'chart' ? 'col-span-5 xl:col-span-6 2xl:col-span-7' : 'col-span-6'} flex min-h-0 min-w-0 flex-col gap-1`}>
+        <div className={`${wholeView ? 'col-span-12' : centerTab === 'chart' ? 'col-span-5 xl:col-span-6 2xl:col-span-7' : 'col-span-6'} flex min-h-0 min-w-0 flex-col gap-1`}>
           <div className={centerTab === 'strategy' ? 'flex flex-1 min-h-0 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden' : 'hidden'}>
             {(strategyOpened || centerTab === 'strategy') && <ErrorBoundary label="Strategy IDE"><React.Suspense fallback={<div className="p-4 text-xs text-text-muted">Loading strategy workspace…</div>}><StrategyIDE defaultSymbol={selectedSymbol} /></React.Suspense></ErrorBoundary>}
           </div>
@@ -392,6 +341,10 @@ export const Workspace: React.FC = () => {
             <div className="flex-1 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden">
               <MarketOverview />
             </div>
+          ) : centerTab === 'running' ? (
+            <div className="flex-1 overflow-hidden rounded-lg border border-border bg-surface">
+              <RunPanel />
+            </div>
           ) : centerTab === 'automations' ? (
             <div className="flex-1 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden">
               <AutomationsPanel />
@@ -418,7 +371,7 @@ export const Workspace: React.FC = () => {
 
         {/* Right: order ticket beside the chart, then positions and alerts */}
         {/* Wider beside the chart in a small window, so the ticket and positions stay readable. */}
-        <div className={`${researchView ? 'hidden' : centerTab === 'chart' ? 'col-span-4 xl:col-span-3 flex' : 'col-span-3 flex'} min-h-0 flex-col gap-1`}>
+        <div className={`${wholeView ? 'hidden' : centerTab === 'chart' ? 'col-span-4 xl:col-span-3 flex' : 'col-span-3 flex'} min-h-0 flex-col gap-1`}>
           {centerTab === 'chart' && (
             <div className="h-[min(26rem,60%)] min-h-0 shrink bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden">
               <OrderEntry defaultSymbol={selectedSymbol} />
@@ -427,8 +380,8 @@ export const Workspace: React.FC = () => {
           <div className="flex-1 min-h-40 bg-surface-1 rounded-lg overflow-hidden border border-[var(--border-color)]">
             <PositionsPanel />
           </div>
-          <div className={`${centerTab === 'chart' ? 'h-[min(10rem,20%)]' : 'h-52'} shrink-0 bg-surface-1 rounded-lg border border-[var(--border-color)] p-3 overflow-y-auto`}>
-            <AlertConsole />
+          <div className={`${centerTab === 'chart' ? 'h-[min(10rem,20%)] min-h-32' : 'h-52'} shrink-0 overflow-hidden rounded-lg border border-border bg-surface`}>
+            <AlertsPanel />
           </div>
         </div>
       </div>
@@ -438,171 +391,6 @@ export const Workspace: React.FC = () => {
       </div>
       <SettingsPage />
       </div>
-      </div>
-    </div>
-  );
-};
-
-const AlertConsole: React.FC = () => {
-  const [rules, setRules] = useState<AlertRuleDto[]>([]);
-  const [showCreateAlert, setShowCreateAlert] = useState(false);
-  const [alertSymbol, setAlertSymbol] = useState('');
-  const [alertCondition, setAlertCondition] = useState<AlertCondition>('price_above');
-  const [alertValue, setAlertValue] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const refreshRules = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const nextRules = await getAlertRules();
-      setRules(Array.isArray(nextRules) ? nextRules : []);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load alerts');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshRules();
-  }, [refreshRules]);
-
-  // Something else changed the rules (Copilot added, deleted or restored one): the activity counter moves,
-  // so reload quietly, without the loading state, and keep what is shown if the reload fails.
-  const activityVersion = useArtifactStore((s) => s.activityVersion);
-  const firstActivityVersion = useRef(activityVersion);
-  useEffect(() => {
-    if (activityVersion === firstActivityVersion.current) return;
-    let stale = false;
-    getAlertRules()
-      .then((next) => { if (!stale && Array.isArray(next)) setRules(next); })
-      .catch(() => { /* the list shown stays; the next change or a manual action reloads it */ });
-    return () => { stale = true; };
-  }, [activityVersion]);
-
-  const handleCreateAlert = useCallback(async () => {
-    const symbol = alertSymbol.trim().toUpperCase();
-
-    if (symbol && alertValue) {
-      const ruleId = `alert_${Date.now()}`;
-      const payload = buildAlertRulePayload(symbol, alertCondition, alertValue);
-
-      try {
-        await addAlert(ruleId, JSON.stringify(payload));
-        await refreshRules();
-        setError(null);
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message
-          : typeof err === 'string' ? err
-          : 'Unable to save alert',
-        );
-        return;
-      }
-
-      setAlertSymbol('');
-      setAlertValue('');
-      setShowCreateAlert(false);
-    }
-  }, [alertCondition, alertSymbol, alertValue, refreshRules]);
-
-  const handleRemoveAlert = useCallback(async (ruleId: string) => {
-    try {
-      const removed = await removeAlert(ruleId);
-      if (removed) {
-        setRules((current) => current.filter((rule) => rule.id !== ruleId));
-      }
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to remove alert');
-    }
-  }, []);
-
-  return (
-    <div className="h-full flex flex-col">
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-sm font-medium text-text-secondary">Alerts</span>
-        <div className="flex items-center gap-1">
-        <DeletedObjects kind="alert" onRestored={() => void refreshRules()} className="text-[11px]" />
-        <button
-          onClick={() => setShowCreateAlert(!showCreateAlert)}
-          className="text-xs px-2 py-0.5 bg-primary-500 hover:bg-primary-600 text-accent-fg rounded"
-          data-testid="create-alert-button"
-        >
-          +
-        </button>
-        </div>
-      </div>
-
-      {showCreateAlert && (
-        <div className="mb-2 p-2 border border-[var(--border-color)] rounded space-y-1">
-          <SymbolField
-            value={alertSymbol}
-            onChange={setAlertSymbol}
-            placeholder="Symbol"
-            className="w-full px-2 py-1 text-xs bg-surface-0 border border-[var(--border-color)] rounded"
-            testId="alert-symbol-input"
-          />
-          <select
-            value={alertCondition}
-            onChange={(e) => setAlertCondition(e.target.value as AlertCondition)}
-            className="w-full px-2 py-1 text-xs bg-surface-0 border border-[var(--border-color)] rounded"
-            aria-label="Alert condition"
-            data-testid="alert-condition-select"
-          >
-            <option value="price_above">Price Above</option>
-            <option value="price_below">Price Below</option>
-          </select>
-          <input
-            type="number"
-            value={alertValue}
-            onChange={(e) => setAlertValue(e.target.value)}
-            placeholder="Value"
-            className="w-full px-2 py-1 text-xs bg-surface-0 border border-[var(--border-color)] rounded"
-            aria-label="Alert value"
-            data-testid="alert-value-input"
-          />
-          <button
-            onClick={handleCreateAlert}
-            className="w-full px-2 py-1 text-xs bg-primary-500 hover:bg-primary-600 text-accent-fg rounded"
-            data-testid="alert-save-button"
-          >
-            Save
-          </button>
-        </div>
-      )}
-
-      <div className="flex-1 overflow-y-auto text-xs font-mono text-text-muted" role="region" aria-label="Active alerts" tabIndex={0}>
-        {error ? (
-          <p className="text-bear">{error}</p>
-        ) : isLoading ? (
-          <p>Loading alerts…</p>
-        ) : rules.length === 0 ? (
-          <p>No active alerts. A deleted alert keeps its history; use Show deleted to restore it.</p>
-        ) : (
-          rules.map((rule) => (
-            <div key={rule.id} className="mb-2 flex items-start justify-between gap-2" data-testid="alert-item">
-              <div className="min-w-0">
-                <div className="truncate">{formatAlertRule(rule.rule)}</div>
-                <div className="text-[10px] text-text-muted/70">{rule.id}</div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <VersionHistory kind="alert" id={rule.id} testId={`alert-history-${rule.id}`} onRestored={() => void refreshRules()} />
-                <button
-                  type="button"
-                  onClick={() => void handleRemoveAlert(rule.id)}
-                  className="text-[10px] text-bear hover:brightness-125"
-                  title="Deleting an alert stops it. Its history is kept and you can restore it from Show deleted."
-                  data-testid={`alert-remove-${rule.id}`}
-                >
-                  Delete
-                </button>
-              </div>
-            </div>
-          ))
-        )}
       </div>
     </div>
   );

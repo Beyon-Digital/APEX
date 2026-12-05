@@ -6,6 +6,36 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (alerts)
+- A history of fired alerts, with the time each was received. It is kept on this computer (the newest 500) from what fired while APEX was open, and clearing it asks first.
+- A create form for every alert kind: price above or below, percent move over a chosen window, price at VWAP, session P&L and news keyword. It says what is missing and what will happen.
+
+### Changed (alerts and order book)
+- Automation run reports, which arrive as alerts, are notified as "Automation" and lead to Running. A notification for a fired alert opens its history.
+- An order book that is not real depth says "Estimated depth, not a real order book" above the picture and on it, and says when even the prices may be placeholders.
+- The order book keeps the last picture, marked out of date, when a read fails, and never shows one symbol's depth under another's name.
+
+### Fixed (alerts)
+- Symbol suggestions can be used inside dialogs and are announced as a list of options.
+
+### Added (watchlist)
+- More than one named watchlist: create, rename, switch and delete. A saved single watchlist becomes the list "Watchlist".
+- Removing a symbol or a list can be undone, with the Undo button or Ctrl/Cmd+Z; a pinned data feed comes back too.
+- Columns can be chosen: last, change, bid, ask, spread, volume, open, high, low, VWAP, update time and data source.
+
+### Changed (watchlist)
+- The watchlist is on the shared grid: arrows move between rows, Enter chooses, Delete removes. It shows quotes as loading until the first read, and says when quotes cannot be read.
+- Symbols on any list stay subscribed, so switching lists stops no feed.
+
+### Added (run area)
+- A Running section lists every strategy session and automation in one grid: paper or live, broker, state, the position and P&L the account holds in its symbol, the last action, and its logs.
+- Sessions can be stopped and automations switched on and off from the grid. Stopping a live session, or one holding a position, asks first and says what order it will send and when it will be refused.
+- Switching on a live automation asks first, from the grid and from Automations, and is not offered for a broker that may not take live orders.
+- Design and the backend gaps: `docs/superpowers/specs/2026-12-05-phase2-run-design.md`.
+
+### Changed (run area)
+- The running count in the status strip opens Running. In the focus view Running takes the whole canvas.
+
 ### Added (data platform, first increment, not yet used by the app)
 - `apex-data` crate: market data events captured to append-only, checksummed segments and replayed exactly, including into `apex-sim`. After a crash the torn end of a segment is set aside and kept; damage anywhere else is reported and nothing is cut.
 - A catalog of what is held for each source and instrument: time ranges, gaps (silence, missing bars, lost book updates, capture restarts) and quality counts. No trading calendar is applied.
@@ -203,6 +233,7 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 - **Zerodha Kite Login**: `zerodha_login` command exchanges the Kite `request_token` for a daily `access_token` (sha256 `api_key+request_token+api_secret` checksum) and installs it on both Zerodha adapters; Settings broker card gets a Kite login row
 
 ### Fixed
+- In windows narrower than 1200 px the default Trade layout gives the watchlist a fourth grid column, so that its columns fit where text is drawn wider, as on Linux.
 - **Blank Candle Chart**: `CandleChart` never fetched OHLCV data and `get_historical_data` only read sqlite — the backend now falls back to the market data adapter on a storage miss and persists fetched bars
 - **Silent Mock Mode in Desktop App**: `tauri.conf.json` lacked `withGlobalTauri`, so `window.__TAURI__` was never injected and the desktop build silently ran browser-mode mock data (every symbol showed 150.20). CSP `connect-src` now also allows `ipc:` / `ipc.localhost` for Tauri IPC
 - **Settings save panic**: `ensure_table` used immutable `doc[section]` indexing which panics on missing sections — probes with `doc.get()` first so `[appearance]`/`[llm]`/`[acp]` are created on first save

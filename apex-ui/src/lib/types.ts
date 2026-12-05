@@ -711,6 +711,9 @@ export interface StrategySessionInfoDto {
   orders_placed: number;
   last_error: string | null;
   recent_logs: string[];
+  /** The audit-ledger version of the strategy file the session runs, when it could be recorded. */
+  strategy_version?: number | null;
+  strategy_hash?: string | null;
 }
 
 // ── ChatGPT plan sign-in ─────────────────────────────────────────────

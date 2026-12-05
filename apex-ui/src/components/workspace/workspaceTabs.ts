@@ -13,6 +13,7 @@ export const VALID_TABS = [
   'scanner',
   'analytics',
   'backtest',
+  'running',
   'automations',
   'copilot',
   'activity',

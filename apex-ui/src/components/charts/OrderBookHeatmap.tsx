@@ -14,6 +14,8 @@ interface OrderBookHeatmapProps {
   maxDepth?: number;
   /** Decides how prices are written. */
   symbol?: string;
+  /** The levels are made up around a quote rather than read from a venue. */
+  estimated?: boolean;
 }
 
 /** Depth-chart colors derived from the active theme tokens. */
@@ -41,6 +43,7 @@ function drawOrderBook(
   dpr: number,
   C: HeatmapColors,
   symbol?: string,
+  estimated?: boolean,
 ): void {
   ctx.save();
   ctx.scale(dpr, dpr);
@@ -95,16 +98,15 @@ function drawOrderBook(
   ctx.font = '10px "JetBrains Mono", monospace';
   ctx.fillStyle = C.text;
   ctx.textAlign = 'left';
-  ctx.fillText('BIDS', 8, 14);
+  ctx.fillText('Bids', 8, 14);
   ctx.textAlign = 'right';
-  ctx.fillText('ASKS', logicalW - 8, 14);
+  ctx.fillText('Asks', logicalW - 8, 14);
 
-  // Spread
-  if (bids.length > 0 && asks.length > 0) {
-    const spreadVal = asks[0].price - bids[0].price;
+  // Said on the picture too, so that a picture of it carries the word with it.
+  if (estimated) {
     ctx.textAlign = 'center';
-    ctx.fillStyle = C.textMuted;
-    ctx.fillText(`Spread: ${formatPrice(spreadVal, symbol)}`, midX, 14);
+    ctx.fillStyle = C.text;
+    ctx.fillText('Estimated', midX, 14);
   }
 
   // Draw bid side (left, from center going left)
@@ -221,6 +223,7 @@ const OrderBookHeatmapInner: React.FC<OrderBookHeatmapProps> = ({
   bids,
   asks,
   symbol,
+  estimated,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -228,6 +231,8 @@ const OrderBookHeatmapInner: React.FC<OrderBookHeatmapProps> = ({
   const asksRef = useRef(asks);
   const symbolRef = useRef(symbol);
   symbolRef.current = symbol;
+  const estimatedRef = useRef(estimated);
+  estimatedRef.current = estimated;
   // Recomputed every render; a theme change re-renders through useThemeTick and redraws below.
   const colorsRef = useRef<HeatmapColors>(heatmapColors(chartTheme()));
   colorsRef.current = heatmapColors(chartTheme());
@@ -243,11 +248,11 @@ const OrderBookHeatmapInner: React.FC<OrderBookHeatmapProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    drawOrderBook(ctx, canvas.width, canvas.height, bidsRef.current, asksRef.current, window.devicePixelRatio || 1, colorsRef.current, symbolRef.current);
+    drawOrderBook(ctx, canvas.width, canvas.height, bidsRef.current, asksRef.current, window.devicePixelRatio || 1, colorsRef.current, symbolRef.current, estimatedRef.current);
   }, []);
 
   // Draw when there is something new to draw: depth, instrument or theme.
-  useEffect(() => { draw(); }, [bids, asks, symbol, themeTick, draw]);
+  useEffect(() => { draw(); }, [bids, asks, symbol, estimated, themeTick, draw]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -271,16 +276,16 @@ const OrderBookHeatmapInner: React.FC<OrderBookHeatmapProps> = ({
     return () => resizeObserver.disconnect();
   }, [draw]);
 
+  const best = (levels: OrderBookLevel[]) => (levels.length > 0 ? formatPrice(levels[0].price, symbol) : 'none');
   return (
-    <div className="flex flex-col h-full" data-testid="orderbook-heatmap">
-      <div className="px-3 py-1.5 border-b border-[var(--border-color)] flex items-center justify-between">
-        <span className="text-sm font-medium text-text-secondary">Order Book</span>
-        <span className="text-xs text-text-muted font-mono">
-          {bids.length + asks.length} levels
-        </span>
-      </div>
-      <div ref={containerRef} className="flex-1 min-h-0">
-        <canvas ref={canvasRef} className="block w-full h-full" />
+    <div className="flex h-full flex-col" data-testid="orderbook-heatmap">
+      <div ref={containerRef} className="min-h-0 flex-1">
+        <canvas
+          ref={canvasRef}
+          className="block h-full w-full"
+          role="img"
+          aria-label={`${estimated ? 'Estimated depth' : 'Depth'} for ${symbol ?? 'this symbol'}: best bid ${best(bids)}, best ask ${best(asks)}, ${bids.length + asks.length} levels`}
+        />
       </div>
     </div>
   );

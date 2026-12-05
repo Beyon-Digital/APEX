@@ -4,8 +4,9 @@ import { useOrderStore } from '../stores/orderStore';
 import { useRiskStore } from '../stores/riskStore';
 import { useBrokerStore } from '../stores/brokerStore';
 import { useLiveStore } from '../stores/liveStore';
-import { getQuote, subscribeSymbols, unsubscribeSymbols, setSymbolProvider, getOpenOrders, getRiskStatus, getAccountBalance, listBrokerConnections, getLiveStatus } from './tauri';
+import { subscribeSymbols, unsubscribeSymbols, setSymbolProvider, getOpenOrders, getRiskStatus, getAccountBalance, listBrokerConnections, getLiveStatus } from './tauri';
 import { refreshPositions } from './positions';
+import { refreshQuotes } from './quotes';
 
 const POLL_INTERVAL_MS = 3000;
 const PUSHED_QUOTES_REFRESH_MS = 30_000;
@@ -21,7 +22,6 @@ const SHARED_SYMBOLS = new Set(['^GSPC', '^IXIC', '^DJI', '^NSEI', 'BTC-USD', 'E
  */
 export function useDataSync() {
   const watchlist = useMarketStore((s) => s.watchlist);
-  const updateQuotes = useMarketStore((s) => s.updateQuotes);
   const setOrders = useOrderStore((s) => s.setOrders);
   const setAccountBalance = useOrderStore((s) => s.setAccountBalance);
   const clearAccountBalance = useOrderStore((s) => s.clearAccountBalance);
@@ -67,8 +67,7 @@ export function useDataSync() {
       if (reading) return;
       reading = true;
       try {
-        const results = await Promise.allSettled(watchlist.map((symbol) => getQuote(symbol)));
-        updateQuotes(results.flatMap((r) => (r.status === 'fulfilled' && r.value?.symbol ? [r.value] : [])));
+        await refreshQuotes(watchlist);
       } finally {
         reading = false;
       }
@@ -77,7 +76,7 @@ export function useDataSync() {
     void poll();
     const id = setInterval(() => void poll(), IS_TAURI ? PUSHED_QUOTES_REFRESH_MS : POLL_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [watchlist, updateQuotes]);
+  }, [watchlist]);
 
   // Re-apply pinned data feeds (the backend forgets them on restart).
   useEffect(() => {
