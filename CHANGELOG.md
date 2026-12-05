@@ -6,6 +6,17 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (data platform, first increment, not yet used by the app)
+- `apex-data` crate: market data events captured to append-only, checksummed segments and replayed exactly, including into `apex-sim`. After a crash the torn end of a segment is set aside and kept; damage anywhere else is reported and nothing is cut.
+- A catalog of what is held for each source and instrument: time ranges, gaps (silence, missing bars, lost book updates, capture restarts) and quality counts. No trading calendar is applied.
+- CSV import of bars, trades and quotes with a stated time zone (including daylight saving), column mapping and bar timing, and a report of every rejected row. Nothing is detected or assumed.
+- Parquet export for research, and import of APEX's own Parquet files. Values are exact decimals.
+- Splits, bonus issues and cash dividends are applied when data is read; stored data is never rewritten, and adjusted exports cannot be imported back.
+- Retention by age or size for named sources only, with a dry run.
+- `apex-data` command: `import`, `export`, `catalog`, `replay` and `retain`.
+- Design: `docs/superpowers/specs/2026-12-05-phase7-data-design.md`.
+- Deferred: a DuckDB query service, Parquet files with other layouts, and removing the old storage adapters and `migrations/`.
+
 ### Fixed (closing positions safely)
 - Zerodha positions held in different products (CNC, MIS, NRML) are no longer added into one position. Each is listed with its own product, exchange, quantity, average price and P&L; the merged row showed the first product's average price, and a long and a short that cancelled out showed nothing at all.
 - A position is closed with the new `close_position` command, which can only reduce it: it reads the broker's orders and positions again as it sends, never sends more than is held less what working orders could already close, never turns a position round or opens one, and uses the position's own product and exchange. A live close keeps arming, a single-use confirmation bound to that exact close, the quantity and daily caps, the risk checks and the audit trail.

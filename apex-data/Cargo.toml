@@ -1,0 +1,24 @@
+[package]
+name = "apex-data"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+apex-md = { path = "../apex-md" }
+apex-model = { path = "../apex-model" }
+apex-refdata = { path = "../apex-refdata" }
+# Stored data is replayed into the simulator.
+apex-sim = { path = "../apex-sim" }
+bytes = "1"
+chrono = { workspace = true }
+# The IANA time zone database, so that an import can name a zone with daylight saving.
+chrono-tz = "0.10"
+crc32fast = "1"
+csv = "1"
+hex = { workspace = true }
+# Parquet without Arrow and with only the Snappy codec, which is Rust: nothing here compiles C.
+parquet = { version = "57.3", default-features = false, features = ["snap"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
