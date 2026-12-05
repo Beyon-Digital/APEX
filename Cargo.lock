@@ -132,6 +132,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "apex-model"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "uuid",
+]
+
+[[package]]
 name = "apex-tauri"
 version = "0.1.0"
 dependencies = [
