@@ -1121,6 +1121,7 @@ mod tests {
             .contains("hist_gradient_boosting"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_command_that_outlives_its_limit_is_killed() {
         let dir = temp("kill");
@@ -1160,6 +1161,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_command_inside_its_limit_returns_its_output() {
         let mut cmd = Command::new("sh");

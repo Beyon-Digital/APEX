@@ -688,7 +688,6 @@ pub(crate) mod testutil {
 mod tests {
     use super::testutil::*;
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn sha(bytes: &[u8]) -> String {
         Ledger::sha256_hex(bytes)
@@ -1098,8 +1097,10 @@ mod tests {
         assert!(restore_by_kind(&l, &paths, Kind::Model, "m", 1, "user").is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_ledger_failure_fails_the_save_and_leaves_the_old_file_untouched() {
+        use std::os::unix::fs::PermissionsExt;
         let root = tmp("failure");
         let l = open(&root);
         let file = root.0.join("strategies").join("mom.py");

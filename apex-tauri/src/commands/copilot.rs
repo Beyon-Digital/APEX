@@ -3927,7 +3927,6 @@ mod ledger_flow_tests {
 #[cfg(test)]
 mod export_tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn dir(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("apex-export-{name}-{}", uuid::Uuid::new_v4()));
@@ -3992,17 +3991,21 @@ mod export_tests {
         );
         assert_eq!(first.sha256, again.sha256);
         assert_eq!(names(&d).len(), 1);
-        assert_eq!(
-            std::fs::metadata(&first.path).unwrap().permissions().mode() & 0o777,
-            0o444
-        );
-        // Someone made it writable: reusing it puts the protection back, content untouched.
-        std::fs::set_permissions(&first.path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        write_export(&d, "MSFT", "h1", &a).unwrap();
-        assert_eq!(
-            std::fs::metadata(&first.path).unwrap().permissions().mode() & 0o777,
-            0o444
-        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&first.path).unwrap().permissions().mode() & 0o777,
+                0o444
+            );
+            // Someone made it writable: reusing it puts the protection back, content untouched.
+            std::fs::set_permissions(&first.path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            write_export(&d, "MSFT", "h1", &a).unwrap();
+            assert_eq!(
+                std::fs::metadata(&first.path).unwrap().permissions().mode() & 0o777,
+                0o444
+            );
+        }
         assert!(
             std::fs::OpenOptions::new()
                 .write(true)
