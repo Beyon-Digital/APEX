@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { restoredRuleNote } from '../../lib/liveRules';
 import { ledgerHistory, ledgerRestore } from '../../lib/tauri';
 import type { ArtifactKind, VersionDto, VersionedKind } from '../../lib/types';
 import { useArtifactStore } from '../../stores/artifactStore';
@@ -26,17 +27,20 @@ export const DeletedObjects: React.FC<Props> = ({ kind, onRestored, className })
   const { objects, error, reload } = useDeletedObjects(kind, shown);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   // The history panel lives here, not inside the list row: restoring removes the row, and the panel must stay open to show the result.
   const [historyId, setHistoryId] = useState<string | null>(null);
 
   const restore = async (id: string) => {
     setBusyId(id);
     setProblem(null);
+    setNote(null);
     try {
       const target = latestRestorable(await ledgerHistory(kind, id));
       if (!target) throw new Error('No version of this has content that can be restored.');
       const record = await ledgerRestore(kind, id, target.version);
       if (ARTIFACT_KINDS.includes(kind)) useArtifactStore.getState().note({ kind: kind as ArtifactKind, id, action: `${kind}.restore`, actor: 'user' });
+      if (kind === 'automation') setNote(await restoredRuleNote(id));
       onRestored?.(record);
       reload();
     } catch (e) {
@@ -54,6 +58,7 @@ export const DeletedObjects: React.FC<Props> = ({ kind, onRestored, className })
       {shown && (
         <div className="mt-1 space-y-1" data-testid={`audit-deleted-list-${kind}`}>
           {(error || problem) && <div className="text-bear" role="alert" data-testid={`audit-deleted-error-${kind}`}>{problem ?? error}</div>}
+          {note && <div className="text-text" role="status" data-testid={`audit-deleted-note-${kind}`}>{note}</div>}
           {objects.length === 0 && !error && <div className="text-text-muted" data-testid={`audit-deleted-empty-${kind}`}>No deleted {KIND_LABEL[kind]}s. A deleted one keeps its history and shows up here.</div>}
           {objects.map((o) => (
             <div key={o.object_id} className="flex flex-wrap items-center gap-2 border border-dashed border-[var(--border-color)] bg-surface-0 px-2 py-1" data-testid={`audit-deleted-item-${kind}`} data-object-id={o.object_id}>

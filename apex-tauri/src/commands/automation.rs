@@ -4,6 +4,8 @@
 //! Safety: rules may only target live brokers when `[automations]
 //! allow_live_trading = true`; otherwise everything routes to `paper`. Shorting is opt-in per
 //! rule (`allow_short`) and, on a live broker, also needs `[automations] allow_live_shorting`.
+//! A live rule is saved switched off and is switched on only with its owner's confirmation (see
+//! [`switch`]); at startup one stays on only when the ledger holds it as it stands.
 //!
 //! Audit: `automations.json` is the working copy. Every change to a rule's definition (create,
 //! enable/disable, allow_short, delete, restore) appends a version of that rule to the audit ledger
@@ -27,6 +29,8 @@ use crate::commands::{ml::ModelRegistry, python_runtime::RuntimePaths};
 use crate::ledger::{Kind, Ledger};
 use crate::state::{AppState, SendFailure, Standing};
 use crate::validation;
+
+pub mod switch;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateAutomationDto {
@@ -201,8 +205,15 @@ pub async fn create_automation(
             "automation",
             &created.id,
             &format!(
-                "Created automation {name}: model {} on {} ({})",
-                created.model_id, created.symbol, created.broker_id
+                "Created automation {name}: model {} on {} ({}{})",
+                created.model_id,
+                created.symbol,
+                created.broker_id,
+                if created.enabled {
+                    ""
+                } else {
+                    ", switched off"
+                }
             ),
             true,
             None,
@@ -263,34 +274,33 @@ pub async fn delete_automation(id: String, state: State<'_, AppState>) -> Result
     Ok(removed)
 }
 
+/// What switching a rule on would switch on. For a live rule it issues the confirmation id that
+/// `set_automation_enabled` requires.
+#[tauri::command]
+pub async fn preview_enable_automation(
+    id: String,
+    state: State<'_, AppState>,
+) -> Result<switch::AutomationPreviewDto, String> {
+    validation::validate_string_length(&id, "automation id")?;
+    switch::preview_enable(&state, &id)
+}
+
+/// Switch a rule on or off. Switching a live rule on needs `confirmation_id` from
+/// `preview_enable_automation`; switching off always works.
 #[tauri::command]
 pub async fn set_automation_enabled(
     id: String,
     enabled: bool,
+    confirmation_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<bool, String> {
     validation::validate_string_length(&id, "automation id")?;
-    let label = automation_label(&state, &id);
-    let changed = with_actor("user", || state.automations.set_enabled(&id, enabled));
-    if changed {
-        let verb = if enabled { "Enabled" } else { "Disabled" };
-        crate::activity::record(
-            &state,
-            "user",
-            "automation.toggle",
-            "automation",
-            &id,
-            &format!("{verb} automation {label}"),
-            true,
-            None,
-        );
-    }
-    Ok(changed)
+    switch::set_enabled_as_user(&state, &id, enabled, confirmation_id.as_deref())
 }
 
 /// Allow or forbid short selling for a rule. Allowing it is refused when the rule's broker cannot
-/// short; forbidding it always works. An open short is not touched: the rule closes it on its
-/// next run.
+/// short; forbidding it always works. Allowing it switches a live rule off. An open short is not
+/// touched: the rule closes it on its next run.
 #[tauri::command]
 pub async fn set_automation_short(
     id: String,
@@ -321,22 +331,27 @@ pub async fn set_automation_short(
     if !with_actor("user", || state.automations.set_allow_short(&id, allow)) {
         return Err(format!("Unknown automation {id}"));
     }
+    let after = state
+        .automations
+        .get(&id)
+        .ok_or_else(|| format!("Unknown automation {id}"))?;
     let verb = if allow { "Allowed" } else { "Disallowed" };
+    let off = if rule.enabled && !after.enabled {
+        ", which switched it off"
+    } else {
+        ""
+    };
     crate::activity::record(
         &state,
         "user",
         "automation.toggle",
         "automation",
         &id,
-        &format!("{verb} shorting for {label}"),
+        &format!("{verb} shorting for {label}{off}"),
         true,
         None,
     );
-    state
-        .automations
-        .get(&id)
-        .map(|r| AutomationDto::from(&r))
-        .ok_or_else(|| format!("Unknown automation {id}"))
+    Ok(AutomationDto::from(&after))
 }
 
 /// Rules do not fire for this long after launch.
@@ -522,8 +537,23 @@ async fn run_rule_inner(
         None => return format!("no-op: unrecognized signal {}", signal.signal),
     };
 
+    // Fetching bars and scoring them takes a while.
+    if superseded(state, rule) {
+        return "no-op: the rule was switched off or changed during this run; no order was sent"
+            .into();
+    }
     let why = format!("signal={} prob={prob:.2}", signal.signal);
     act_on_target(rule, desired, &why, state, attempt).await
+}
+
+/// Whether a live rule as it was picked up to run no longer stands: switched off, changed or
+/// deleted since. What was confirmed is what runs. A paper run goes as it was picked up.
+fn superseded(state: &AppState, rule: &AutomationRule) -> bool {
+    rule.is_live()
+        && !state
+            .automations
+            .get(&rule.id)
+            .is_some_and(|now| now.enabled && now.definition() == rule.definition())
 }
 
 /// What a rule does about the position its model wants: at most one order. It opens with an
@@ -777,6 +807,10 @@ pub fn spawn_automation_loop(app: &AppHandle) {
             let paths = app.state::<RuntimePaths>();
 
             for rule in due {
+                // The runs before it in this round may have taken a while.
+                if superseded(&state, &rule) {
+                    continue;
+                }
                 let (result, attempt) = run_rule(&rule, &state, &models, &paths).await;
                 tracing::info!(rule = %rule.id, %result, "automation ran");
                 state.automations.record_run(&rule.id, result.clone());
@@ -810,8 +844,9 @@ pub fn spawn_automation_loop(app: &AppHandle) {
     });
 }
 
-/// Eagerly construct the engine so rules load at startup. When the audit ledger is open, rules that
-/// have no history yet are registered as version 1 and every later change is versioned.
+/// Eagerly construct the engine so rules load at startup. When the audit ledger is open, live rules
+/// it cannot vouch for are switched off, rules that have no history yet are registered as version 1
+/// and every later change is versioned. Without it rules load as the file has them.
 pub fn new_engine(data_dir: &std::path::Path) -> Arc<AutomationEngine> {
     new_engine_with(data_dir, crate::ledger::global().cloned())
 }
@@ -823,6 +858,7 @@ pub(crate) fn new_engine_with(
     let engine = Arc::new(AutomationEngine::new(data_dir.join("automations.json")));
     match ledger {
         Some(ledger) => {
+            switch_off_unconfirmed_live_rules(&engine, &ledger);
             let recorded = register_existing_rules(&engine, &ledger);
             if recorded > 0 {
                 tracing::info!(recorded, "automation rules recorded in the audit ledger");
@@ -834,6 +870,90 @@ pub(crate) fn new_engine_with(
         ),
     }
     engine
+}
+
+/// The ledger's event stream about the rules, and the event that marks the first start which
+/// checked the live ones against it.
+const AUTOMATION_STREAM: &str = "automations";
+const LIVE_BASELINE: &str = "live_confirm_baseline";
+
+/// Whether the ledger's latest version of a rule is the rule as it stands, switch included. Both
+/// are read back from text the same way, so a figure cannot differ by how it was parsed.
+fn ledger_holds(ledger: &Ledger, version: u32, rule: &AutomationRule) -> bool {
+    ledger
+        .content(Kind::Automation, &rule.id, version)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<AutomationRule>(&bytes).ok())
+        .is_some_and(|held| held.audit_content() == rule.audit_content())
+}
+
+/// A live rule that is on when it is loaded stays on only if APEX recorded it that way. Otherwise
+/// the file was changed outside APEX, is an old copy, or missed a switching off: the rule is
+/// switched off, and the ledger keeps what the file held. A rule with no history at all is accepted
+/// on the first start that checks, which covers rules from before the ledger, and never again.
+fn switch_off_unconfirmed_live_rules(engine: &AutomationEngine, ledger: &Ledger) {
+    let first_check = ledger
+        .read_events(
+            AUTOMATION_STREAM,
+            &|event| event["event"] == LIVE_BASELINE,
+            1,
+        )
+        .is_empty();
+    let live_on: Vec<AutomationRule> = engine
+        .list()
+        .into_iter()
+        .filter(|rule| rule.is_live() && rule.enabled)
+        .collect();
+    let mut accepted = Vec::new();
+    for rule in live_on {
+        let stands = match ledger.head(Kind::Automation, &rule.id) {
+            None => first_check,
+            Some(head) => !head.is_tombstone() && ledger_holds(ledger, head.version, &rule),
+        };
+        if stands {
+            accepted.push(rule.id);
+            continue;
+        }
+        tracing::warn!(rule = %rule.id, "switching off a live automation the audit ledger does not hold as it stands");
+        // Off in the file first, so that stopping here cannot leave it on.
+        if let Err(error) = engine.set_enabled(&rule.id, false) {
+            tracing::error!(rule = %rule.id, %error, "could not switch a live automation off");
+        }
+        engine.note(
+            &rule.id,
+            "switched off at startup: APEX had not recorded this rule as on in this form. Check it before switching it on",
+        );
+        let Some(off) = engine.get(&rule.id) else {
+            continue;
+        };
+        let recorded = ledger
+            .put_as(
+                Kind::Automation,
+                &rule.id,
+                rule.audit_content().as_bytes(),
+                "external",
+                "external",
+                "Found on at startup without a matching record",
+            )
+            .and_then(|_| {
+                ledger.put(
+                    Kind::Automation,
+                    &rule.id,
+                    off.audit_content().as_bytes(),
+                    "system",
+                    "Switched off at startup: this live rule was not recorded as on in this form",
+                )
+            });
+        if let Err(error) = recorded {
+            tracing::error!(rule = %rule.id, %error, "could not record a live automation being switched off");
+        }
+    }
+    if first_check {
+        let marker = serde_json::json!({ "event": LIVE_BASELINE, "live_rules_on": accepted });
+        if let Err(error) = ledger.append_event(AUTOMATION_STREAM, marker) {
+            tracing::error!(%error, "could not mark the first check of the live automations");
+        }
+    }
 }
 
 /// Appends a version of the rule to the audit ledger for every change to its definition.
@@ -852,8 +972,12 @@ fn change_summary(change: &RuleChange<'_>) -> String {
     let rule = change.rule;
     match change.action {
         "create" => format!(
-            "Created automation {}: model {} on {} ({})",
-            rule.name, rule.model_id, rule.symbol, rule.broker_id
+            "Created automation {}: model {} on {} ({}{})",
+            rule.name,
+            rule.model_id,
+            rule.symbol,
+            rule.broker_id,
+            if rule.enabled { "" } else { ", switched off" }
         ),
         "enable" => format!("Enabled automation {}", rule.name),
         "disable" => format!("Disabled automation {}", rule.name),
@@ -862,8 +986,16 @@ fn change_summary(change: &RuleChange<'_>) -> String {
             if rule.allow_short { "on" } else { "off" },
             rule.name
         ),
+        "allow_short_off" => format!(
+            "Set shorting on for live automation {}, which switched it off",
+            rule.name
+        ),
         "delete" => format!("Deleted automation {}", rule.name),
         "restore" => format!("Restored automation {}", rule.name),
+        "restore_off" => format!(
+            "Switched off automation {}: a restore never switches a live automation on",
+            rule.name
+        ),
         other => format!("Changed automation {} ({other})", rule.name),
     }
 }
@@ -1015,6 +1147,9 @@ pub fn restore_automation(
 
 #[cfg(test)]
 mod owned_tests;
+
+#[cfg(test)]
+mod switch_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1452,10 +1587,10 @@ mod tests {
     fn every_change_to_a_rule_is_a_new_version_of_the_same_object() {
         let (engine, ledger, dir) = audited_engine();
         let rule = add(&engine, "user");
-        with_actor("user", || engine.set_enabled(&rule.id, false));
-        with_actor("user", || engine.set_enabled(&rule.id, false)); // already off: nothing changed
+        let _ = with_actor("user", || engine.set_enabled(&rule.id, false));
+        let _ = with_actor("user", || engine.set_enabled(&rule.id, false)); // already off: nothing changed
         with_actor("copilot", || engine.set_allow_short(&rule.id, true));
-        with_actor("user", || engine.set_enabled(&rule.id, true));
+        let _ = with_actor("user", || engine.set_enabled(&rule.id, true));
         with_actor("user", || engine.remove_rule(&rule.id));
 
         assert_eq!(
@@ -1534,7 +1669,7 @@ mod tests {
         let (engine, ledger, dir) = audited_engine();
         let rule = add(&engine, "user");
         engine.record_order(&rule.id);
-        with_actor("user", || engine.set_enabled(&rule.id, false));
+        let _ = with_actor("user", || engine.set_enabled(&rule.id, false));
 
         // Back to version 1 (enabled): counters are the current ones.
         let restored = restore_automation_with(&engine, &ledger, &rule.id, 1, "user").unwrap();

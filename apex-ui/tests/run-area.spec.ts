@@ -290,7 +290,7 @@ test.describe('Switching automations on and off', () => {
     await expect(dialog).toContainText('Live trading is armed: its next order can reach the market.');
     await page.getByTestId('confirm-accept').click();
     await expect(automationRow(page, 'a1').getByTestId('run-state')).toHaveText('On', { timeout: 8000 });
-    expect(await sent(page)).toEqual([{ id: 'a1', enabled: true }]);
+    expect(await sent(page)).toEqual([{ id: 'a1', enabled: true, confirmationId: expect.any(String) }]);
   });
 
   test('the question is void when the rule changes while it is open', async ({ page }) => {

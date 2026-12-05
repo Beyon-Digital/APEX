@@ -139,6 +139,7 @@ export const EVENT_LABEL: Record<string, string> = {
   submitted: 'Submitted', risk_accepted: 'Risk check passed', risk_rejected: 'Risk check rejected', broker_ack: 'Broker acknowledged',
   status: 'Status', fill: 'Fill', cancel_requested: 'Cancel requested', cancelled: 'Cancelled', modified: 'Modified', rejected: 'Rejected',
   kill_switch: 'Kill switch', live_armed: 'Live trading armed', live_disarmed: 'Live trading disarmed',
+  automation_live_enabled: 'Live automation switched on',
 };
 
 export const eventLabel = (event: string): string => EVENT_LABEL[event] ?? event.replace(/_/g, ' ');

@@ -17,7 +17,7 @@ import type {
   VersionedKind,
 } from './types';
 import {
-  applyToWorkingCopy, ledgerAppendEvent, ledgerContent, ledgerHistoryOf, ledgerHooks, ledgerListOrderEvents, ledgerObjectList,
+  applyToWorkingCopy, ledgerAppendEvent, ledgerContent, ledgerHead, ledgerHistoryOf,ledgerHooks, ledgerListOrderEvents, ledgerObjectList,
   ledgerPut, ledgerRestoreVersion, ledgerStatusNow, ledgerTombstone, ledgerVerifyNow, registerLedgerApplier,
 } from './mockLedger';
 
@@ -518,7 +518,8 @@ function handleMlMockNow(cmd: string, args: Record<string, unknown> | undefined,
       const { record, text } = ledgerRestoreVersion(kind, id, version, 'user');
       applyToWorkingCopy(kind, id, text);
       recordMockActivity('user', `${kind}.restore`, ledgerActivityKind(kind), id, `Restored version ${version} of ${id} as version ${record.version}`);
-      return record;
+      // Restoring a rule may add a version after the restored one (a live rule held off): that is the head.
+      return kind === 'automation' ? ledgerHead(kind, id) ?? record : record;
     }
     // Takes a moment so the UI's progress state can be seen.
     case 'ledger_verify': return new Promise((resolve) => { setTimeout(() => resolve(ledgerVerifyNow()), 250); });

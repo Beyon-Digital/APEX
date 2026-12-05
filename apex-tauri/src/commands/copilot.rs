@@ -511,7 +511,7 @@ fn tool_schemas() -> Value {
                 "order_id": {"type": "string"},
                 "broker_id": {"type": "string", "default": "paper"} },
             "required": ["order_id"] })),
-        ("create_automation", "Create a persisted scheduled rule: run model_id's signal on symbol every interval_secs and place quantity via broker_id when probability >= threshold. Defaults to paper. By default it only goes long or flat. allow_short=true lets it sell short on the bearish class; it is refused when the broker cannot short, and on a live broker it needs the user's approval.", json!({
+        ("create_automation", "Create a persisted scheduled rule: run model_id's signal on symbol every interval_secs and place quantity via broker_id when probability >= threshold. Defaults to paper. By default it only goes long or flat. allow_short=true lets it sell short on the bearish class; it is refused when the broker cannot short, and on a live broker it needs the user's approval. A paper rule starts on; a live rule is saved switched off and only the user can switch it on.", json!({
             "type": "object", "properties": {
                 "name": {"type": "string"},
                 "symbol": {"type": "string"},
@@ -524,7 +524,7 @@ fn tool_schemas() -> Value {
             "required": ["name", "symbol", "model_id"] })),
         ("list_automations", "List all automation rules with last-run status", json!({
             "type": "object", "properties": {} })),
-        ("set_automation_enabled", "Enable or pause an automation rule", json!({
+        ("set_automation_enabled", "Enable or pause an automation rule. Pausing works for any rule. A live rule cannot be enabled by you: ask the user to switch it on in Running or Automations, where they confirm exactly what it will do.", json!({
             "type": "object", "properties": {
                 "id": {"type": "string"},
                 "enabled": {"type": "boolean"} },
@@ -1317,9 +1317,14 @@ async fn exec_tool(
                 allow_short: copilot_tools::wants_short(args),
             };
             let created = automation::create_automation_inner(dto, state)?;
-            Ok(json!({"created": created.id, "name": created.name,
+            let mut out = json!({"created": created.id, "name": created.name,
                       "broker_id": created.broker_id, "interval_secs": created.interval_secs,
-                      "allow_short": created.allow_short}))
+                      "allow_short": created.allow_short, "enabled": created.enabled});
+            if !created.enabled {
+                out["note"] = "This is a live automation, so it was saved switched off. Only the user can switch it on, in Running or Automations."
+                    .into();
+            }
+            Ok(out)
         }
         "list_automations" => {
             let list: Vec<automation::AutomationDto> = state
@@ -1336,10 +1341,15 @@ async fn exec_tool(
                 .get("enabled")
                 .and_then(|v| v.as_bool())
                 .ok_or("missing `enabled`")?;
-            // The rule's new version is attributed to the Copilot.
-            if !apex_core::application::automation::with_actor("copilot", || {
+            // The rule's new version is attributed to the Copilot. The engine refuses to switch a
+            // live rule on: only the owner's confirmation does.
+            let found = apex_core::application::automation::with_actor("copilot", || {
                 state.automations.set_enabled(id, enabled)
-            }) {
+            })
+            .map_err(|e| {
+                format!("{e}. The Copilot cannot do this: ask the user to switch it on there")
+            })?;
+            if !found {
                 return Err(format!("no automation `{id}`"));
             }
             Ok(json!({"id": id, "enabled": enabled}))
@@ -1850,6 +1860,9 @@ pub async fn copilot_chat(
         })
         .await
 }
+
+#[cfg(test)]
+mod automation_tests;
 
 #[cfg(test)]
 mod closing_tests;

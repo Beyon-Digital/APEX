@@ -211,6 +211,13 @@ fn activity_kind(kind: Kind) -> &'static str {
     }
 }
 
+fn is_live_and_off(state: &AppState, id: &str) -> bool {
+    state
+        .automations
+        .get(id)
+        .is_some_and(|rule| rule.is_live() && !rule.enabled)
+}
+
 /// [`restore_dispatch`] plus the activity entry (`<kind>.restore`). The entry fires
 /// `artifacts-changed` for strategies, models, automations and datasets, so those panels refresh.
 pub async fn restore_and_record(
@@ -250,6 +257,11 @@ pub async fn restore_and_record(
         }
     };
     let action = format!("{}.restore", kind.as_str());
+    let off = if kind == Kind::Automation && is_live_and_off(state, id) {
+        "; it is live, so it is switched off"
+    } else {
+        ""
+    };
     match &result {
         Ok(record) => crate::activity::record(
             state,
@@ -258,7 +270,7 @@ pub async fn restore_and_record(
             activity_kind(kind),
             id,
             &format!(
-                "Restored {} {id} to version {version} (saved as new version {}; nothing was erased)",
+                "Restored {} {id} to version {version} (saved as new version {}; nothing was erased){off}",
                 kind.as_str(),
                 record.version
             ),
@@ -506,7 +518,7 @@ pub fn tool_schemas() -> Vec<Value> {
         tool(
             "ledger_restore",
             "Bring an older version of an object back. This adds a NEW version whose content equals the older one; the current content and every earlier version stay in the history, so nothing is erased. \
-             Prefer this over deleting or overwriting. Restoring an automation can resume it on its saved broker.",
+             Prefer this over deleting or overwriting. Restoring a paper automation can resume it; a live automation is never switched on by a restore.",
             json!({"type": "object", "properties": {"kind": kind, "id": id, "version": {"type": "integer", "description": "the older version to bring back"}},
                 "required": ["kind", "id", "version"]}),
         ),
@@ -539,7 +551,7 @@ pub fn describe(name: &str, args: &Value) -> Option<String> {
             s("kind"),
             s("id"),
             if args.get("kind").and_then(|v| v.as_str()) == Some("automation") {
-                " The automation can resume on its saved broker, which may be live."
+                " A paper automation can resume as that version had it; a live one is never switched on by a restore."
             } else {
                 ""
             }
@@ -718,9 +730,15 @@ async fn exec_inner(
             let id = str_arg(args, "id")?;
             let version = version_arg(args)?;
             let record = restore_and_record(state, paths, kind, id, version, "copilot").await?;
+            let mut note =
+                "A new version was added; the earlier versions are unchanged and still in ledger_history."
+                    .to_string();
+            if kind == Kind::Automation && is_live_and_off(state, id) {
+                note.push_str(" This is a live automation, so it is switched off. Only the user can switch it on, in Running or Automations.");
+            }
             Ok(json!({
                 "restored": true, "kind": kind.as_str(), "id": id, "restored_from": version, "new_version": record.version,
-                "note": "A new version was added; the earlier versions are unchanged and still in ledger_history.",
+                "note": note,
             }))
         }
         _ => Err(format!("unknown ledger tool `{name}`")),
@@ -1453,7 +1471,7 @@ mod tests {
             hooked.head(Kind::Automation, &id).is_some(),
             "creating a rule is recorded"
         );
-        state.automations.set_enabled(&id, !created.enabled);
+        let _ = state.automations.set_enabled(&id, !created.enabled);
         assert!(hooked.history(Kind::Automation, &id).len() >= 2);
 
         let rec = restore_dispatch(

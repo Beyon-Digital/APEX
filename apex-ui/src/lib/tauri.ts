@@ -1,4 +1,4 @@
-import type { QuoteDto, OrderDto, PositionDto, NewOrderRequestDto, RiskStatusDto, MLModelDto, MLTrainingRequestDto, MLTrainingResultDto, SystemHealthDto, AdapterHealthDto, AlertRuleDto, StrategyFileDto, StrategyExecutionResultDto, StrategyBacktestRequestDto, StrategyBacktestResultDto, AccountBalanceDto, BrokerConnectionDto, AppSettingsDto, AppSettingsUpdateDto, NotebookCellExecutionDto, NotebookDocumentDto, NotebookRunRequestDto, NotebookSummaryDto, OHLCVDto, NewsItemDto, NewsFeedDto, OrderBookDto, GraphDto, ScanOutputDto, ScanRequestDto, CopilotMessageDto, CopilotReplyDto, IndicatorResultDto, QuantStatsDto, RegressionDto, ModelSignalDto, AutomationDto, CreateAutomationDto, StrategySessionInfoDto, ChatGptStatusDto, ChatGptModelDto, SymbolFeedDto, VaultStatusDto, AdapterSchemaDto, AdapterConfigDto, SaveAdapterConfigRequest, AdapterTestResultDto, EnvImportResultDto, LiveStatusDto, OrderPreviewDto, ClosePositionRequestDto, ClosePreviewDto, KillSwitchResultDto, SymbolSearchResultDto, AdapterCapabilities, ActivityDto, BuildDatasetRequestDto, DatasetInfoDto, DatasetPreviewDto, FeatureDefDto, ModelDetailDto, ModelSignalHistoryDto, ExpressionCheckDto, SymbolDataDto, AlgorithmDto, EstimatorFileDto, RecipeDto, RecipeCheckDto, BuildingBlocksDto, VersionedKind, VersionDto, VersionContentDto, VersionedObjectDto, LedgerVerifyDto, LedgerStatusDto, OrderEventDto, OrderSourceDto, AlertDto } from './types';
+import type { QuoteDto, OrderDto, PositionDto, NewOrderRequestDto, RiskStatusDto, MLModelDto, MLTrainingRequestDto, MLTrainingResultDto, SystemHealthDto, AdapterHealthDto, AlertRuleDto, StrategyFileDto, StrategyExecutionResultDto, StrategyBacktestRequestDto, StrategyBacktestResultDto, AccountBalanceDto, BrokerConnectionDto, AppSettingsDto, AppSettingsUpdateDto, NotebookCellExecutionDto, NotebookDocumentDto, NotebookRunRequestDto, NotebookSummaryDto, OHLCVDto, NewsItemDto, NewsFeedDto, OrderBookDto, GraphDto, ScanOutputDto, ScanRequestDto, CopilotMessageDto, CopilotReplyDto, IndicatorResultDto, QuantStatsDto, RegressionDto, ModelSignalDto, AutomationDto, AutomationPreviewDto, CreateAutomationDto,StrategySessionInfoDto, ChatGptStatusDto, ChatGptModelDto, SymbolFeedDto, VaultStatusDto, AdapterSchemaDto, AdapterConfigDto, SaveAdapterConfigRequest, AdapterTestResultDto, EnvImportResultDto, LiveStatusDto, OrderPreviewDto, ClosePositionRequestDto, ClosePreviewDto, KillSwitchResultDto, SymbolSearchResultDto, AdapterCapabilities, ActivityDto, BuildDatasetRequestDto, DatasetInfoDto, DatasetPreviewDto, FeatureDefDto, ModelDetailDto, ModelSignalHistoryDto, ExpressionCheckDto, SymbolDataDto, AlgorithmDto, EstimatorFileDto, RecipeDto, RecipeCheckDto, BuildingBlocksDto, VersionedKind, VersionDto, VersionContentDto, VersionedObjectDto, LedgerVerifyDto, LedgerStatusDto, OrderEventDto, OrderSourceDto, AlertDto } from './types';
 import { handleMlMock, recordMockActivity } from './mockMl';
 import { handleRunMock, setMockSessions } from './mockRun';
 import { isSecretKey, ledgerHead, ledgerOrderEvent, ledgerPut, ledgerTombstone, redactConfig, redactUserinfo, REDACTED, registerLedgerApplier } from './mockLedger';
@@ -74,11 +74,20 @@ if (import.meta.env.DEV) registerLedgerApplier('strategy', (path, text) => {
     ? mockStrategyFiles.map((f) => (f.path === path ? next : f))
     : [...mockStrategyFiles, next];
 });
+// Switching live rules on, as the desktop app's engine rules it.
+const mockIsLiveRule = (a: AutomationDto) => a.broker_id !== 'paper';
+/** Everything a rule would do: what a confirmation to switch it on is bound to. */
+const mockDefinition = (a: AutomationDto) =>
+  JSON.stringify([a.id, a.name, a.kind, a.symbol, a.model_id, a.interval_secs, a.quantity, a.threshold, a.broker_id, a.allow_short, a.created_at]);
+const mockSwitchFingerprint = (a: AutomationDto) => `switch-automation-on|${mockDefinition(a)}`;
 if (import.meta.env.DEV) registerLedgerApplier('automation', (id, text) => {
   const parsed = JSON.parse(text) as AutomationDto;
   const existing = mockAutomations.find((a) => a.id === id);
-  const next: AutomationDto = { ...parsed, last_run_at: existing?.last_run_at ?? null, last_result: existing?.last_result ?? null, orders_today: existing?.orders_today ?? 0 };
+  // A restore never switches a live rule on: it stays on only if it is on now and would do the same.
+  const enabled = parsed.enabled && (!mockIsLiveRule(parsed) || Boolean(existing?.enabled && mockDefinition(existing) === mockDefinition(parsed)));
+  const next: AutomationDto = { ...parsed, enabled, last_run_at: existing?.last_run_at ?? null, last_result: existing?.last_result ?? null, orders_today: existing?.orders_today ?? 0 };
   mockAutomations = existing ? mockAutomations.map((a) => (a.id === id ? next : a)) : [...mockAutomations, next];
+  if (enabled !== parsed.enabled) ledgerPut('automation', id, automationText(next), 'user', `Switched off automation ${next.name}: a restore never switches a live automation on`);
 });
 if (import.meta.env.DEV) registerLedgerApplier('notebook', (path, text) => {
   const parsed = JSON.parse(text) as NotebookDocumentDto;
@@ -714,19 +723,22 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   if (mlResult !== undefined) return mlResult as any;
   const runResult = handleRunMock(cmd, args, mockLive.armed && !mockLive.halted);
   if (runResult) return runResult.value as any;
-  if (cmd === 'list_automations') return [...mockAutomations] as any;
+  // Copies, as the desktop app sends them: what a caller holds must not change under it.
+  if (cmd === 'list_automations') return mockAutomations.map((a) => ({ ...a })) as any;
   if (cmd === 'create_automation') {
     const req = args?.request as CreateAutomationDto;
     const created: AutomationDto = {
       id: `auto_${mockAutomations.length + 1}`, name: req.name, kind: req.kind, symbol: req.symbol,
       model_id: req.model_id, interval_secs: req.interval_secs ?? 300, quantity: req.quantity ?? 1, threshold: req.threshold ?? 0.5,
-      broker_id: req.broker_id ?? 'paper', enabled: true, created_at: new Date().toISOString(), last_run_at: null, last_result: null, orders_today: 0,
+      broker_id: req.broker_id ?? 'paper', enabled: false, created_at: new Date().toISOString(), last_run_at: null, last_result: null, orders_today: 0,
       allow_short: Boolean(req.allow_short),
     };
+    created.enabled = !mockIsLiveRule(created);
     mockAutomations.push(created);
-    ledgerPut('automation', created.id, automationText(created), 'user', `Created automation ${created.name}`);
-    recordMockActivity('user', 'automation.create', 'automation', created.id, `Created automation ${created.name}`);
-    return created as any;
+    const summary = `Created automation ${created.name}${created.enabled ? '' : ', switched off'}`;
+    ledgerPut('automation', created.id, automationText(created), 'user', summary);
+    recordMockActivity('user', 'automation.create', 'automation', created.id, summary);
+    return { ...created } as any;
   }
   if (cmd === 'set_automation_short') {
     const rule = mockAutomations.find((a) => a.id === args?.id);
@@ -736,19 +748,54 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
       const broker = mockBrokerConnections.find((b) => b.broker_id === rule.broker_id);
       if (!broker?.can_short) throw new Error(`${rule.broker_id} cannot hold short positions`);
     }
+    // Widening what a live rule may do switches it off; narrowing leaves it on to cover.
+    const switchedOff = allow && !rule.allow_short && rule.enabled && mockIsLiveRule(rule);
     rule.allow_short = allow;
-    ledgerPut('automation', rule.id, automationText(rule), 'user', `${allow ? 'Allowed' : 'Disallowed'} shorting for ${rule.name}`);
-    recordMockActivity('user', 'automation.toggle', 'automation', rule.id, `${allow ? 'Allowed' : 'Disallowed'} shorting for ${rule.name}`);
-    return rule as any;
+    if (switchedOff) rule.enabled = false;
+    const summary = `${allow ? 'Allowed' : 'Disallowed'} shorting for ${rule.name}${switchedOff ? ', which switched it off' : ''}`;
+    ledgerPut('automation', rule.id, automationText(rule), 'user', summary);
+    recordMockActivity('user', 'automation.toggle', 'automation', rule.id, summary);
+    return { ...rule } as any;
+  }
+  if (cmd === 'preview_enable_automation') {
+    const rule = mockAutomations.find((a) => a.id === args?.id);
+    if (!rule) throw new Error(`Unknown automation ${String(args?.id)}`);
+    const live = mockIsLiveRule(rule);
+    let confirmation: string | null = null;
+    if (live) {
+      const blocked = mockBlockReason(rule.broker_id);
+      if (blocked) throw new Error(blocked);
+      confirmation = Math.random().toString(36).slice(2);
+      mockConfirmations.set(confirmation, { order: mockSwitchFingerprint(rule), expiresAt: Date.now() + mockConfirmationTtlSecs * 1000 });
+    }
+    return { rule: { ...rule }, live, confirmation_id: confirmation, expires_in_secs: confirmation ? mockConfirmationTtlSecs : 0 } as any;
   }
   if (cmd === 'set_automation_enabled') {
     const rule = mockAutomations.find((a) => a.id === args?.id);
-    if (rule) {
-      rule.enabled = Boolean(args?.enabled);
-      ledgerPut('automation', rule.id, automationText(rule), 'user', `${rule.enabled ? 'Enabled' : 'Paused'} automation ${rule.name}`);
-      recordMockActivity('user', 'automation.toggle', 'automation', rule.id, `${rule.enabled ? 'Enabled' : 'Paused'} automation ${rule.name}`);
+    if (!rule) return false as any;
+    const enabled = Boolean(args?.enabled);
+    const goingLive = enabled && !rule.enabled && mockIsLiveRule(rule);
+    const refuse = (message: string): never => {
+      recordMockActivity('user', 'automation.toggle', 'automation', rule.id, `Could not enable automation ${rule.name}`, false, message);
+      throw new Error(message);
+    };
+    if (goingLive) {
+      const blocked = mockBlockReason(rule.broker_id);
+      if (blocked) refuse(blocked);
+      // Single use: a confirmation is spent whether or not it matches.
+      const id = args?.confirmationId as string | undefined;
+      const issued = id ? mockConfirmations.get(id) : undefined;
+      if (id) mockConfirmations.delete(id);
+      if (!issued) refuse('Switching this live automation on was not confirmed. Review and confirm it first.');
+      else if (issued.expiresAt <= Date.now()) refuse('The confirmation expired. Review and confirm again.');
+      else if (issued.order !== mockSwitchFingerprint(rule)) refuse('The automation changed after it was confirmed. Review and confirm again.');
+      ledgerOrderEvent('', '', 'automation_live_enabled', 'user', null, { rule_id: rule.id, name: rule.name, broker_id: rule.broker_id, definition: mockDefinition(rule) });
     }
-    return Boolean(rule) as any;
+    rule.enabled = enabled;
+    const summary = `${enabled ? 'Enabled' : 'Paused'} automation ${rule.name}${goingLive ? ' (live, confirmed)' : ''}`;
+    ledgerPut('automation', rule.id, automationText(rule), 'user', summary);
+    recordMockActivity('user', 'automation.toggle', 'automation', rule.id, summary);
+    return true as any;
   }
   if (cmd === 'delete_automation') {
     const before = mockAutomations.length;
@@ -1484,7 +1531,10 @@ export async function predictModelSignal(modelId: string, symbol: string): Promi
 export async function listAutomations(): Promise<AutomationDto[]> { return invoke<AutomationDto[]>('list_automations'); }
 export async function createAutomation(request: CreateAutomationDto): Promise<AutomationDto> { return invoke<AutomationDto>('create_automation', { request }); }
 export async function deleteAutomation(id: string): Promise<boolean> { return invoke<boolean>('delete_automation', { id }); }
-export async function setAutomationEnabled(id: string, enabled: boolean): Promise<boolean> { return invoke<boolean>('set_automation_enabled', { id, enabled }); }
+/** What switching a rule on would switch on, with the confirmation a live one needs. */
+export async function previewEnableAutomation(id: string): Promise<AutomationPreviewDto> { return invoke<AutomationPreviewDto>('preview_enable_automation', { id }); }
+/** Switching a live rule on needs the id from `previewEnableAutomation`; switching off needs nothing. */
+export async function setAutomationEnabled(id: string, enabled: boolean, confirmationId?: string): Promise<boolean> { return invoke<boolean>('set_automation_enabled', { id, enabled, confirmationId }); }
 export async function setAutomationShort(id: string, allow: boolean): Promise<AutomationDto> { return invoke<AutomationDto>('set_automation_short', { id, allow }); }
 
 // Custom data and training
@@ -1728,6 +1778,7 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
   hooks.setMockOrders = (orders: OrderDto[]) => { mockOrders.splice(0, mockOrders.length, ...orders); };
   hooks.emitOrderUpdate = (order: OrderDto) => emitMockOrder(order);
   hooks.disarm = () => { mockLive.armed = false; mockConfirmations.clear(); };
+  hooks.forgetConfirmations = () => mockConfirmations.clear();
   hooks.setMockConfirmationTtl = (secs: number) => { mockConfirmationTtlSecs = secs; };
   hooks.rejectOrder = (symbol: string, reason: string) => outcome(symbol, 'Rejected', reason);
   hooks.fillOrder = (symbol: string) => outcome(symbol, 'Filled', null);

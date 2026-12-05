@@ -325,7 +325,7 @@ const AutomationForm: React.FC<{ detail: ModelDetailDto; onCreated: () => void }
   const [shortChoice, setShortChoice] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<string | null>(null);
+  const [created, setCreated] = useState<AutomationDto | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -357,7 +357,7 @@ const AutomationForm: React.FC<{ detail: ModelDetailDto; onCreated: () => void }
         name: name.trim() || `${displayName(detail)} signal`, kind: 'model_signal', symbol: symbol.trim(), model_id: detail.model_id,
         interval_secs: secs, quantity: qty, threshold: thr, broker_id: broker, allow_short: allowShort,
       });
-      setCreated(rule.name);
+      setCreated(rule);
       onCreated();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -412,7 +412,12 @@ const AutomationForm: React.FC<{ detail: ModelDetailDto; onCreated: () => void }
       </p>
       {broker !== 'paper' && <p className="col-span-2 text-[11px] text-warning" data-testid="auto-live-warning">{broker} may place real orders once live trading is armed.</p>}
       {error && <p className="col-span-2 text-[11px] text-bear" data-testid="auto-error">{error}</p>}
-      {created && <p className="col-span-2 text-[11px] text-bull" data-testid="auto-created">Created automation “{created}”. It appears under Used by.</p>}
+      {created && (
+        <p role="status" className="col-span-2 text-xs text-text" data-testid="auto-created">
+          Created automation “{created.name}”. It appears under Used by.
+          {!created.enabled && ' It is live, so it was saved switched off. Switch it on in Running or Automations.'}
+        </p>
+      )}
     </form>
   );
 };

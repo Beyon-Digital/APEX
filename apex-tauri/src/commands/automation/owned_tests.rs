@@ -5,21 +5,24 @@ use crate::commands::signal_policy::Target;
 use crate::test_kite::{app, App, Fill};
 use apex_core::application::automation::AutomationKind;
 
+/// A rule that is on, a live one as its owner's confirmation leaves it.
 fn add(app: &App, broker: &str, symbol: &str, allow_short: bool) -> String {
+    let rule = app.state.automations.add_rule(
+        "r".into(),
+        AutomationKind::ModelSignal,
+        symbol.into(),
+        "m".into(),
+        60,
+        10.0,
+        0.5,
+        broker.into(),
+        allow_short,
+    );
     app.state
         .automations
-        .add_rule(
-            "r".into(),
-            AutomationKind::ModelSignal,
-            symbol.into(),
-            "m".into(),
-            60,
-            10.0,
-            0.5,
-            broker.into(),
-            allow_short,
-        )
-        .id
+        .switch_on(&rule.id, &rule.definition())
+        .unwrap();
+    rule.id
 }
 
 async fn run(app: &App, id: &str, desired: Target) -> String {
