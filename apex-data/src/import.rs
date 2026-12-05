@@ -28,10 +28,11 @@ pub struct RowIssue {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InstrumentSummary {
     pub instrument: InstrumentKey,
-    pub rows: u64,
-    pub first: Time,
+    /// Bars or events; a quote row makes two events.
+    pub records: u64,
+    pub first: Option<Time>,
     /// For bars, when the last one closed.
-    pub last: Time,
+    pub last: Option<Time>,
 }
 
 /// What a file holds and what became of it.
@@ -127,6 +128,20 @@ pub(crate) enum BarField {
     Volume,
 }
 
+impl BarField {
+    /// Its column in APEX's own files.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Time => "close_time",
+            Self::Open => "open",
+            Self::High => "high",
+            Self::Low => "low",
+            Self::Close => "close",
+            Self::Volume => "volume",
+        }
+    }
+}
+
 pub(crate) fn check_bar(bar: &Bar) -> Result<(), (BarField, &'static str)> {
     if bar.close_time <= bar.open_time {
         return Err((BarField::Time, "the bar closes no later than it opens"));
@@ -214,32 +229,35 @@ fn event_time(event: &MdEvent) -> u64 {
 
 fn summaries(rows: &Rows) -> Vec<InstrumentSummary> {
     let mut found: BTreeMap<String, InstrumentSummary> = BTreeMap::new();
-    let mut add = |key: &InstrumentKey, first: Time, last: Time| {
+    let mut add = |key: &InstrumentKey, first: Option<Time>, last: Option<Time>| {
         let summary = found
             .entry(key.to_string())
             .or_insert_with(|| InstrumentSummary {
                 instrument: key.clone(),
-                rows: 0,
-                first,
-                last,
+                records: 0,
+                first: None,
+                last: None,
             });
-        summary.rows += 1;
-        summary.first = summary.first.min(first);
-        summary.last = summary.last.max(last);
+        summary.records += 1;
+        summary.first = summary.first.into_iter().chain(first).min();
+        summary.last = summary.last.into_iter().chain(last).max();
     };
     match rows {
         Rows::Bars(rows) => {
             for (_, row) in rows {
-                add(&row.instrument, row.bar.open_time, row.bar.close_time);
+                add(
+                    &row.instrument,
+                    Some(row.bar.open_time),
+                    Some(row.bar.close_time),
+                );
             }
         }
         Rows::Events(rows) => {
             for (key, event) in rows {
-                // A quote is two events of one row.
-                if event.is_end_of_batch() {
-                    let time = crate::record::from_ns(event_time(event));
-                    add(key, time, time);
-                }
+                let time = Some(event_time(event))
+                    .filter(|ns| *ns != 0)
+                    .map(crate::record::from_ns);
+                add(key, time, time);
             }
         }
     }

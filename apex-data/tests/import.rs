@@ -104,9 +104,9 @@ fn bars_are_read_in_the_stated_zone_and_kept_exactly() {
     assert_eq!(report.segment, Some(1));
     let summary = &report.instruments[0];
     assert_eq!(summary.instrument, equity("INFY"));
-    assert_eq!(summary.rows, 2);
-    assert_eq!(summary.first, utc("2026-12-07T03:45:00Z"));
-    assert_eq!(summary.last, utc("2026-12-07T03:47:00Z"));
+    assert_eq!(summary.records, 2);
+    assert_eq!(summary.first, Some(utc("2026-12-07T03:45:00Z")));
+    assert_eq!(summary.last, Some(utc("2026-12-07T03:47:00Z")));
     let stored = bars(&store, "nse");
     assert_eq!(
         stored[1],
@@ -416,7 +416,7 @@ fn clock_changes_are_refused_unless_a_side_is_chosen() {
         spec.time.ambiguous = policy;
         let parsed = read_csv(&path, &spec).unwrap();
         assert_eq!(parsed.report().rejected, 1);
-        assert_eq!(parsed.report().instruments[0].first, utc(expected));
+        assert_eq!(parsed.report().instruments[0].first, Some(utc(expected)));
     }
 }
 

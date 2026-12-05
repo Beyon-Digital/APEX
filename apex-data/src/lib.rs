@@ -11,6 +11,8 @@ mod catalog;
 mod csv_import;
 mod error;
 mod import;
+mod names;
+mod parquet_files;
 mod read;
 mod record;
 mod replay;
@@ -30,6 +32,8 @@ pub use csv_import::{
 };
 pub use error::DataError;
 pub use import::{ImportOptions, ImportReport, InstrumentSummary, Parsed, RowIssue};
+pub use names::{event_kind_name, side_name};
+pub use parquet_files::{read_parquet, ExportQuery, ExportReport};
 pub use record::{Bar, BarSize, StoredBar};
 pub use replay::{ReplayReport, Unfinished, Window};
 pub use retention::{LogEntry, Removal, Retained, RetentionPlan, RetentionRule};
