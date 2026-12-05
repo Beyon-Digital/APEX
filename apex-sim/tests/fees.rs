@@ -37,7 +37,13 @@ fn charge(schedule: &str, day: NaiveDate, side: Side, price: &str, units: &str) 
 fn equity_delivery_buy() {
     // Turnover 15 000: tax 15, exchange 0.4455, SEBI 0.015, stamp 2.25, GST 18% of 0.4605.
     assert_eq!(
-        charge("zerodha-nse-equity-delivery", date(2026, 1, 5), Side::Buy, "1500", "10"),
+        charge(
+            "zerodha-nse-equity-delivery",
+            date(2026, 1, 5),
+            Side::Buy,
+            "1500",
+            "10"
+        ),
         money("17.79339")
     );
 }
@@ -46,7 +52,13 @@ fn equity_delivery_buy() {
 fn equity_intraday_sell() {
     // Turnover 50 000: brokerage 15, tax 12.5, exchange 1.485, SEBI 0.05, GST 2.9763.
     assert_eq!(
-        charge("zerodha-nse-equity-intraday", date(2026, 1, 5), Side::Sell, "500", "100"),
+        charge(
+            "zerodha-nse-equity-intraday",
+            date(2026, 1, 5),
+            Side::Sell,
+            "500",
+            "100"
+        ),
         money("32.0113")
     );
 }
@@ -77,7 +89,13 @@ fn futures_each_way_and_across_the_change_of_version() {
 fn options_are_charged_on_premium_with_flat_brokerage() {
     // Turnover 15 000: brokerage 20, exchange 5.2545, SEBI 0.015, stamp 0.45, GST 4.54851.
     assert_eq!(
-        charge("zerodha-nse-equity-options", date(2026, 1, 5), Side::Buy, "200", "75"),
+        charge(
+            "zerodha-nse-equity-options",
+            date(2026, 1, 5),
+            Side::Buy,
+            "200",
+            "75"
+        ),
         money("30.26801")
     );
 }
@@ -150,8 +168,12 @@ fn maker_and_taker_rates_apply_to_their_own_fills() {
         "a made-up venue",
     );
     let mut fills = OrderFills::default();
-    fills.add(Liquidity::Maker, px("100"), qty("10"), qty("10")).unwrap();
-    fills.add(Liquidity::Taker, px("100"), qty("20"), qty("20")).unwrap();
+    fills
+        .add(Liquidity::Maker, px("100"), qty("10"), qty("10"))
+        .unwrap();
+    fills
+        .add(Liquidity::Taker, px("100"), qty("20"), qty("20"))
+        .unwrap();
     // A rebate of 0.1 and a charge of 1.
     assert_eq!(schedule.total(Side::Sell, &fills).unwrap(), money("0.9"));
     assert!(!schedule.verified);
@@ -167,7 +189,10 @@ fn a_schedule_that_cannot_be_trusted_is_refused() {
             {{"name":"gst","basis":{{"type":"on_charges","rate":"0.18","of":["{of}"]}}}}]}}]}}"#
         )
     };
-    assert!(matches!(load(&schedule("", "gst")), FeeError::Invalid { .. }));
+    assert!(matches!(
+        load(&schedule("", "gst")),
+        FeeError::Invalid { .. }
+    ));
     // A charge on charges may only name ones listed before it.
     assert!(matches!(
         load(&schedule("somewhere", "brokerage")),

@@ -206,7 +206,10 @@ impl TradingCalendar {
         let number = day_number(date);
         let per_week = self.weekdays.iter().filter(|trades| **trades).count() as i64;
         let part = number.rem_euclid(7) as usize;
-        let in_week = self.weekdays[..part].iter().filter(|trades| **trades).count() as i64;
+        let in_week = self.weekdays[..part]
+            .iter()
+            .filter(|trades| **trades)
+            .count() as i64;
         let holidays = self
             .holidays
             .range(..date)

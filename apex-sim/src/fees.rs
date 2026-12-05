@@ -21,13 +21,24 @@ pub enum Liquidity {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Basis {
     /// A fraction of price times units. A negative one is a rebate.
-    Turnover { rate: Px },
-    PerUnit { amount: Notional },
-    PerContract { amount: Notional },
+    Turnover {
+        rate: Px,
+    },
+    PerUnit {
+        amount: Notional,
+    },
+    PerContract {
+        amount: Notional,
+    },
     /// Once for an order that has any fill the charge applies to.
-    PerOrder { amount: Notional },
+    PerOrder {
+        amount: Notional,
+    },
     /// A fraction of other charges, as a goods and services tax is.
-    OnCharges { rate: Px, of: Vec<String> },
+    OnCharges {
+        rate: Px,
+        of: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -228,7 +239,11 @@ impl FeeSchedule {
 }
 
 /// One charge, given those before it.
-fn amount(charge: &FeeCharge, fills: &OrderFills, before: &[(String, Notional)]) -> Option<Notional> {
+fn amount(
+    charge: &FeeCharge,
+    fills: &OrderFills,
+    before: &[(String, Notional)],
+) -> Option<Notional> {
     let totals = fills.of(charge.liquidity)?;
     let amount = match &charge.basis {
         Basis::Turnover { rate } => num::share(*rate, totals.turnover)?,

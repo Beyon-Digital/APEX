@@ -19,6 +19,11 @@ pub(crate) fn share(rate: Px, amount: Notional) -> Option<Notional> {
     product(rate.raw(), amount.raw()).map(Notional::from_raw)
 }
 
+/// A fraction of a quantity.
+pub(crate) fn fraction(rate: Px, quantity: Qty) -> Option<Qty> {
+    product(rate.raw(), quantity.raw()).map(Qty::from_raw)
+}
+
 /// An amount each, times how many.
 pub(crate) fn times(each: Notional, count: Qty) -> Option<Notional> {
     product(each.raw(), count.raw()).map(Notional::from_raw)

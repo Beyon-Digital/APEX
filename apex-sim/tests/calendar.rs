@@ -108,18 +108,30 @@ fn a_calendar_that_cannot_be_right_is_refused() {
         TradingCalendar::new(0, sessions, week, days).unwrap_err()
     };
     assert_eq!(bad(&[], &WEEK, 252), CalendarError::Sessions);
-    assert_eq!(bad(&[(at(10, 0), at(9, 0))], &WEEK, 252), CalendarError::Sessions);
+    assert_eq!(
+        bad(&[(at(10, 0), at(9, 0))], &WEEK, 252),
+        CalendarError::Sessions
+    );
     assert_eq!(
         bad(&[(at(9, 0), at(12, 0)), (at(11, 0), at(13, 0))], &WEEK, 252),
         CalendarError::Sessions
     );
-    assert_eq!(bad(&[(at(9, 0), at(12, 0))], &[], 252), CalendarError::Weekdays);
-    assert_eq!(bad(&[(at(9, 0), at(12, 0))], &WEEK, 0), CalendarError::DaysPerYear);
+    assert_eq!(
+        bad(&[(at(9, 0), at(12, 0))], &[], 252),
+        CalendarError::Weekdays
+    );
+    assert_eq!(
+        bad(&[(at(9, 0), at(12, 0))], &WEEK, 0),
+        CalendarError::DaysPerYear
+    );
     assert_eq!(
         TradingCalendar::new(100_000, &[(at(9, 0), at(12, 0))], &WEEK, 252).unwrap_err(),
         CalendarError::Offset
     );
-    assert_eq!(nse().check(minutes(0)).unwrap_err(), CalendarError::Interval);
+    assert_eq!(
+        nse().check(minutes(0)).unwrap_err(),
+        CalendarError::Interval
+    );
     assert_eq!(
         nse().check(BarInterval::Days(0)).unwrap_err(),
         CalendarError::Interval
