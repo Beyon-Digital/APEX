@@ -37,7 +37,8 @@ Rules that hold throughout:
 | Phase 7: capture, replay, catalog, import, retention | merged | #31 |
 | Phase 7: live capture wiring, DuckDB, removing old storage | not started | |
 | Phase 8: simulator core | merged; Indian fee figures unverified | #30 |
-| Phase 8: wiring into the app and Python, replacing the old backtester | not started | |
+| Phase 8: app backtests on the simulator, replacing the old backtester (Python `on_bar`; long, flat and, by choice, short) | on `feat/phase8-wiring`, not yet reviewed or merged; numbers differ from the old ones | |
+| Phase 8: paper trading on the simulated venue, Python tick access, sweeps and walk-forward in the app, choosing fee schedules | not started | |
 | Phase 9: ecosystem services, colocated gateway | later, needs the owner | |
 
 ## Known gaps worth fixing next
