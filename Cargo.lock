@@ -178,6 +178,7 @@ dependencies = [
  "apex-md",
  "apex-model",
  "apex-refdata",
+ "apex-sim",
  "chrono",
  "chrono-tz",
  "crc32fast",

@@ -14,6 +14,7 @@ mod record;
 mod replay;
 mod retention;
 mod segment;
+mod sim;
 mod store;
 
 pub use capture::{CaptureOptions, CaptureWriter, Recovery};
@@ -27,6 +28,7 @@ pub use record::{Bar, BarSize, StoredBar};
 pub use replay::{ReplayReport, Unfinished, Window};
 pub use retention::LogEntry;
 pub use segment::{Content, ImportNote, Origin};
+pub use sim::{SimFeed, SimQuery, SimTime};
 pub use store::Store;
 
 /// Stored time is always UTC.

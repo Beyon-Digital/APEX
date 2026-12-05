@@ -7,6 +7,8 @@ edition = "2021"
 apex-md = { path = "../apex-md" }
 apex-model = { path = "../apex-model" }
 apex-refdata = { path = "../apex-refdata" }
+# Stored data is replayed into the simulator.
+apex-sim = { path = "../apex-sim" }
 chrono = { workspace = true }
 # The IANA time zone database, so that an import can name a zone with daylight saving.
 chrono-tz = "0.10"
