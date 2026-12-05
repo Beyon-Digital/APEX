@@ -100,7 +100,10 @@ export const CommandPalette: React.FC = () => {
         id: `panel-${panel.id}`,
         label: `Show ${panel.title.toLowerCase()}`,
         keywords: 'tile add',
-        run: () => workspace().ensureTile(panel.id),
+        run: () => {
+          ui().closeSettings();
+          workspace().ensureTile(panel.id);
+        },
       }))
       : [],
   };

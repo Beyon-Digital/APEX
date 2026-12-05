@@ -30,6 +30,7 @@ zeroize = { workspace = true }
 base64 = { workspace = true }
 jsonwebtoken = { workspace = true }
 rusqlite = { version = "0.33", features = ["bundled"] }
+tauri-plugin-window-state = "~2.4"
 
 [dev-dependencies]
 wiremock = "0.6"

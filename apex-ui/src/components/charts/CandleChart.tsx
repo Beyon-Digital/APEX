@@ -559,8 +559,8 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
 
   return (
     <div className="flex flex-col h-full" data-testid="candle-chart">
-      <div className="px-3 py-1.5 border-b border-[var(--border-color)] flex items-center justify-between">
-        <div className="flex items-center gap-2">
+      <div className="px-3 py-1.5 border-b border-[var(--border-color)] flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-2 whitespace-nowrap">
           <span className="text-sm font-mono font-medium text-text-primary">{symbol}</span>
           {barCount > 0 && <span className="text-xs text-text-muted" data-testid="chart-bar-count">{barCount} bars</span>}
           {quote && (
@@ -575,7 +575,7 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
             </>
           )}
         </div>
-        <div className="flex items-center gap-1" data-testid="chart-timeframes">
+        <div className="ml-auto flex items-center gap-1" data-testid="chart-timeframes">
           <div className="relative">
             <button
               onClick={() => setIndMenuOpen((v) => !v)}

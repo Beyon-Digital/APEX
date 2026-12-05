@@ -78,8 +78,7 @@ test.describe('Live trading safeguards', () => {
     await page.getByTestId('broker-token-zerodha').fill('session-token');
     await page.getByTestId('broker-connect-zerodha').click();
     await expect(page.getByTestId('broker-card-zerodha')).toContainText(/connected/i, { timeout: 5000 });
-    await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Close' }).last().click().catch(() => undefined);
+    await page.getByRole('button', { name: 'Close settings' }).click();
 
     await page.getByTestId('order-broker-select').selectOption('zerodha');
     await page.getByTestId('order-quantity-input').fill('1');

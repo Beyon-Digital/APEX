@@ -48,8 +48,8 @@ const WatchlistRow: React.FC<WatchlistRowProps> = React.memo(({ symbol, feed, on
       >
         <td className="px-1 py-1.5 font-mono text-xs font-medium whitespace-nowrap" onClick={() => onSelect(symbol)}>{symbol}</td>
         <td className="px-1 py-1.5 text-text-muted font-mono text-xs" colSpan={2} onClick={() => onSelect(symbol)}>—</td>
-        <td className="px-1 py-1.5 text-center"><FeedPicker symbol={symbol} feed={feed} onChanged={onFeedChanged} /></td>
-        <td className="px-1 py-1.5 text-right">
+        <td className="py-1.5 text-center"><FeedPicker symbol={symbol} feed={feed} onChanged={onFeedChanged} /></td>
+        <td className="py-1.5 text-right">
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -78,8 +78,8 @@ const WatchlistRow: React.FC<WatchlistRowProps> = React.memo(({ symbol, feed, on
       <td className="px-1 py-1.5 text-right whitespace-nowrap" onClick={() => onSelect(symbol)}>
         <PnlValue value={quote.change_pct} type="percent" className="text-xs" />
       </td>
-      <td className="px-1 py-1.5 text-center"><FeedPicker symbol={symbol} feed={feed} onChanged={onFeedChanged} /></td>
-      <td className="px-1 py-1.5 text-right">
+      <td className="py-1.5 text-center"><FeedPicker symbol={symbol} feed={feed} onChanged={onFeedChanged} /></td>
+      <td className="py-1.5 text-right">
         <button
           onClick={(e) => {
             e.stopPropagation();
@@ -177,13 +177,13 @@ export const Watchlist: React.FC<WatchlistProps> = ({ onSelectSymbol, selectedSy
 
   return (
     <div className="flex flex-col h-full" data-testid="watchlist-panel">
-      <div className="px-3 py-2 border-b border-[var(--border-color)] flex items-center justify-between">
+      <div className="px-3 py-2 border-b border-[var(--border-color)] flex items-center justify-between gap-2">
         <span className="text-sm font-medium text-text-secondary">Watchlist</span>
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-text-muted font-mono">{watchlist.length} symbols</span>
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-xs text-text-muted font-mono">{watchlist.length} symbols</span>
           <button
             onClick={() => setIsAdding(!isAdding)}
-            className="text-primary-500 hover:text-primary-400 text-sm px-2 py-0.5 rounded border border-primary-500/50"
+            className="shrink-0 text-primary-500 hover:text-primary-400 text-sm px-2 py-0.5 rounded border border-primary-500/50"
             data-testid="watchlist-add-button"
           >
             +
@@ -227,8 +227,8 @@ export const Watchlist: React.FC<WatchlistProps> = ({ onSelectSymbol, selectedSy
               <th className={`${headerClass} text-right`} onClick={() => toggleSort('chg')} data-testid="watchlist-sort-chg">
                 Chg%{sortIndicator('chg')}
               </th>
-              <th className="px-1 py-1.5 text-center font-normal" title="Data source for each ticker. Click a badge to choose the feed.">Src</th>
-              <th className="px-1 py-1.5 text-right font-normal"></th>
+              <th className="py-1.5 text-center font-normal" title="Data source for each ticker. Click a badge to choose the feed.">Src</th>
+              <th className="py-1.5 text-right font-normal"></th>
             </tr>
           </thead>
           <tbody>

@@ -1133,7 +1133,7 @@ All order placements, modifications, and cancellations logged with nanosecond ti
 - [x] Configuration schema (config/apex.example.toml, fully commented)
 - [x] Setup & migration scripts (scripts/setup_db.sh, scripts/dev.sh)
 - [x] Database migrations (migrations/ with 3 SQL files)
-- [x] Tauri bundle configuration (io.apex.terminal, 1920x1080, CSP, Python sidecar)
+- [x] Tauri bundle configuration (io.apex.terminal, 1280x800 window with a 1024x700 minimum, CSP, Python sidecar)
 - [x] Icon generation from source SVG
 
 ### Phase 10 — Documentation (✅ Complete)
