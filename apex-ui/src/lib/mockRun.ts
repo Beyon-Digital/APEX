@@ -1,11 +1,16 @@
 // Strategy sessions of the browser mock. Reached only through `invoke` after its production guard,
 // so none of this is in a release build.
 import { recordMockActivity } from './mockMl';
+import { strategyId } from './strategyNames';
 import type { StrategySessionInfoDto } from './types';
 
 let sessions: StrategySessionInfoDto[] = [];
 
 export const setMockSessions = (next: StrategySessionInfoDto[]) => { sessions = next.map((s) => ({ ...s })); };
+
+const isRunning = (s: StrategySessionInfoDto) => s.state === 'running' || s.state === 'starting';
+/** The running session of a strategy, however its path was spelled. */
+export const mockRunningSession = (id: string) => sessions.find((s) => isRunning(s) && strategyId(s.path) === id);
 
 /** As the desktop app stops a session: it closes what it holds, unless a live account may not trade. */
 function stop(path: string, mayTradeLive: boolean) {
@@ -22,7 +27,7 @@ function stop(path: string, mayTradeLive: boolean) {
   }
   lines.push('Strategy stopped; worker terminated');
   Object.assign(session, { state: 'stopped', held, recent_logs: lines });
-  recordMockActivity('user', 'strategy.stop', 'strategy', path, `Stopped ${path} (${session.symbol} on ${session.broker_id}, ${session.orders_placed} orders)`);
+  recordMockActivity('user', 'strategy.stop', 'strategy', path, `Stopped ${path} (${session.symbol} on ${session.broker_id}, ${session.orders_placed} orders)`, true, null, true);
 }
 
 /** Answers the session commands; `undefined` for anything else. */

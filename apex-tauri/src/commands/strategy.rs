@@ -155,11 +155,14 @@ fn collect_strategy_files(
     Ok(())
 }
 
+/// Give a first run something to open. Once the ledger has held a strategy, an empty folder is the
+/// user's own doing and stays empty.
 fn ensure_default_strategy(root: &Path, ledger: Option<&Ledger>) -> Result<(), String> {
     let mut files = Vec::new();
     collect_strategy_files(root, root, &mut files)?;
+    let used = ledger.is_some_and(|l| !l.objects(Kind::Strategy, true).is_empty());
 
-    if files.is_empty() {
+    if files.is_empty() && !used {
         let target = root.join("my_strategy.py");
         match ledger {
             Some(ledger) => {
@@ -261,6 +264,29 @@ pub(crate) fn normalize_strategy_path(
 
     let root = strategy_root(runtime_paths)?;
     Ok(match_disk_names(&root, rel))
+}
+
+/// Refuse a strategy reached through a symbolic link below the strategy folder: creating, renaming
+/// or deleting there would act outside the folder.
+pub(crate) fn ensure_inside_root(
+    runtime_paths: &python_runtime::RuntimePaths,
+    full_path: &Path,
+) -> Result<(), String> {
+    let root = strategy_root(runtime_paths)?;
+    let relative = full_path
+        .strip_prefix(&root)
+        .map_err(|_| "Strategy path must stay inside the strategies directory".to_string())?;
+    let mut current = root.clone();
+    for component in relative.components() {
+        current.push(component);
+        if fs::symlink_metadata(&current).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(format!(
+                "{} is a symbolic link, so APEX will not create, rename or delete through it",
+                make_strategy_path(&root, &current)
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `rel` under `root`, spelled the way the entries on disk are spelled. macOS (APFS) and Windows
@@ -416,10 +442,23 @@ pub(crate) fn list_strategy_files_inner(
     let root = strategy_root(runtime_paths)?;
     // An edit made outside the app becomes a version the next time the user looks.
     versioned_files::reconcile_for_listing(runtime_paths, Kind::Strategy);
-    ensure_default_strategy(&root, versioned_files::try_ledger())?;
+    list_files_in(&root, versioned_files::try_ledger())
+}
+
+/// The listing against a given ledger (tests use a temporary one).
+#[cfg(test)]
+pub(crate) fn list_strategy_files_with(
+    runtime_paths: &python_runtime::RuntimePaths,
+    ledger: Option<&Ledger>,
+) -> Result<Vec<StrategyFileDto>, String> {
+    list_files_in(&strategy_root(runtime_paths)?, ledger)
+}
+
+fn list_files_in(root: &Path, ledger: Option<&Ledger>) -> Result<Vec<StrategyFileDto>, String> {
+    ensure_default_strategy(root, ledger)?;
 
     let mut files = Vec::new();
-    collect_strategy_files(&root, &root, &mut files)?;
+    collect_strategy_files(root, root, &mut files)?;
     files.sort_by(|left, right| left.path.cmp(&right.path));
     Ok(files)
 }
@@ -448,7 +487,7 @@ pub async fn create_strategy_file(
     result
 }
 
-fn create_strategy_file_inner(
+pub(crate) fn create_strategy_file_inner(
     ledger: &Ledger,
     path: &str,
     content: Option<String>,
@@ -459,6 +498,7 @@ fn create_strategy_file_inner(
     let root = strategy_root(runtime_paths)?;
     let full_path = normalize_strategy_path(&path, runtime_paths)?;
 
+    ensure_inside_root(runtime_paths, &full_path)?;
     if full_path.exists() {
         return Err(format!("Strategy file already exists: {}", path));
     }
@@ -569,8 +609,9 @@ pub async fn delete_strategy_file(
 }
 
 /// A delete is a tombstone in the ledger (the history stays and the file can be restored or
-/// re-created under the same id), then the working file is removed.
-fn delete_strategy_file_inner(
+/// re-created under the same id), then the working file is removed. Refused while the strategy has
+/// a running session.
+pub(crate) fn delete_strategy_file_inner(
     ledger: &Ledger,
     path: &str,
     runtime_paths: &python_runtime::RuntimePaths,
@@ -584,14 +625,12 @@ fn delete_strategy_file_inner(
             full_path
         ));
     }
-    versioned_files::delete(
-        ledger,
-        Kind::Strategy,
-        &strategy_id(runtime_paths, &full_path),
-        &full_path,
-        actor,
-    )
-    .map_err(|e| format!("Failed to delete strategy file {:?}: {e}", full_path))
+    ensure_inside_root(runtime_paths, &full_path)?;
+    let id = strategy_id(runtime_paths, &full_path);
+    super::strategy_worker::while_not_running(runtime_paths, &[&id], "delete", || {
+        versioned_files::delete(ledger, Kind::Strategy, &id, &full_path, actor)
+            .map_err(|e| format!("Failed to delete strategy file {:?}: {e}", full_path))
+    })
 }
 
 #[command]

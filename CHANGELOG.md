@@ -17,6 +17,23 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 - At startup a live automation that is on stays on only if the audit ledger holds it as it stands; one edited outside APEX, or whose switching off did not reach the file, comes up switched off and says why. Automations already on at upgrade stay on.
 - A live run whose rule is switched off or changed while it is being scored sends no order.
 - Design and what this does not cover: `docs/superpowers/specs/2026-12-05-live-automation-confirm-design.md`.
+### Added (strategies)
+- One page per strategy shows how far it has got (draft, backtested, paper, live), from the saved versions, the activity log and the running sessions only, with the tabs Code, Backtests, Runs and Versions.
+- Strategies can be renamed and deleted from the page. A rename keeps the version history, backtests and runs; a deleted strategy can be restored from its history. Both are recorded in the activity log.
+- Any version, including one saved under an earlier name, can be viewed and brought back as a new version.
+- Design and the backend gaps: `docs/superpowers/specs/2026-12-05-phase2-build-design.md`.
+
+### Changed (strategies)
+- The two backtests are one, on the strategy's Backtests tab, with every input and result of both; it can also run the saved file without saving your edits. The Backtest sidebar section is gone (`:BACKTEST` opens the tab, and the Backtest tile remains in tiled view).
+- Deleting or renaming a strategy is refused while it has a running session, and creating, renaming or deleting through a symbolic link in the strategy folder is refused.
+- The starter strategy is created only on a first run, so deleting every strategy leaves the folder empty.
+- The sidebar entry and tile are called "Strategies", and the code editor follows the light or dark theme.
+- The note on how a session trades moved to the Runs tab. The Build tile preset gives the strategy page more height.
+
+### Fixed (strategies)
+- Unsaved strategy edits were lost on changing area or layout mode, applying a layout preset or closing the tile.
+- Text typed while a save was under way could be replaced by the text that was saved.
+- A double click on "Run LIVE" in a strategy counted as its confirmation.
 
 ### Added (alerts)
 - A history of fired alerts, with the time each was received. It is kept on this computer (the newest 500) from what fired while APEX was open, and clearing it asks first.

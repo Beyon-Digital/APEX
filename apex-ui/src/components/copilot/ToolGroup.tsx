@@ -13,7 +13,7 @@ const KIND_LABEL: Record<Artifact['kind'], string> = {
 };
 
 const OPEN_TITLE: Record<Artifact['kind'], string> = {
-  strategy: 'Open in the Strategy IDE',
+  strategy: 'Open in Strategies',
   model: 'Open in the ML Workbench',
   dataset: 'Open in the ML Workbench',
   automation: 'Open in Automations',

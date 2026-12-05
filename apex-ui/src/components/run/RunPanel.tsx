@@ -156,7 +156,7 @@ export const RunPanel: React.FC = () => {
     }
     list.push({
       id: 'open',
-      label: row.rule ? `Open ${row.name} in Automations` : `Open ${row.name} in the Strategy IDE`,
+      label: row.rule ? `Open ${row.name} in Automations` : `Open ${row.name} in Strategies`,
       icon: icon(SquareArrowOutUpRight),
       testId: 'run-open',
       onSelect: () => (row.rule ? openItem('automation', row.rule.id) : openItem('strategy', row.session!.path)),

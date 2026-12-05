@@ -199,6 +199,186 @@ pub(crate) fn delete(
     Ok(true)
 }
 
+/// [`save`] with the summary said by the caller.
+pub(crate) fn save_noted(
+    ledger: &Ledger,
+    kind: Kind,
+    id: &str,
+    path: &Path,
+    bytes: &[u8],
+    actor: &str,
+    summary: &str,
+) -> Result<VersionRecord, String> {
+    let _guard = lock();
+    let record = ledger::save_working_copy(ledger, kind, id, path, bytes, actor, summary)?;
+    note_synced(path, &record);
+    Ok(record)
+}
+
+/// Move an object to a new name, keeping its history (see the notes on renames in [`crate::ledger`]).
+/// Refused, with nothing changed, when the new name is taken by a file, by a live object, or by a
+/// deleted one whose history would be mixed with this one's. Order: the new name is recorded and its
+/// file put in place before the old name is closed, so a crash between the two leaves a copy, never
+/// a loss.
+pub(crate) fn rename(
+    ledger: &Ledger,
+    kind: Kind,
+    from_id: &str,
+    from: &Path,
+    to_id: &str,
+    to: &Path,
+    actor: &str,
+) -> Result<VersionRecord, String> {
+    let _guard = lock();
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(format!("{to_id} already exists"));
+    }
+    match ledger.head(kind, to_id) {
+        Some(head) if !head.is_tombstone() => return Err(format!("{to_id} already exists")),
+        Some(head) if ledger::renamed_to(&head).is_none() => {
+            return Err(format!(
+            "A deleted {} called {to_id} still has its history. Restore it, or choose another name",
+            kind.as_str()
+        ))
+        }
+        _ => {}
+    }
+    ledger::reconcile_file(ledger, kind, from_id, from)?;
+    let head = ledger
+        .head(kind, from_id)
+        .filter(|h| !h.is_tombstone())
+        .ok_or_else(|| format!("{from_id} was not found"))?;
+    let bytes = fs::read(from).map_err(|e| format!("could not read {from_id}: {e}"))?;
+    if head.content_hash.as_deref() != Some(Ledger::sha256_hex(&bytes).as_str()) {
+        return Err(format!(
+            "{from_id} changed while it was being renamed; try again"
+        ));
+    }
+    let pending = ledger::pending_path(to)?;
+    set_aside(&pending)?;
+    write_new(&pending, &bytes)?;
+    let summary = format!("{}{from_id} version {}", ledger::RENAMED_FROM, head.version);
+    let record = match ledger.put_as(kind, to_id, &bytes, actor, "rename", &summary) {
+        Ok(record) => record,
+        Err(error) => {
+            let _ = fs::remove_file(&pending);
+            return Err(error);
+        }
+    };
+    fs::rename(&pending, to).map_err(|e| {
+        format!("recorded the new name {to_id} in the audit ledger, but its file could not be written ({e}); it will be completed at next start, and {from_id} was left as it is")
+    })?;
+    note_synced(to, &record);
+    ledger.tombstone(
+        kind,
+        from_id,
+        actor,
+        &format!("{}{to_id}", ledger::RENAMED_TO),
+    )?;
+    forget(from);
+    fs::remove_file(from).map_err(|e| {
+        format!("renamed to {to_id}, but the old file {from_id} could not be removed ({e})")
+    })?;
+    Ok(record)
+}
+
+/// The stretch of a history an object spent under one name.
+#[derive(Debug, Clone)]
+pub(crate) struct Segment {
+    pub id: String,
+    /// Newest first.
+    pub records: Vec<VersionRecord>,
+    /// When the object got this name; `None` from the start of the log.
+    pub since: Option<String>,
+    /// When it gave the name up; `None` while it still has it.
+    pub until: Option<String>,
+}
+
+/// The history of the object now called `id`, newest first, followed back through its earlier
+/// names. Records that belong to another object that once had one of those names are left out.
+pub(crate) fn lineage(ledger: &Ledger, kind: Kind, id: &str) -> Vec<Segment> {
+    let mut segments = Vec::new();
+    let mut name = id.to_string();
+    let mut upto = u32::MAX;
+    let mut until = None;
+    // Each step goes further back in the ledger, so the walk ends.
+    let mut before = u64::MAX;
+    loop {
+        let history = ledger.history(kind, &name);
+        let mut records = Vec::new();
+        let mut since = None;
+        let mut earlier = None;
+        for (index, record) in history.iter().enumerate().rev() {
+            if record.version > upto || record.seq >= before {
+                continue;
+            }
+            records.push(record.clone());
+            if let Some(source) = ledger::rename_source(record) {
+                since = Some(record.ts.clone());
+                earlier = Some((source, record.ts.clone(), record.seq));
+                break;
+            }
+            // What came before another object left this name is that object's.
+            if let Some(left) = index
+                .checked_sub(1)
+                .map(|i| &history[i])
+                .filter(|r| ledger::renamed_to(r).is_some())
+            {
+                since = Some(left.ts.clone());
+                break;
+            }
+        }
+        if records.is_empty() {
+            break;
+        }
+        segments.push(Segment {
+            id: name,
+            records,
+            since,
+            until,
+        });
+        let Some(((source, version), at, seq)) = earlier else {
+            break;
+        };
+        name = source;
+        upto = version;
+        until = Some(at);
+        before = seq;
+    }
+    segments
+}
+
+/// Keep a leftover pending file under another name rather than overwrite it.
+fn set_aside(pending: &Path) -> Result<(), String> {
+    if pending.exists() {
+        let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+        let aside = pending.with_extension(format!("apexnew.orphan-{stamp}"));
+        fs::rename(pending, &aside)
+            .map_err(|e| format!("could not set aside a leftover pending file: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Create a file that must not exist yet, with its parent folders, and sync it.
+fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
+    }
+    let write = || -> std::io::Result<()> {
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)?;
+        f.write_all(bytes)?;
+        f.sync_all()
+    };
+    write().map_err(|e| {
+        let _ = fs::remove_file(path);
+        format!("could not write {}: {e}", path.display())
+    })
+}
+
 /// Make an older version the new head and rewrite the working copy to match. The restore record is
 /// the new version; the working copy write adds no second one. Same order as a save: temp file,
 /// ledger, rename.
@@ -215,28 +395,8 @@ pub(crate) fn restore(
     // Read (and hash-check) the bytes first so a version that cannot be restored fails before anything is written.
     let bytes = ledger.content(kind, id, version)?;
     let pending = ledger::pending_path(path)?;
-    if pending.exists() {
-        let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
-        let aside = pending.with_extension(format!("apexnew.orphan-{stamp}"));
-        fs::rename(&pending, &aside)
-            .map_err(|e| format!("could not set aside a leftover pending file: {e}"))?;
-    }
-    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
-    }
-    let write = || -> std::io::Result<()> {
-        let mut f = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&pending)?;
-        f.write_all(&bytes)?;
-        f.sync_all()
-    };
-    write().map_err(|e| {
-        let _ = fs::remove_file(&pending);
-        format!("could not write {}: {e}", pending.display())
-    })?;
+    set_aside(&pending)?;
+    write_new(&pending, &bytes)?;
     let (record, _) = match ledger.restore(kind, id, version, actor) {
         Ok(r) => r,
         Err(e) => {

@@ -13,6 +13,7 @@ export const SETTINGS_REDACTION_NOTE = 'Values of keys named like a secret (pass
 
 export const ACTION_TONE: Record<VersionDto['action'], string> = {
   create: 'border-bull/40 bg-bull/10 text-bull',
+  rename: 'border-accent/50 bg-surface-2 text-accent',
   update: 'border-accent/50 bg-surface-2 text-accent',
   delete: 'border-bear/50 bg-bear/10 text-bear',
   restore: 'border-warning/40 bg-warning/10 text-warning',

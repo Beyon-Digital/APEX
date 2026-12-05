@@ -34,6 +34,8 @@ export function mockActivity(): ActivityDto[] {
 export function recordMockActivity(
   actor: ActivityActor, action: string, kind: ActivityDto['kind'], targetId: string,
   summary: string, ok = true, details: string | null = null,
+  /** Describes something that happened without changing the artifact, so lists are not reloaded. */
+  informational = false,
 ): ActivityDto {
   const entry: ActivityDto = {
     id: `act-${++seq}`, ts: new Date().toISOString(), actor, action, kind,
@@ -43,7 +45,7 @@ export function recordMockActivity(
   ledgerAppendEvent('activity', { ...entry });
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(ACTIVITY_EVENT, { detail: entry }));
-    if (ok && (kind === 'strategy' || kind === 'model' || kind === 'automation' || kind === 'dataset')) {
+    if (ok && !informational && (kind === 'strategy' || kind === 'model' || kind === 'automation' || kind === 'dataset')) {
       const event: ArtifactEventDto = { kind: kind as ArtifactKind, id: targetId, action, actor };
       window.dispatchEvent(new CustomEvent(ARTIFACT_EVENT, { detail: event }));
     }

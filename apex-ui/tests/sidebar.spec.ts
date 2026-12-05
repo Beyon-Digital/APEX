@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 const AREAS: [string, string[]][] = [
   ['trade', ['chart', 'blotter', 'book']],
   ['research', ['market', 'scanner', 'news', 'analytics', 'graph', 'notebook', 'data']],
-  ['build', ['strategy', 'backtest', 'ml']],
+  ['build', ['strategy', 'ml']],
   ['run', ['automations']],
   ['monitor', ['activity', 'health']],
 ];

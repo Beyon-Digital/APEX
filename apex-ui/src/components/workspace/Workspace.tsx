@@ -20,6 +20,7 @@ import { ScannerPanel } from '../scanner/ScannerPanel';
 import { MarketOverview } from '../market/MarketOverview';
 import { AnalyticsPanel } from '../quant/AnalyticsPanel';
 import { BacktestPanel } from '../strategy/BacktestPanel';
+import { useStrategyStore } from '../../stores/strategyStore';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { AlertsPanel } from '../alerts/AlertsPanel';
 import { SettingsPage } from '../settings/SettingsPage';
@@ -52,9 +53,12 @@ export const Workspace: React.FC = () => {
   const [layoutName, setLayoutName] = useState('');
   const [saveConfirmation, setSaveConfirmation] = useState(false);
   const [loadConfirmation, setLoadConfirmation] = useState(false);
-  const [centerTab, setCenterTab] = useState<CenterTab>(() => useWorkspaceStore.getState().lastTab);
+  const [centerTab, setCenterTab] = useState<CenterTab>(() => {
+    const last = useWorkspaceStore.getState().lastTab;
+    return last === 'backtest' ? 'strategy' : last;
+  });
   // The Build sections and Running take the whole canvas: no watchlist or positions beside them.
-  const wholeView = centerTab === 'strategy' || centerTab === 'backtest' || centerTab === 'ml' || centerTab === 'running';
+  const wholeView = centerTab === 'strategy' || centerTab === 'ml' || centerTab === 'running';
   const [strategyOpened, setStrategyOpened] = useState(false);
   useEffect(() => { if (centerTab === 'strategy') setStrategyOpened(true); }, [centerTab]);
 
@@ -67,7 +71,10 @@ export const Workspace: React.FC = () => {
   const layouts = useWorkspaceStore((s) => s.layouts);
 
   // In tiles mode a tab opens (or highlights) its panel instead of replacing the view.
-  const selectTab = useCallback((tab: CenterTab) => {
+  const selectTab = useCallback((requested: CenterTab) => {
+    // A backtest is something a strategy has: asking for it opens the strategy page there.
+    if (requested === 'backtest') useStrategyStore.getState().setTab('backtests');
+    const tab = requested === 'backtest' ? 'strategy' : requested;
     useUiStore.getState().closeSettings();
     setCenterTab(tab);
     const store = useWorkspaceStore.getState();
@@ -296,7 +303,7 @@ export const Workspace: React.FC = () => {
         {/* Center: chart, research, or other workspace sections */}
         <div className={`${wholeView ? 'col-span-12' : centerTab === 'chart' ? 'col-span-5 xl:col-span-6 2xl:col-span-7' : 'col-span-6'} flex min-h-0 min-w-0 flex-col gap-1`}>
           <div className={centerTab === 'strategy' ? 'flex flex-1 min-h-0 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden' : 'hidden'}>
-            {(strategyOpened || centerTab === 'strategy') && <ErrorBoundary label="Strategy IDE"><React.Suspense fallback={<div className="p-4 text-xs text-text-muted">Loading strategy workspace…</div>}><StrategyIDE defaultSymbol={selectedSymbol} /></React.Suspense></ErrorBoundary>}
+            {(strategyOpened || centerTab === 'strategy') && <ErrorBoundary label="Strategies"><React.Suspense fallback={<div className="p-4 text-xs text-text-muted">Loading strategy workspace…</div>}><StrategyIDE defaultSymbol={selectedSymbol} /></React.Suspense></ErrorBoundary>}
           </div>
           <ErrorBoundary key={centerTab} label={AREAS.flatMap((area) => area.tabs).find((t) => t.id === centerTab)?.label ?? 'Panel'}>
           {centerTab === 'chart' ? (
@@ -332,10 +339,6 @@ export const Workspace: React.FC = () => {
           ) : centerTab === 'analytics' ? (
             <div className="flex-1 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden">
               <AnalyticsPanel defaultSymbol={selectedSymbol} />
-            </div>
-          ) : centerTab === 'backtest' ? (
-            <div className="flex-1 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden">
-              <BacktestPanel defaultSymbol={selectedSymbol} />
             </div>
           ) : centerTab === 'market' ? (
             <div className="flex-1 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden">

@@ -7,7 +7,7 @@ const SMALLEST = { width: 1024, height: 700 };
 const SECTIONS = [
   'chart', 'blotter', 'book',
   'market', 'scanner', 'news', 'analytics', 'graph', 'notebook', 'data',
-  'strategy', 'backtest', 'ml',
+  'strategy', 'ml',
   'running', 'automations',
   'activity', 'health',
 ];
@@ -103,6 +103,19 @@ test.describe('At the smallest window', () => {
     const overflow = await table.evaluate((el) => el.getBoundingClientRect().width - el.parentElement!.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
   });
+
+  for (const viewMode of ['focus', 'tiles'] as const) {
+    test(`every control of every strategy tab is reachable: ${viewMode} view`, async ({ page }) => {
+      await start(page, viewMode, 'expanded');
+      await page.getByTestId('tab-strategy').click();
+      for (const tab of ['strategy-tab-code', 'strategy-backtest-setup', 'strategy-tab-runs', 'strategy-tab-versions']) {
+        await page.getByTestId(tab).click();
+        if (tab === 'strategy-backtest-setup') await page.getByTestId('backtest-run').click();
+        await page.waitForLoadState('networkidle');
+        await expect.poll(() => cutOffControls(page), { message: tab, timeout: 3000 }).toEqual([]);
+      }
+    });
+  }
 
   for (const section of ['accounts', 'data', 'ai', 'trading', 'general']) {
     test(`settings, ${section}: every control is reachable`, async ({ page }) => {
