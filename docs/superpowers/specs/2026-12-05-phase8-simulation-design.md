@@ -1,4 +1,6 @@
 > Status: design for the first Phase 8 increment, written on 5 December 2026 under the owner's instruction to complete the phases without waiting for design approval. `apex-sim` is self-contained: nothing in `apex-core`, `apex-adapters`, `apex-tauri` or the UI uses it, and it reaches no broker or market. The backtester the app runs today is unchanged.
+>
+> Since 6 December 2026 the app's backtests run on it: `2026-12-06-phase8-wiring-design.md`.
 
 # Phase 8, increment 1: `apex-sim`
 

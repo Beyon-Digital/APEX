@@ -10,6 +10,9 @@ apex-adapters = { path = "../apex-adapters" }
 apex-journal = { path = "../apex-journal" }
 apex-model = { path = "../apex-model" }
 apex-oms = { path = "../apex-oms" }
+# Backtests run on the simulator (src/commands/strategy_sim.rs).
+apex-refdata = { path = "../apex-refdata" }
+apex-sim = { path = "../apex-sim" }
 async-trait = { workspace = true }
 # No "devtools" feature: Tauri still enables the inspector in debug builds, and a release build
 # must not let anyone at the machine call the order commands from a console.

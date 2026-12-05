@@ -20,12 +20,19 @@ class Transport:
         self.signals = []
         self.logs = []
         self.error = None
+        # Only a backtest that was told to allow short selling sets this. Paper and live sessions
+        # trade long or flat.
+        self.allow_short = False
 
     def send(self, method, params):
         if method == "emit_signal":
             signal = params["signal"]
-            if signal["direction"] not in ("long", "flat"):
-                self.error = "Paper/replay worker supports long and flat signals only"
+            allowed = ("long", "flat", "short") if self.allow_short else ("long", "flat")
+            if signal["direction"] not in allowed:
+                self.error = (
+                    "This run takes long and flat signals only (a backtest takes short signals "
+                    f"when short selling is allowed for it); got {signal['direction']!r}"
+                )
                 return
             self.signals.append(signal)
         elif method == "strategy_log":
@@ -44,6 +51,7 @@ class Worker:
         self.transport.error = None
         op = request["op"]
         if op == "init":
+            self.transport.allow_short = request.get("allow_short") is True
             cls = _find_strategy_class(_load_strategy_module(request["path"], request.get("source")))
             self.strategy = cls("event-worker", self.transport)
             self.strategy.on_init(request.get("params", {}))

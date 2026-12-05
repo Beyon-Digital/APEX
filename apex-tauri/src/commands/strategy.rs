@@ -1,22 +1,19 @@
 use super::python_runtime;
+use super::strategy_sim::{self, Direction, SimMetrics, SimSettings, Simulation};
 use super::versioned_files::{self, Provenance};
 use crate::ledger::{Kind, Ledger};
 use crate::state::AppState;
 use crate::validation;
 use apex_adapters::market_data::yahoo_finance::YahooFinanceAdapter;
-use apex_core::application::backtest_engine::{
-    BacktestConfig, BacktestEngine, BacktestMetrics, BacktestSignal, BacktestTrade, EquityPoint,
-};
+use apex_core::application::backtest_engine::{BacktestTrade, EquityPoint};
 use apex_core::domain::models::{OHLCVQuery, Symbol, Timeframe, OHLCV};
 use apex_core::ports::market_data::MarketDataPort;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::{command, State};
-use uuid::Uuid;
 
 const DEFAULT_STRATEGY_TEMPLATE: &str = r#""""
 APEX Strategy Template
@@ -77,6 +74,9 @@ pub struct StrategyBacktestRequestDto {
     pub commission_bps: Option<f64>,
     pub slippage_bps: Option<f64>,
     pub quantity: Option<f64>,
+    /// Absent means no: a short signal then fails the backtest.
+    #[serde(default)]
+    pub allow_short: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -87,10 +87,12 @@ pub struct StrategyBacktestResultDto {
     pub symbol: String,
     pub timeframe: String,
     pub bars_analyzed: usize,
-    pub metrics: BacktestMetrics,
+    pub metrics: SimMetrics,
     pub trades: Vec<BacktestTrade>,
     pub equity_curve: Vec<EquityPoint>,
     pub notes: Vec<String>,
+    /// That the run is a simulation, what it assumed and what to be careful of.
+    pub simulation: Simulation,
     /// The ledger version and content hash of the strategy file that was backtested.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strategy_version: Option<u32>,
@@ -730,15 +732,13 @@ pub async fn run_strategy_backtest(
     result
 }
 
-fn backtest_summary(
-    target: &str,
-    symbol: &str,
-    metrics: &BacktestMetrics,
-    trades: usize,
-) -> String {
+fn backtest_summary(target: &str, symbol: &str, metrics: &SimMetrics, trades: usize) -> String {
+    let sharpe = metrics
+        .sharpe_ratio
+        .map_or_else(|| "not defined".to_string(), |s| format!("{s:.2}"));
     format!(
-        "Backtested {target} on {symbol}: return {:.2}%, Sharpe {:.2}, {trades} trades",
-        metrics.total_return_pct, metrics.sharpe_ratio
+        "Backtested {target} on {symbol}: return {:.2}%, Sharpe {sharpe}, {trades} trades",
+        metrics.total_return_pct
     )
 }
 
@@ -840,10 +840,11 @@ pub(crate) async fn run_backtest_with(
 
     let quantity = request.quantity.unwrap_or(10.0);
     validation::validate_quantity(quantity)?;
+    let allow_short = request.allow_short.unwrap_or(false);
 
     let symbol_text = request.symbol.trim().to_uppercase();
     let symbol = Symbol(symbol_text.clone());
-    let mut notes = vec!["Executed the authored Python on_bar callbacks; long/flat signals only. Signals fill at the current bar close with configured costs.".to_string()];
+    let mut notes = vec!["Executed the authored Python on_bar callbacks.".to_string()];
     if let Some(p) = &provenance {
         notes.push(format!(
             "Strategy version {} (sha256 {}).",
@@ -852,91 +853,88 @@ pub(crate) async fn run_backtest_with(
     }
     let (bars, data_source_note) =
         load_backtest_bars(state, &symbol, timeframe.clone(), from, to).await?;
-    let bars_analyzed = bars.len();
-    if bars_analyzed < 2 {
+    if bars.len() < 2 {
         return Err("Backtest requires at least two historical bars".into());
     }
-
     notes.push(data_source_note);
-    notes.push(format!(
-        "Configured trade size: {quantity:.2} shares/contracts with {:.2} bps commission and {:.2} bps slippage.",
-        commission_bps,
-        slippage_bps,
-    ));
 
-    let mut worker = super::strategy_worker::Worker::spawn(runtime_paths, approved).await?;
-    worker
-        .request(super::strategy_worker::init_request(
-            &full_path,
-            serde_json::json!({"symbol":symbol_text}),
-            approved,
-        ))
-        .await?;
-    let mut signals = HashMap::new();
-    for bar in &bars {
-        let reply = worker
-            .request(super::strategy_worker::bar_request(bar, &request.timeframe))
-            .await?;
-        let emitted = reply["signals"]
-            .as_array()
-            .ok_or("Invalid strategy signal response")?;
-        if emitted.len() > 1 {
-            return Err("Backtests support at most one signal per bar".into());
-        }
-        if let Some(signal) = emitted.first() {
-            if signal["symbol"].as_str() != Some(&symbol_text) {
-                return Err("Strategy emitted a signal for a different backtest symbol".into());
-            }
-            signals.insert(
-                bar.time.timestamp(),
-                signal["direction"].as_str().unwrap_or("").to_string(),
-            );
-        }
-    }
-    worker.finish().await;
-    let mut data = HashMap::new();
-    data.insert(symbol_text.clone(), bars);
-
-    let config = BacktestConfig {
-        run_id: format!("bt-{}", Uuid::new_v4()),
-        symbols: vec![symbol.clone()],
-        start: from,
-        end: to,
+    let name = strategy_name(&full_path)?;
+    let settings = SimSettings {
+        symbol: symbol_text.clone(),
+        timeframe,
+        currency: currency_for_symbol(&symbol_text),
         initial_capital,
-        currency: currency_for_symbol(&symbol_text).to_string(),
         commission_bps,
         slippage_bps,
+        quantity,
+        allow_short,
+        strategy_name: provenance
+            .as_ref()
+            .map_or_else(|| name.clone(), |p| format!("{name}@{}", p.hash)),
     };
-    let mut engine = BacktestEngine::new(config);
-    let backtest = engine
-        .run(&data, move |symbol, bar, positions, _cash| {
-            match signals.get(&bar.time.timestamp()).map(String::as_str) {
-                Some("long") if !positions.contains_key(symbol) => Some(BacktestSignal::Buy {
-                    symbol: Symbol(symbol.to_string()),
-                    quantity,
-                }),
-                Some("flat") if positions.contains_key(symbol) => Some(BacktestSignal::Close {
-                    symbol: Symbol(symbol.to_string()),
-                }),
-                _ => None,
-            }
-        })
-        .map_err(|e| format!("Backtest execution failed: {e}"))?;
+    let mut worker = super::strategy_worker::Worker::spawn(runtime_paths, approved).await?;
+    let mut init = super::strategy_worker::init_request(
+        &full_path,
+        serde_json::json!({"symbol":symbol_text}),
+        approved,
+    );
+    init["allow_short"] = serde_json::json!(allow_short);
+    worker.request(init).await?;
+
+    // The simulator is synchronous and asks the strategy about each bar as it delivers it, so it
+    // runs on a thread that may wait for the worker's answer.
+    let runtime = tokio::runtime::Handle::current();
+    let wire_timeframe = request.timeframe.trim().to_lowercase();
+    let (outcome, mut worker) = tokio::task::spawn_blocking(move || {
+        let outcome = strategy_sim::run(&settings, &bars, |bar| {
+            let reply = runtime.block_on(
+                worker.request(super::strategy_worker::bar_request(bar, &wire_timeframe)),
+            )?;
+            wanted(&reply, &settings.symbol)
+        });
+        (outcome, worker)
+    })
+    .await
+    .map_err(|e| format!("The backtest stopped unexpectedly: {e}"))?;
+    let outcome = outcome?;
+    worker.finish().await;
 
     Ok(StrategyBacktestResultDto {
-        strategy_name: strategy_name(&full_path)?,
+        strategy_name: name,
         strategy_path: request.path,
         inferred_strategy: "Authored Python strategy".into(),
         symbol: symbol_text,
         timeframe: request.timeframe.to_lowercase(),
-        bars_analyzed,
-        metrics: backtest.metrics,
-        trades: backtest.trades,
-        equity_curve: backtest.equity_curve,
+        bars_analyzed: outcome.bars,
+        metrics: outcome.metrics,
+        trades: outcome.trades,
+        equity_curve: outcome.equity_curve,
         notes,
+        simulation: outcome.simulation,
         strategy_version: provenance.as_ref().map(|p| p.version),
         strategy_hash: provenance.map(|p| p.hash),
     })
+}
+
+/// What the strategy asked for on one bar, from the worker's reply.
+fn wanted(reply: &serde_json::Value, symbol: &str) -> Result<Option<Direction>, String> {
+    let emitted = reply["signals"]
+        .as_array()
+        .ok_or("Invalid strategy signal response")?;
+    if emitted.len() > 1 {
+        return Err("Backtests support at most one signal per bar".into());
+    }
+    let Some(signal) = emitted.first() else {
+        return Ok(None);
+    };
+    if signal["symbol"].as_str() != Some(symbol) {
+        return Err("Strategy emitted a signal for a different backtest symbol".into());
+    }
+    signal["direction"]
+        .as_str()
+        .and_then(Direction::parse)
+        .map(Some)
+        .ok_or_else(|| "The strategy emitted a signal without a known direction".into())
 }
 
 #[cfg(test)]
@@ -1159,5 +1157,122 @@ mod audit_tests {
                 .is_none(),
             "absent when unknown"
         );
+    }
+}
+
+#[cfg(test)]
+mod backtest_tests {
+    //! The whole backtest: stored bars, the real Python worker and the simulator.
+    use super::*;
+    use crate::commands::copilot_tools::test_support::state_with_python;
+    use apex_core::domain::models::OrderSide;
+    use chrono::TimeZone;
+
+    /// Asks for `direction` on the 5th bar and for flat on the 10th, and writes down the close of
+    /// every bar it is shown.
+    fn strategy(direction: &str) -> String {
+        format!(
+            "from apex_sdk import Strategy, Signal\n\nclass S(Strategy):\n    def on_init(self, params):\n        self.n = 0\n\n    def on_bar(self, symbol, bar):\n        self.n += 1\n        open('seen.txt', 'a').write(f'{{bar.close}}\\n')\n        if self.n == 5: self.emit(Signal(symbol, '{direction}', 1.0))\n        if self.n == 10: self.emit(Signal(symbol, 'flat', 1.0))\n"
+        )
+    }
+
+    /// Thirty daily bars whose open is never the close before it.
+    fn bars() -> Vec<OHLCV> {
+        let start = Utc.with_ymd_and_hms(2024, 1, 1, 14, 30, 0).unwrap();
+        (0..30)
+            .map(|i| {
+                let close = 100.0 + f64::from(i);
+                OHLCV {
+                    time: start + chrono::Duration::days(i.into()),
+                    symbol: Symbol("SIMTEST".into()),
+                    timeframe: Timeframe::D1,
+                    open: close + 0.5,
+                    high: close + 1.0,
+                    low: close - 1.0,
+                    close,
+                    volume: 1_000,
+                }
+            })
+            .collect()
+    }
+
+    fn request(path: &str, allow_short: Option<bool>) -> StrategyBacktestRequestDto {
+        StrategyBacktestRequestDto {
+            path: path.into(),
+            symbol: "simtest".into(),
+            timeframe: "1d".into(),
+            from: "2023-01-01".into(),
+            to: "2025-01-01".into(),
+            initial_capital: Some(100_000.0),
+            commission_bps: Some(0.0),
+            slippage_bps: Some(0.0),
+            quantity: Some(10.0),
+            allow_short,
+        }
+    }
+
+    async fn setup(name: &str, source: &str) -> Option<(AppState, python_runtime::RuntimePaths)> {
+        let (state, paths) = state_with_python(name).await?;
+        let dir = paths.work_root().join("strategies");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("s.py"), source).unwrap();
+        state.storage.write_ohlcv(&bars()).await.unwrap();
+        Some((state, paths))
+    }
+
+    #[tokio::test]
+    async fn a_python_strategy_is_backtested_on_the_simulator() {
+        let Some((state, paths)) = setup("bt-sim", &strategy("long")).await else {
+            return;
+        };
+        let result = run_backtest_inner(request("s.py", None), &state, &paths)
+            .await
+            .unwrap();
+        let bars = bars();
+        assert_eq!(result.bars_analyzed, 30);
+        let closed: Vec<_> = result
+            .trades
+            .iter()
+            .filter(|t| t.exit_time.is_some())
+            .collect();
+        assert_eq!(closed.len(), 1);
+        assert_eq!(closed[0].entry_price, bars[5].open, "the next bar's open");
+        assert_eq!(closed[0].entry_time, bars[5].time);
+        assert_eq!(closed[0].exit_price, Some(bars[10].open));
+        assert_eq!(result.simulation.engine, "apex-sim");
+        assert_eq!(result.simulation.periods_per_year, 252.0);
+        let seen = fs::read_to_string(paths.work_root().join("seen.txt")).unwrap();
+        assert_eq!(
+            seen.lines().count(),
+            30,
+            "each bar was shown to the strategy once"
+        );
+        assert!(result
+            .notes
+            .iter()
+            .all(|n| !n.contains("current bar close")));
+    }
+
+    #[tokio::test]
+    async fn a_python_strategy_sells_short_only_when_the_backtest_allows_it() {
+        let Some((state, paths)) = setup("bt-sim-short", &strategy("short")).await else {
+            return;
+        };
+        for refused in [None, Some(false)] {
+            let error = run_backtest_inner(request("s.py", refused), &state, &paths)
+                .await
+                .unwrap_err();
+            assert!(error.contains("short selling"), "{error}");
+        }
+        let result = run_backtest_inner(request("s.py", Some(true)), &state, &paths)
+            .await
+            .unwrap();
+        let exit = result
+            .trades
+            .iter()
+            .find(|t| t.exit_time.is_some())
+            .unwrap();
+        assert_eq!(exit.side, OrderSide::Buy);
+        assert!(exit.pnl < 0.0, "the price rose against the short");
     }
 }
