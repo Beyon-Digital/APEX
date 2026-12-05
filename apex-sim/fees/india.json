@@ -1,0 +1,100 @@
+{
+  "schedules": [
+    {
+      "id": "zerodha-nse-equity-delivery",
+      "version": 1,
+      "effective_from": "2024-10-01",
+      "source": "Written from recollection of Zerodha's published list of charges for NSE trades and of the statutory rates behind it. Not checked against Zerodha, NSE, SEBI or any government notification; check every figure before relying on it.",
+      "verified": false,
+      "currency": "INR",
+      "charges": [
+        { "name": "brokerage", "basis": { "type": "turnover", "rate": "0" } },
+        { "name": "stt", "basis": { "type": "turnover", "rate": "0.001" } },
+        { "name": "exchange_transaction", "basis": { "type": "turnover", "rate": "0.0000297" } },
+        { "name": "sebi", "basis": { "type": "turnover", "rate": "0.000001" } },
+        { "name": "stamp_duty", "side": "buy", "basis": { "type": "turnover", "rate": "0.00015" } },
+        { "name": "gst", "basis": { "type": "on_charges", "rate": "0.18", "of": ["brokerage", "exchange_transaction", "sebi"] } }
+      ]
+    },
+    {
+      "id": "zerodha-nse-equity-intraday",
+      "version": 1,
+      "effective_from": "2024-10-01",
+      "source": "Written from recollection of Zerodha's published list of charges for NSE trades and of the statutory rates behind it. Not checked against Zerodha, NSE, SEBI or any government notification; check every figure before relying on it.",
+      "verified": false,
+      "currency": "INR",
+      "charges": [
+        { "name": "brokerage", "basis": { "type": "turnover", "rate": "0.0003" }, "cap": "20" },
+        { "name": "stt", "side": "sell", "basis": { "type": "turnover", "rate": "0.00025" } },
+        { "name": "exchange_transaction", "basis": { "type": "turnover", "rate": "0.0000297" } },
+        { "name": "sebi", "basis": { "type": "turnover", "rate": "0.000001" } },
+        { "name": "stamp_duty", "side": "buy", "basis": { "type": "turnover", "rate": "0.00003" } },
+        { "name": "gst", "basis": { "type": "on_charges", "rate": "0.18", "of": ["brokerage", "exchange_transaction", "sebi"] } }
+      ]
+    },
+    {
+      "id": "zerodha-nse-equity-futures",
+      "version": 1,
+      "effective_from": "2024-10-01",
+      "source": "Written from recollection of Zerodha's published list of charges for NSE trades and of the statutory rates behind it. Not checked against Zerodha, NSE, SEBI or any government notification; check every figure before relying on it.",
+      "verified": false,
+      "currency": "INR",
+      "charges": [
+        { "name": "brokerage", "basis": { "type": "turnover", "rate": "0.0003" }, "cap": "20" },
+        { "name": "stt", "side": "sell", "basis": { "type": "turnover", "rate": "0.0002" } },
+        { "name": "exchange_transaction", "basis": { "type": "turnover", "rate": "0.0000173" } },
+        { "name": "sebi", "basis": { "type": "turnover", "rate": "0.000001" } },
+        { "name": "stamp_duty", "side": "buy", "basis": { "type": "turnover", "rate": "0.00002" } },
+        { "name": "gst", "basis": { "type": "on_charges", "rate": "0.18", "of": ["brokerage", "exchange_transaction", "sebi"] } }
+      ]
+    },
+    {
+      "id": "zerodha-nse-equity-futures",
+      "version": 2,
+      "effective_from": "2026-04-01",
+      "source": "Version 1 with the rise in securities transaction tax announced in the Union Budget of February 2026 for 1 April 2026. Written from recollection. Not checked against Zerodha, NSE, SEBI or any government notification; check every figure before relying on it.",
+      "verified": false,
+      "currency": "INR",
+      "charges": [
+        { "name": "brokerage", "basis": { "type": "turnover", "rate": "0.0003" }, "cap": "20" },
+        { "name": "stt", "side": "sell", "basis": { "type": "turnover", "rate": "0.0005" } },
+        { "name": "exchange_transaction", "basis": { "type": "turnover", "rate": "0.0000173" } },
+        { "name": "sebi", "basis": { "type": "turnover", "rate": "0.000001" } },
+        { "name": "stamp_duty", "side": "buy", "basis": { "type": "turnover", "rate": "0.00002" } },
+        { "name": "gst", "basis": { "type": "on_charges", "rate": "0.18", "of": ["brokerage", "exchange_transaction", "sebi"] } }
+      ]
+    },
+    {
+      "id": "zerodha-nse-equity-options",
+      "version": 1,
+      "effective_from": "2024-10-01",
+      "source": "Written from recollection of Zerodha's published list of charges for NSE trades and of the statutory rates behind it. Not checked against Zerodha, NSE, SEBI or any government notification; check every figure before relying on it.",
+      "verified": false,
+      "currency": "INR",
+      "charges": [
+        { "name": "brokerage", "basis": { "type": "per_order", "amount": "20" } },
+        { "name": "stt", "side": "sell", "basis": { "type": "turnover", "rate": "0.001" } },
+        { "name": "exchange_transaction", "basis": { "type": "turnover", "rate": "0.0003503" } },
+        { "name": "sebi", "basis": { "type": "turnover", "rate": "0.000001" } },
+        { "name": "stamp_duty", "side": "buy", "basis": { "type": "turnover", "rate": "0.00003" } },
+        { "name": "gst", "basis": { "type": "on_charges", "rate": "0.18", "of": ["brokerage", "exchange_transaction", "sebi"] } }
+      ]
+    },
+    {
+      "id": "zerodha-nse-equity-options",
+      "version": 2,
+      "effective_from": "2026-04-01",
+      "source": "Version 1 with the rise in securities transaction tax announced in the Union Budget of February 2026 for 1 April 2026. Written from recollection. Not checked against Zerodha, NSE, SEBI or any government notification; check every figure before relying on it.",
+      "verified": false,
+      "currency": "INR",
+      "charges": [
+        { "name": "brokerage", "basis": { "type": "per_order", "amount": "20" } },
+        { "name": "stt", "side": "sell", "basis": { "type": "turnover", "rate": "0.0015" } },
+        { "name": "exchange_transaction", "basis": { "type": "turnover", "rate": "0.0003503" } },
+        { "name": "sebi", "basis": { "type": "turnover", "rate": "0.000001" } },
+        { "name": "stamp_duty", "side": "buy", "basis": { "type": "turnover", "rate": "0.00003" } },
+        { "name": "gst", "basis": { "type": "on_charges", "rate": "0.18", "of": ["brokerage", "exchange_transaction", "sebi"] } }
+      ]
+    }
+  ]
+}
