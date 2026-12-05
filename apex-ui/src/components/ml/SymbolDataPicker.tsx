@@ -84,7 +84,7 @@ export const SymbolDataPicker: React.FC<SymbolDataPickerProps> = ({
           const err = fetchErrors[s];
           return (
             <div key={s} className="flex flex-wrap items-center gap-1.5" data-testid={`${testPrefix}-row-${s}`}>
-              <span className="inline-flex items-center gap-1 border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-xs font-mono text-accent" data-testid={`${testPrefix}-chip-${s}`}>
+              <span className="inline-flex items-center gap-1 border border-accent/40 bg-surface-2 px-1.5 py-0.5 text-xs font-mono text-accent" data-testid={`${testPrefix}-chip-${s}`}>
                 {s}
                 <button type="button" onClick={() => onChange(symbols.filter((x) => x !== s))} aria-label={`Remove ${s}`} className="text-text-muted hover:text-bear" data-testid={`${testPrefix}-remove-${s}`}>×</button>
               </span>

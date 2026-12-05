@@ -595,6 +595,7 @@ export const SettingsPage: React.FC = () => {
                               value={p.api_kind}
                               onChange={(e) => updateLlmProvider(p.id, { api_kind: e.target.value })}
                               className="px-2 py-1 text-xs bg-surface-1 border border-[var(--border-color)] rounded"
+                              aria-label="API kind"
                               data-testid={`llm-kind-${p.id}`}
                             >
                               <option value="chat">chat/completions</option>

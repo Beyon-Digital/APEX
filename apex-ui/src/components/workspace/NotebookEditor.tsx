@@ -316,6 +316,7 @@ export const NotebookEditor: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-mono text-text-muted">Cell {index + 1}</span>
                     <select
+                      aria-label={`Cell ${index + 1} type`}
                       value={cell.kind}
                       onChange={(event) => {
                         const nextKind = event.target.value as 'code' | 'markdown';
@@ -356,6 +357,7 @@ export const NotebookEditor: React.FC = () => {
 
                 <div className="p-3 space-y-3">
                   <textarea
+                    aria-label={`Cell ${index + 1} source`}
                     value={cell.content}
                     onChange={(event) => {
                       updateNotebook((current) => ({
@@ -363,12 +365,12 @@ export const NotebookEditor: React.FC = () => {
                         cells: current.cells.map((entry) => entry.id === cell.id ? { ...entry, content: event.target.value } : entry),
                       }));
                     }}
-                    className={`w-full min-h-[120px] rounded border border-[var(--border-color)] bg-surface-0 px-3 py-2 text-sm text-text-primary focus:outline-none ${cell.kind === 'code' ? 'font-mono' : ''}`}
+                    className={`w-full min-h-[120px] rounded border border-[var(--border-color)] bg-surface-0 px-3 py-2 text-sm text-text-primary ${cell.kind === 'code' ? 'font-mono' : ''}`}
                     spellCheck={cell.kind !== 'code'}
                   />
 
                   {cell.kind === 'code' && (
-                    <div className="rounded border border-[var(--border-color)] bg-scrim/20 px-3 py-2">
+                    <div className="rounded border border-[var(--border-color)] bg-surface-2 px-3 py-2">
                       <div className="mb-2 text-[11px] uppercase tracking-wide text-text-muted">Output</div>
                       <pre className="whitespace-pre-wrap text-xs font-mono text-text-primary">
                         {cell.output?.trim() || 'No output yet — run the cell to capture stdout/stderr.'}

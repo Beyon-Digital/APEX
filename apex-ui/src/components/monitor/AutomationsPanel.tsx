@@ -228,7 +228,7 @@ export const AutomationsPanel: React.FC = () => {
       <form onSubmit={(e) => void submit(e)} className="px-3 py-2 border-b border-[var(--border-color)] grid grid-cols-2 gap-2" data-testid="automation-form">
         <input className={inputCls} placeholder="Name (optional)" value={name} onChange={(e) => setName(e.target.value)} data-testid="automation-name" />
         <SymbolField className={inputCls} placeholder="Symbol *" value={symbol} onChange={setSymbol} required testId="automation-symbol" />
-        <select className={inputCls} value={modelId} onChange={(e) => setModelId(e.target.value)} required data-testid="automation-model">
+        <select className={inputCls} value={modelId} onChange={(e) => setModelId(e.target.value)} required aria-label="Model" data-testid="automation-model">
           {models.length === 0 && <option value="">— train a model first (ML Workbench) —</option>}
           {models.map((m) => (
             <option key={m.model_id} value={m.model_id}>
@@ -254,7 +254,7 @@ export const AutomationsPanel: React.FC = () => {
             <div className="text-[11px] text-warning" data-testid="automation-short-live-warning">Live shorting needs allow_live_shorting in config and live trading armed.</div>
           )}
         </div>
-        <button type="submit" disabled={busy || !symbol.trim() || !modelId} className="px-2 py-1 text-xs font-mono rounded bg-accent/20 text-accent hover:bg-accent/30 disabled:opacity-50" data-testid="automation-create">
+        <button type="submit" disabled={busy || !symbol.trim() || !modelId} className="px-2 py-1 text-xs font-mono rounded bg-surface-2 text-accent hover:underline disabled:opacity-50" data-testid="automation-create">
           {busy ? 'Creating…' : 'Create rule'}
         </button>
       </form>
@@ -302,7 +302,7 @@ export const AutomationsPanel: React.FC = () => {
                         type="button"
                         onClick={() => dismissTouched('automation', r.id)}
                         title="Created by the Copilot. Click to dismiss."
-                        className="shrink-0 border border-accent/60 bg-accent/10 px-1 text-[9px] font-semibold uppercase tracking-wider text-accent"
+                        className="shrink-0 border border-accent/60 bg-surface-2 px-1 text-[9px] font-semibold uppercase tracking-wider text-accent"
                         data-testid="automation-copilot-badge"
                       >
                         Created by Copilot

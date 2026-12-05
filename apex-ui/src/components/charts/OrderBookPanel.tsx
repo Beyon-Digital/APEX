@@ -45,6 +45,7 @@ export const OrderBookPanel: React.FC<{ defaultSymbol?: string }> = ({ defaultSy
           value={symbol}
           onChange={(e) => setSymbol(e.target.value)}
           className="px-2 py-0.5 text-xs bg-surface-0 border border-[var(--border-color)] rounded font-mono"
+          aria-label="Order book symbol"
           data-testid="book-symbol-select"
         >
           {watchlist.map((s) => (

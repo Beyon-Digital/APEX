@@ -13,7 +13,7 @@ export const SETTINGS_REDACTION_NOTE = 'Values of keys named like a secret (pass
 
 export const ACTION_TONE: Record<VersionDto['action'], string> = {
   create: 'border-bull/40 bg-bull/10 text-bull',
-  update: 'border-accent/50 bg-accent/10 text-accent',
+  update: 'border-accent/50 bg-surface-2 text-accent',
   delete: 'border-bear/50 bg-bear/10 text-bear',
   restore: 'border-warning/40 bg-warning/10 text-warning',
   external: 'border-warning/60 bg-warning/15 text-warning',
@@ -22,7 +22,7 @@ export const ACTION_TONE: Record<VersionDto['action'], string> = {
 export const ACTOR_LABELS: Record<string, string> = { user: 'You', copilot: 'Copilot', automation: 'Automation', system: 'System', external: 'External' };
 export const ACTOR_TONES: Record<string, string> = {
   user: 'border-bull/40 bg-bull/10 text-bull',
-  copilot: 'border-accent/50 bg-accent/10 text-accent',
+  copilot: 'border-accent/50 bg-surface-2 text-accent',
   automation: 'border-warning/40 bg-warning/10 text-warning',
   system: 'border-[var(--border-color)] bg-surface-2 text-text-muted',
   external: 'border-bear/50 bg-bear/10 text-bear',

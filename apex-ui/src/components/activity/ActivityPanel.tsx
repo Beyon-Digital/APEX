@@ -115,7 +115,7 @@ export const ActivityPanel: React.FC = () => {
           {VIEWS.map((v) => (
             <button
               key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => setView(v.id)} data-testid={`activity-view-${v.id}`}
-              className={`border px-2 py-0.5 font-mono text-[11px] ${view === v.id ? 'border-accent bg-accent/10 text-accent' : 'border-[var(--border-color)] bg-surface-2 text-text-secondary hover:text-text-primary'}`}
+              className={`border px-2 py-0.5 font-mono text-[11px] ${view === v.id ? 'border-accent bg-surface-2 text-accent' : 'border-[var(--border-color)] bg-surface-2 text-text-secondary hover:text-text-primary'}`}
             >
               {v.label}
             </button>
@@ -156,7 +156,7 @@ export const ActivityPanel: React.FC = () => {
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-color)] px-2 py-1">
         <span className="text-text-muted" data-testid="activity-count">{filtered.length === entries.length ? `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}` : `${filtered.length} of ${entries.length} entries`}</span>
         {targetFilter && (
-          <span className="flex items-center gap-1 border border-accent/50 bg-accent/10 px-1.5 py-px font-mono text-[10px] text-accent" data-testid="activity-target-chip">
+          <span className="flex items-center gap-1 border border-accent/50 bg-surface-2 px-1.5 py-px font-mono text-[10px] text-accent" data-testid="activity-target-chip">
             only {targetFilter}
             <button type="button" aria-label="Show all activity" onClick={() => setTargetFilter('')} data-testid="activity-target-clear">×</button>
           </span>

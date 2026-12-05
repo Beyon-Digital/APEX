@@ -17,6 +17,8 @@ export const buttonVariants = cva(
         default: 'h-10 px-4',
         compact: 'h-8 px-3',
         icon: 'h-8 w-8',
+        /** Inside a tile's 20px header. */
+        tile: 'h-5 w-5',
       },
     },
     defaultVariants: { variant: 'secondary', size: 'default' },

@@ -34,6 +34,19 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 ### Fixed (adapter registry and instruments)
 - The Binance feed no longer claims stock tickers that end in a coin code, such as ABNB and GBTC.
 - A tick or lot size missing from the Kite instruments list is no longer replaced with 0.05 or 1.
+### Added (more than one of a panel)
+- The tiled workspace can hold more than one chart or order book, from the "Panel" menu or the command palette. Each tile can be kept on a symbol or follow the selected one.
+
+### Changed (tile headers)
+- Tile headers use sentence case and drawn icons, and the "Panel" menu works from the keyboard.
+
+### Added (accessibility and design checks)
+- Automated accessibility checks (axe, WCAG 2.1 A and AA) over every section, settings and the main overlays, in light and dark.
+- `bun run check:design` stops off-spec styling from growing, and CI now runs the browser tests.
+
+### Fixed (accessibility)
+- Selected chips and tinted buttons are readable: accent text no longer sits on a tinted accent fill.
+- Dropdowns, text areas and symbol fields have accessible names and roles, and the scrolling lists in Health, Stored data and Alerts can be reached from the keyboard.
 
 ### Added (window and settings)
 - The desktop window reopens at the size and position it was left in, including maximized and full screen.

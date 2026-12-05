@@ -78,6 +78,7 @@ export const GraphPanel: React.FC = () => {
           value={windowDays}
           onChange={(e) => setWindowDays(Number(e.target.value))}
           className="px-2 py-0.5 text-xs bg-surface-0 border border-[var(--border-color)] rounded"
+          aria-label="Correlation window"
           data-testid="graph-window-select"
         >
           <option value={30}>30d</option>

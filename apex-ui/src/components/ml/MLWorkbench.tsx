@@ -132,7 +132,7 @@ export const MLWorkbench: React.FC = React.memo(() => {
             data-testid={`ml-tab-${t.id}`}
             className={`px-3 py-1 text-xs font-mono border transition-colors ${
               tab === t.id
-                ? 'border-accent bg-accent/15 text-accent'
+                ? 'border-accent bg-surface-2 text-accent'
                 : 'border-transparent bg-surface-2 text-text-muted hover:text-text-primary'
             }`}
           >

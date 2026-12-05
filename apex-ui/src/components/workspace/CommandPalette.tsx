@@ -12,7 +12,7 @@ import { matchSymbol } from '../../lib/resolveSymbol';
 import { useSymbolSearch } from '../common/useSymbolOptions';
 import { ConfirmDialog } from '../app/ConfirmDialog';
 import { AREAS } from './areas';
-import { PANEL_DEFS } from './panels';
+import { MULTI_PANELS, PANEL_DEFS } from './panels';
 import { SETTINGS_TABS } from './settingsSections';
 
 interface Entry {
@@ -93,10 +93,12 @@ export const CommandPalette: React.FC = () => {
     entries: area.tabs.map((tab) => ({ id: `tab-${tab.id}`, label: tab.label, run: () => workspace().setCommandTab(tab.id) })),
   }));
 
+  const selectedSymbol = () => workspace().selectedSymbol ?? useMarketStore.getState().watchlist[0] ?? 'RELIANCE.NS';
+
   const panels: Group = {
     heading: 'Panels',
     entries: viewMode === 'tiles'
-      ? SIDE_PANELS.map((panel) => ({
+      ? [...SIDE_PANELS.map((panel) => ({
         id: `panel-${panel.id}`,
         label: `Show ${panel.title.toLowerCase()}`,
         keywords: 'tile add',
@@ -104,7 +106,15 @@ export const CommandPalette: React.FC = () => {
           ui().closeSettings();
           workspace().ensureTile(panel.id);
         },
-      }))
+      })), ...PANEL_DEFS.filter((panel) => MULTI_PANELS.includes(panel.id)).map((panel) => ({
+        id: `another-${panel.id}`,
+        label: `Add another ${panel.title.toLowerCase()}`,
+        keywords: 'tile second compare',
+        run: () => {
+          ui().closeSettings();
+          workspace().addInstance(panel.id, selectedSymbol());
+        },
+      }))]
       : [],
   };
 
@@ -161,7 +171,7 @@ export const CommandPalette: React.FC = () => {
     <>
       <Dialog.Root open={open} onOpenChange={setOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-[90] bg-scrim/40" />
+          <Dialog.Overlay className="fixed inset-0 z-overlay bg-scrim/40" />
           <Dialog.Content
             data-testid="command-palette"
             aria-describedby={undefined}
@@ -176,7 +186,7 @@ export const CommandPalette: React.FC = () => {
               chosen.current?.();
               chosen.current = null;
             }}
-            className="fixed left-1/2 top-[12vh] z-[90] w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-surface shadow-overlay"
+            className="fixed left-1/2 top-palette z-overlay w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-surface shadow-overlay"
           >
             <Dialog.Title className="sr-only">Command palette</Dialog.Title>
             <Command label="Command palette" shouldFilter={false} loop>

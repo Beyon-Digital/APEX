@@ -5,6 +5,7 @@ import {
 import { AREAS } from './areas';
 import type { CenterTab } from './workspaceTabs';
 import { useUiStore } from '../../stores/uiStore';
+import { NavItem } from '../ui/nav-item';
 
 interface SidebarProps {
   current: CenterTab;
@@ -20,8 +21,6 @@ interface SidebarProps {
   notice?: React.ReactNode;
 }
 
-const item = 'flex h-9 shrink-0 items-center gap-2 rounded px-2 text-sm text-text-2 hover:bg-surface-2 hover:text-text';
-
 const Action: React.FC<{
   icon: LucideIcon;
   label: string;
@@ -33,19 +32,19 @@ const Action: React.FC<{
   /** This action is the page being shown. */
   current?: boolean;
 }> = ({ icon: Icon, label, collapsed, onClick, testId, title, pressed, current }) => (
-  <button
-    type="button"
+  <NavItem
     onClick={onClick}
     data-testid={testId}
     aria-label={collapsed ? label : undefined}
     aria-pressed={pressed}
     aria-current={current ? 'page' : undefined}
     title={title ?? (collapsed ? label : undefined)}
-    className={`${item} ${collapsed ? 'justify-center' : ''} ${pressed || current ? 'bg-surface-2 text-text' : ''}`}
+    selected={pressed || current}
+    className={collapsed ? 'justify-center' : undefined}
   >
     <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
     {!collapsed && <span className="truncate">{label}</span>}
-  </button>
+  </NavItem>
 );
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -70,7 +69,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside
       data-testid="sidebar"
-      className={`flex min-h-0 shrink-0 flex-col border-r border-border bg-bg ${collapsed ? 'w-14' : 'w-[260px]'}`}
+      className={`flex min-h-0 shrink-0 flex-col border-r border-border bg-bg ${collapsed ? 'w-14' : 'w-sidebar'}`}
     >
       <nav aria-label="Workspace sections" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2">
         {AREAS.map((area) => {
@@ -78,9 +77,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           const here = holdsCurrent && !inSettings;
           if (collapsed) {
             return (
-              <button
+              <NavItem
                 key={area.id}
-                type="button"
                 aria-label={area.label}
                 title={area.label}
                 aria-current={here ? 'true' : undefined}
@@ -88,10 +86,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   set(false);
                   if (!here) onSelect(holdsCurrent ? current : area.tabs[0].id);
                 }}
-                className={`${item} justify-center ${here ? 'bg-surface-2 text-text' : ''}`}
+                selected={here}
+                className="justify-center"
               >
                 <area.icon size={20} strokeWidth={1.5} aria-hidden="true" />
-              </button>
+              </NavItem>
             );
           }
           return (
@@ -101,16 +100,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {area.label}
               </h2>
               {area.tabs.map((tab) => (
-                <button
+                <NavItem
                   key={tab.id}
-                  type="button"
                   onClick={() => onSelect(tab.id)}
                   aria-current={current === tab.id && !inSettings ? 'page' : undefined}
                   data-testid={`tab-${tab.id}`}
-                  className={`${item} pl-8 ${current === tab.id && !inSettings ? 'bg-surface-2 font-medium text-text' : ''}`}
+                  selected={current === tab.id && !inSettings}
+                  className={current === tab.id && !inSettings ? 'pl-8 font-medium' : 'pl-8'}
                 >
                   <span className="truncate">{tab.label}</span>
-                </button>
+                </NavItem>
               ))}
             </div>
           );

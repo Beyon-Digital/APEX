@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMarketStore } from '../../stores/marketStore';
 import { useSymbolOptions } from './useSymbolOptions';
@@ -29,6 +29,7 @@ export const SymbolField: React.FC<SymbolFieldProps> = ({
   const [active, setActive] = useState(-1);
   const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listId = useId();
 
   const query = value.trim();
   const found = useSymbolOptions(query, watchlist, 8);
@@ -81,8 +82,11 @@ export const SymbolField: React.FC<SymbolFieldProps> = ({
         onKeyDown={onKeyDown}
         placeholder={placeholder}
         aria-label={ariaLabel}
+        role="combobox"
         aria-autocomplete="list"
         aria-expanded={open && options.length > 0}
+        aria-controls={open && options.length > 0 ? listId : undefined}
+        aria-activedescendant={open && active >= 0 && active < options.length ? `${listId}-${active}` : undefined}
         autoComplete="off"
         spellCheck={false}
         data-testid={testId}
@@ -90,7 +94,9 @@ export const SymbolField: React.FC<SymbolFieldProps> = ({
       />
       {open && pos && options.length > 0 && createPortal(
         <ul
+          id={listId}
           role="listbox"
+          aria-label={`${ariaLabel} suggestions`}
           className="fixed z-[85] max-h-56 overflow-auto border border-[var(--border-color)] bg-surface-1 shadow-lg"
           style={{ top: pos.top, left: pos.left, width: pos.width }}
           data-testid={testId ? `${testId}-options` : undefined}
@@ -99,6 +105,7 @@ export const SymbolField: React.FC<SymbolFieldProps> = ({
           {options.map((option, index) => (
             <li
               key={option.symbol}
+              id={`${listId}-${index}`}
               role="option"
               aria-selected={index === active}
               onMouseDown={(e) => { e.preventDefault(); choose(option.symbol); }}

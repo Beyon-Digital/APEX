@@ -91,7 +91,10 @@ function formatAlertRule(ruleJson: string) {
 
 export const Workspace: React.FC = () => {
   const watchlist = useMarketStore((s) => s.watchlist);
-  const [selectedSymbol, setSelectedSymbol] = useState(watchlist[0] ?? 'RELIANCE.NS');
+  // Until a symbol is chosen, the first one on the watchlist as it was at start.
+  const [firstSymbol] = useState(watchlist[0] ?? 'RELIANCE.NS');
+  const selectedSymbol = useWorkspaceStore((s) => s.selectedSymbol) ?? firstSymbol;
+  const setSelectedSymbol = useWorkspaceStore((s) => s.setSelectedSymbol);
   const dialog = useUiStore((s) => s.dialog);
   const openDialog = useUiStore((s) => s.openDialog);
   const closeDialog = useUiStore((s) => s.closeDialog);
@@ -166,7 +169,7 @@ export const Workspace: React.FC = () => {
       setSelectedSymbol(commandSymbol);
       setCommandSymbol(null);
     }
-  }, [commandSymbol, setCommandSymbol]);
+  }, [commandSymbol, setCommandSymbol, setSelectedSymbol]);
 
   useEffect(() => {
     if (!commandTab) return;
@@ -207,23 +210,23 @@ export const Workspace: React.FC = () => {
     setTimeout(() => setLoadConfirmation(false), 3000);
   };
 
-  const renderPanel = (id: PanelId): React.ReactNode => {
+  const renderPanel = (id: PanelId, symbol: string): React.ReactNode => {
     switch (id) {
       case 'watchlist': return <Watchlist onSelectSymbol={setSelectedSymbol} selectedSymbol={selectedSymbol} />;
-      case 'chart': return <CandleChart symbol={selectedSymbol} />;
-      case 'orders': return <OrderEntry defaultSymbol={selectedSymbol} />;
+      case 'chart': return <CandleChart symbol={symbol} />;
+      case 'orders': return <OrderEntry defaultSymbol={symbol} />;
       case 'positions': return <PositionsPanel />;
       case 'alerts': return <div className="h-full overflow-y-auto p-2"><AlertConsole /></div>;
       case 'blotter': return <OrderBlotter />;
-      case 'book': return <OrderBookPanel defaultSymbol={selectedSymbol} />;
+      case 'book': return <OrderBookPanel key={symbol} defaultSymbol={symbol} />;
       case 'news': return <NewsPanel />;
       case 'scanner': return <ScannerPanel />;
       case 'graph': return <GraphPanel />;
-      case 'analytics': return <AnalyticsPanel defaultSymbol={selectedSymbol} />;
-      case 'backtest': return <BacktestPanel defaultSymbol={selectedSymbol} />;
+      case 'analytics': return <AnalyticsPanel defaultSymbol={symbol} />;
+      case 'backtest': return <BacktestPanel defaultSymbol={symbol} />;
       case 'market': return <MarketOverview />;
       case 'automations': return <AutomationsPanel />;
-      case 'data': return <DataBrowser defaultSymbol={selectedSymbol} />;
+      case 'data': return <DataBrowser defaultSymbol={symbol} />;
       case 'notebook': return <NotebookEditor />;
       case 'ml': return <MLWorkbench />;
       case 'health': return <HealthMonitor />;
@@ -232,7 +235,7 @@ export const Workspace: React.FC = () => {
       case 'strategy':
         return (
           <React.Suspense fallback={<div className="p-4 text-xs text-text-muted">Loading strategy workspace…</div>}>
-            <StrategyIDE defaultSymbol={selectedSymbol} />
+            <StrategyIDE defaultSymbol={symbol} />
           </React.Suspense>
         );
       default: return null;
@@ -545,6 +548,7 @@ const AlertConsole: React.FC = () => {
             value={alertCondition}
             onChange={(e) => setAlertCondition(e.target.value as AlertCondition)}
             className="w-full px-2 py-1 text-xs bg-surface-0 border border-[var(--border-color)] rounded"
+            aria-label="Alert condition"
             data-testid="alert-condition-select"
           >
             <option value="price_above">Price Above</option>
@@ -556,6 +560,7 @@ const AlertConsole: React.FC = () => {
             onChange={(e) => setAlertValue(e.target.value)}
             placeholder="Value"
             className="w-full px-2 py-1 text-xs bg-surface-0 border border-[var(--border-color)] rounded"
+            aria-label="Alert value"
             data-testid="alert-value-input"
           />
           <button
@@ -568,7 +573,7 @@ const AlertConsole: React.FC = () => {
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto text-xs font-mono text-text-muted">
+      <div className="flex-1 overflow-y-auto text-xs font-mono text-text-muted" role="region" aria-label="Active alerts" tabIndex={0}>
         {error ? (
           <p className="text-bear">{error}</p>
         ) : isLoading ? (

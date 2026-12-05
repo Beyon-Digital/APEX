@@ -502,7 +502,7 @@ test.describe('Keyboard resize', () => {
 test.describe('Accessibility', () => {
   test('tiles are labelled groups with labelled header buttons and nothing is disabled', async ({ page }) => {
     await openTiles(page);
-    for (const [id, title] of [['chart', 'Chart'], ['orders', 'Order Ticket'], ['watchlist', 'Watchlist']]) {
+    for (const [id, title] of [['chart', 'Chart'], ['orders', 'Order ticket'], ['watchlist', 'Watchlist']]) {
       await expect(page.getByRole('group', { name: title, exact: true })).toHaveCount(1);
       await expect(page.getByTestId(`tile-maximize-${id}`)).toHaveAccessibleName(`Maximize ${title}`);
       await expect(page.getByTestId(`tile-close-${id}`)).toHaveAccessibleName(`Close ${title}`);

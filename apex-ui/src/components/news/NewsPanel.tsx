@@ -60,6 +60,7 @@ export const NewsPanel: React.FC = () => {
           value={symbolFilter}
           onChange={(e) => setSymbolFilter(e.target.value)}
           className="px-2 py-0.5 text-xs bg-surface-0 border border-[var(--border-color)] rounded"
+          aria-label="Filter news by symbol"
           data-testid="news-symbol-filter"
         >
           <option value="">All symbols</option>
