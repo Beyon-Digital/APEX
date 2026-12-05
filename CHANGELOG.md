@@ -6,6 +6,12 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (more than one of a panel)
+- The tiled workspace can hold more than one chart or order book, from the "Panel" menu or the command palette. Each tile can be kept on a symbol or follow the selected one.
+
+### Changed (tile headers)
+- Tile headers use sentence case and drawn icons, and the "Panel" menu works from the keyboard.
+
 ### Added (accessibility and design checks)
 - Automated accessibility checks (axe, WCAG 2.1 A and AA) over every section, settings and the main overlays, in light and dark.
 - `bun run check:design` stops off-spec styling from growing, and CI now runs the browser tests.

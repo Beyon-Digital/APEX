@@ -91,7 +91,10 @@ function formatAlertRule(ruleJson: string) {
 
 export const Workspace: React.FC = () => {
   const watchlist = useMarketStore((s) => s.watchlist);
-  const [selectedSymbol, setSelectedSymbol] = useState(watchlist[0] ?? 'RELIANCE.NS');
+  // Until a symbol is chosen, the first one on the watchlist as it was at start.
+  const [firstSymbol] = useState(watchlist[0] ?? 'RELIANCE.NS');
+  const selectedSymbol = useWorkspaceStore((s) => s.selectedSymbol) ?? firstSymbol;
+  const setSelectedSymbol = useWorkspaceStore((s) => s.setSelectedSymbol);
   const dialog = useUiStore((s) => s.dialog);
   const openDialog = useUiStore((s) => s.openDialog);
   const closeDialog = useUiStore((s) => s.closeDialog);
@@ -166,7 +169,7 @@ export const Workspace: React.FC = () => {
       setSelectedSymbol(commandSymbol);
       setCommandSymbol(null);
     }
-  }, [commandSymbol, setCommandSymbol]);
+  }, [commandSymbol, setCommandSymbol, setSelectedSymbol]);
 
   useEffect(() => {
     if (!commandTab) return;
@@ -207,23 +210,23 @@ export const Workspace: React.FC = () => {
     setTimeout(() => setLoadConfirmation(false), 3000);
   };
 
-  const renderPanel = (id: PanelId): React.ReactNode => {
+  const renderPanel = (id: PanelId, symbol: string): React.ReactNode => {
     switch (id) {
       case 'watchlist': return <Watchlist onSelectSymbol={setSelectedSymbol} selectedSymbol={selectedSymbol} />;
-      case 'chart': return <CandleChart symbol={selectedSymbol} />;
-      case 'orders': return <OrderEntry defaultSymbol={selectedSymbol} />;
+      case 'chart': return <CandleChart symbol={symbol} />;
+      case 'orders': return <OrderEntry defaultSymbol={symbol} />;
       case 'positions': return <PositionsPanel />;
       case 'alerts': return <div className="h-full overflow-y-auto p-2"><AlertConsole /></div>;
       case 'blotter': return <OrderBlotter />;
-      case 'book': return <OrderBookPanel defaultSymbol={selectedSymbol} />;
+      case 'book': return <OrderBookPanel key={symbol} defaultSymbol={symbol} />;
       case 'news': return <NewsPanel />;
       case 'scanner': return <ScannerPanel />;
       case 'graph': return <GraphPanel />;
-      case 'analytics': return <AnalyticsPanel defaultSymbol={selectedSymbol} />;
-      case 'backtest': return <BacktestPanel defaultSymbol={selectedSymbol} />;
+      case 'analytics': return <AnalyticsPanel defaultSymbol={symbol} />;
+      case 'backtest': return <BacktestPanel defaultSymbol={symbol} />;
       case 'market': return <MarketOverview />;
       case 'automations': return <AutomationsPanel />;
-      case 'data': return <DataBrowser defaultSymbol={selectedSymbol} />;
+      case 'data': return <DataBrowser defaultSymbol={symbol} />;
       case 'notebook': return <NotebookEditor />;
       case 'ml': return <MLWorkbench />;
       case 'health': return <HealthMonitor />;
@@ -232,7 +235,7 @@ export const Workspace: React.FC = () => {
       case 'strategy':
         return (
           <React.Suspense fallback={<div className="p-4 text-xs text-text-muted">Loading strategy workspace…</div>}>
-            <StrategyIDE defaultSymbol={selectedSymbol} />
+            <StrategyIDE defaultSymbol={symbol} />
           </React.Suspense>
         );
       default: return null;

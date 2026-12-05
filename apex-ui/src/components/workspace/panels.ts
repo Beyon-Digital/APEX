@@ -4,6 +4,14 @@ import type { AreaId } from './areas';
 /** Panels that can be tiled. Tab ids plus the fixed side panels. */
 export type PanelId = CenterTab | 'watchlist' | 'orders' | 'positions' | 'alerts';
 
+/** A tile's id: its panel, then a number from the second instance on (`chart`, `chart:2`). */
+export type TileId = PanelId | `${PanelId}:${number}`;
+
+/** Panels that show one symbol, so that having two is useful. */
+export const MULTI_PANELS: PanelId[] = ['chart', 'book'];
+
+export const panelType = (id: string) => id.split(':')[0] as PanelId;
+
 export interface PanelDef {
   id: PanelId;
   title: string;
@@ -18,20 +26,20 @@ export interface PanelDef {
 export const PANEL_DEFS: PanelDef[] = [
   { id: 'watchlist', title: 'Watchlist', w: 2, h: 14, minW: 2, minH: 8 },
   { id: 'chart', title: 'Chart', w: 7, h: 14, minW: 4, minH: 8 },
-  { id: 'orders', title: 'Order Ticket', w: 3, h: 14, minW: 3, minH: 10 },
+  { id: 'orders', title: 'Order ticket', w: 3, h: 14, minW: 3, minH: 10 },
   { id: 'positions', title: 'Positions', w: 4, h: 10, minW: 3, minH: 5 },
   { id: 'blotter', title: 'Blotter', w: 5, h: 10, minW: 3, minH: 5 },
   { id: 'alerts', title: 'Alerts', w: 3, h: 10, minW: 2, minH: 5 },
   { id: 'market', title: 'Market', w: 6, h: 12, minW: 3, minH: 6 },
   { id: 'news', title: 'News', w: 4, h: 12, minW: 2, minH: 5 },
   { id: 'scanner', title: 'Scanner', w: 4, h: 12, minW: 3, minH: 6 },
-  { id: 'book', title: 'Order Book', w: 4, h: 12, minW: 2, minH: 8 },
+  { id: 'book', title: 'Order book', w: 4, h: 12, minW: 2, minH: 8 },
   { id: 'graph', title: 'Graph', w: 6, h: 12, minW: 3, minH: 8 },
   { id: 'analytics', title: 'Analytics', w: 6, h: 12, minW: 3, minH: 8 },
   { id: 'backtest', title: 'Backtest', w: 8, h: 14, minW: 4, minH: 8 },
   { id: 'strategy', title: 'Strategy IDE', w: 8, h: 16, minW: 5, minH: 10 },
-  { id: 'ml', title: 'ML Workbench', w: 8, h: 14, minW: 5, minH: 10 },
-  { id: 'data', title: 'Stored Data', w: 6, h: 12, minW: 3, minH: 6 },
+  { id: 'ml', title: 'ML workbench', w: 8, h: 14, minW: 5, minH: 10 },
+  { id: 'data', title: 'Stored data', w: 6, h: 12, minW: 3, minH: 6 },
   { id: 'automations', title: 'Automations', w: 6, h: 12, minW: 3, minH: 6 },
   { id: 'notebook', title: 'Notebook', w: 8, h: 14, minW: 4, minH: 8 },
   { id: 'health', title: 'Health', w: 6, h: 12, minW: 3, minH: 6 },
@@ -42,7 +50,9 @@ export const PANEL_DEFS: PanelDef[] = [
 export const PANEL_TITLES: Record<string, string> = Object.fromEntries(PANEL_DEFS.map((p) => [p.id, p.title]));
 
 export interface TileItem {
-  i: PanelId;
+  i: TileId;
+  /** The symbol this tile is kept on. Without one it follows the selected symbol. */
+  symbol?: string;
   x: number;
   y: number;
   w: number;
@@ -61,7 +71,22 @@ export const MAX_TILE_H = GRID_ROWS * 3;
 export const COLLAPSED_H = 1;
 
 const FALLBACK_DEF = { w: 4, h: 10, minW: 2, minH: 4 };
-const defFor = (id: string) => PANEL_DEFS.find((p) => p.id === id) ?? FALLBACK_DEF;
+const defFor = (id: string) => PANEL_DEFS.find((p) => p.id === panelType(id)) ?? FALLBACK_DEF;
+
+/** "Chart", then "Chart 2". */
+export function tileTitle(id: string): string {
+  const [type, number] = id.split(':');
+  const title = PANEL_DEFS.find((p) => p.id === type)?.title ?? type;
+  return number ? `${title} ${number}` : title;
+}
+
+/** The id a new instance of a panel takes: the panel's own, or the lowest number not in use. */
+export function nextTileId(tiles: TileItem[], type: PanelId): TileId {
+  if (!tiles.some((t) => t.i === type)) return type;
+  let number = 2;
+  while (tiles.some((t) => t.i === `${type}:${number}`)) number += 1;
+  return `${type}:${number}`;
+}
 
 /** Smallest size of a panel in grid cells. */
 export function panelMin(id: string): { minW: number; minH: number } {
@@ -81,14 +106,18 @@ export function normalizeTile(raw: unknown): TileItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   if (typeof r.i !== 'string' || !r.i) return null;
+  const type = panelType(r.i);
+  const multi = MULTI_PANELS.includes(type);
+  if (r.i !== type && !(multi && /^[a-z]+:([2-9]|[1-9]\d+)$/.test(r.i))) return null;
+  const kept = multi && typeof r.symbol === 'string' && r.symbol.length > 0 && r.symbol.length <= 32 ? { symbol: r.symbol } : {};
   const d = defFor(r.i);
   const w = clamp(whole(r.w, d.w), d.minW, GRID_COLS);
   const x = clamp(whole(r.x, 0), 0, GRID_COLS - w);
   const y = Math.max(0, whole(r.y, 0));
   if (r.collapsed === true) {
-    return { i: r.i as PanelId, x, y, w, h: COLLAPSED_H, collapsed: true, prevH: clamp(whole(r.prevH, d.h), d.minH, MAX_TILE_H) };
+    return { i: r.i as TileId, ...kept, x, y, w, h: COLLAPSED_H, collapsed: true, prevH: clamp(whole(r.prevH, d.h), d.minH, MAX_TILE_H) };
   }
-  return { i: r.i as PanelId, x, y, w, h: clamp(whole(r.h, d.h), d.minH, MAX_TILE_H) };
+  return { i: r.i as TileId, ...kept, x, y, w, h: clamp(whole(r.h, d.h), d.minH, MAX_TILE_H) };
 }
 
 /** Normalize a whole layout: drops malformed entries and repeated panel ids, keeps everything else. */
@@ -195,7 +224,7 @@ export const AREA_DEFAULTS: Record<AreaId, TileItem[]> = {
 };
 
 /** Place a new tile in the first free spot, scanning rows then columns. */
-export function placeTile(existing: TileItem[], id: PanelId): TileItem {
+export function placeTile(existing: TileItem[], id: TileId): TileItem {
   const def = defFor(id);
   const w = clamp(def.w, def.minW, GRID_COLS);
   const occupied = (x: number, y: number) =>

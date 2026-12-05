@@ -4,6 +4,9 @@ import GridLayout, { WidthProvider, type Layout } from 'react-grid-layout';
 type ResizeHandleAxis = NonNullable<Layout['resizeHandles']>[number];
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
+import { ChevronDown, ChevronRight, Maximize2, Minimize2, Pin, PinOff, Plus, X } from 'lucide-react';
+import { Button } from '../ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/dropdown-menu';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { withLayoutUndo } from '../../lib/layoutUndo';
@@ -12,13 +15,16 @@ import {
   GRID_COLS,
   GRID_ROWS,
   MAX_TILE_H,
+  MULTI_PANELS,
   PANEL_DEFS,
-  PANEL_TITLES,
   PRESETS,
   panelMin,
+  panelType,
   resizeTileByKey,
+  tileTitle,
   type PanelId,
   type ResizeKey,
+  type TileId,
   type TileItem,
 } from './panels';
 
@@ -33,7 +39,8 @@ const EDGE_SCROLL_DELAY_MS = 400;
 const ARROWS: ResizeKey[] = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
 interface TiledWorkspaceProps {
-  renderPanel: (id: PanelId) => React.ReactNode;
+  /** A panel showing `symbol`: the tile's own if it is kept on one, else the selected one. */
+  renderPanel: (type: PanelId, symbol: string) => React.ReactNode;
   selectedSymbol: string;
 }
 
@@ -58,13 +65,14 @@ export const TiledWorkspace: React.FC<TiledWorkspaceProps> = ({ renderPanel, sel
   const setTiles = useWorkspaceStore((s) => s.setTiles);
   const applyPreset = useWorkspaceStore((s) => s.applyPreset);
   const ensureTile = useWorkspaceStore((s) => s.ensureTile);
+  const addInstance = useWorkspaceStore((s) => s.addInstance);
+  const setTileSymbol = useWorkspaceStore((s) => s.setTileSymbol);
   const removeTile = useWorkspaceStore((s) => s.removeTile);
   const setTileCollapsed = useWorkspaceStore((s) => s.setTileCollapsed);
   const storedMaximized = useWorkspaceStore((s) => s.maximizedTile);
   const setMaximized = useWorkspaceStore((s) => s.setMaximizedTile);
   const highlighted = useWorkspaceStore((s) => s.highlightedTile);
   const setHighlighted = useWorkspaceStore((s) => s.setHighlightedTile);
-  const [menuOpen, setMenuOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(600);
   const [maxRect, setMaxRect] = useState<MaxRect | null>(null);
@@ -204,7 +212,7 @@ export const TiledWorkspace: React.FC<TiledWorkspaceProps> = ({ renderPanel, sel
 
   useEffect(() => () => stopAutoScroll.current?.(), []);
 
-  const toggleCollapsed = useCallback((id: PanelId, tileEl: HTMLElement | null) => {
+  const toggleCollapsed = useCallback((id: TileId, tileEl: HTMLElement | null) => {
     const tile = useWorkspaceStore.getState().tiles.find((t) => t.i === id);
     if (!tile) return;
     if (!tile.collapsed && tileEl) {
@@ -217,7 +225,7 @@ export const TiledWorkspace: React.FC<TiledWorkspaceProps> = ({ renderPanel, sel
     setTileCollapsed(id, !tile.collapsed);
   }, [setTileCollapsed]);
 
-  const onHeaderKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>, id: PanelId) => {
+  const onHeaderKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>, id: TileId) => {
     if (e.target !== e.currentTarget) return;
     if (!e.altKey || !ARROWS.includes(e.key as ResizeKey)) return;
     e.preventDefault();
@@ -226,46 +234,47 @@ export const TiledWorkspace: React.FC<TiledWorkspaceProps> = ({ renderPanel, sel
     if (!tile) return;
     const next = resizeTileByKey(tile, e.key as ResizeKey, e.shiftKey);
     if (!next) {
-      setAnnouncement(`${PANEL_TITLES[id] ?? id} is at its limit`);
+      setAnnouncement(`${tileTitle(id)} is at its limit`);
       return;
     }
     setTiles(current.map((t) => (t.i === id ? next : t)));
-    setAnnouncement(`${PANEL_TITLES[id] ?? id} ${next.w} by ${next.h}`);
+    setAnnouncement(`${tileTitle(id)} ${next.w} by ${next.h}`);
   }, [setTiles]);
 
-  const closed = PANEL_DEFS.filter((p) => !tiles.some((t) => t.i === p.id));
+  const closed = PANEL_DEFS.filter((p) => !tiles.some((t) => panelType(t.i) === p.id));
+  const repeatable = PANEL_DEFS.filter((p) => MULTI_PANELS.includes(p.id) && tiles.some((t) => panelType(t.i) === p.id));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="workspace-panel">
-      <div className="flex shrink-0 items-center gap-1 border-b border-[var(--border-color)] bg-surface-1 px-2 py-0.5 text-[11px]">
-        <span className="mr-1 uppercase tracking-wider text-text-muted">Layout</span>
+      <div className="flex shrink-0 items-center gap-1 border-b border-border bg-surface px-2">
+        <span className="mr-1 text-xs text-text-3">Layout</span>
         {Object.entries(PRESETS).map(([key, preset]) => (
-          <button key={key} type="button" onClick={() => withLayoutUndo(`${preset.label} layout applied`, () => applyPreset(key))} data-testid={`tiles-preset-${key}`}
-            className="border border-[var(--border-color)] px-2 py-0.5 text-text-secondary hover:border-accent hover:text-accent">
+          <Button key={key} size="compact" variant="ghost" onClick={() => withLayoutUndo(`${preset.label} layout applied`, () => applyPreset(key))} data-testid={`tiles-preset-${key}`}>
             {preset.label}
-          </button>
+          </Button>
         ))}
-        <div className="relative">
-          <button type="button" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen} data-testid="tiles-add-menu"
-            className="border border-[var(--border-color)] px-2 py-0.5 text-text-secondary hover:border-accent hover:text-accent">
-            + Panel
-          </button>
-          {menuOpen && (
-            <ul className="absolute left-0 top-full z-40 mt-px max-h-72 w-44 overflow-auto border border-[var(--border-color)] bg-surface-1 shadow-lg">
-              {closed.length === 0 && <li className="px-2 py-1 text-text-muted">All panels are open</li>}
-              {closed.map((panel) => (
-                <li key={panel.id}>
-                  <button type="button" data-testid={`tiles-add-${panel.id}`}
-                    onClick={() => { ensureTile(panel.id); setMenuOpen(false); }}
-                    className="block w-full px-2 py-1 text-left text-text-secondary hover:bg-surface-3 hover:text-text-primary">
-                    {panel.title}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <span className="ml-auto font-mono text-text-muted">{selectedSymbol}</span>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="compact" variant="ghost" data-testid="tiles-add-menu">
+              <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
+              Panel
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            {repeatable.map((panel) => (
+              <DropdownMenuItem key={`another-${panel.id}`} data-testid={`tiles-add-another-${panel.id}`} onSelect={() => addInstance(panel.id, selectedSymbol)}>
+                Another {panel.title.toLowerCase()}
+              </DropdownMenuItem>
+            ))}
+            {closed.map((panel) => (
+              <DropdownMenuItem key={panel.id} data-testid={`tiles-add-${panel.id}`} onSelect={() => ensureTile(panel.id)}>
+                {panel.title}
+              </DropdownMenuItem>
+            ))}
+            {closed.length + repeatable.length === 0 && <DropdownMenuItem disabled>All panels are open</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <span className="ml-auto font-mono text-xs text-text-3">{selectedSymbol}</span>
       </div>
 
       <div ref={containerRef} data-testid="tile-area" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-surface-0">
@@ -289,7 +298,8 @@ export const TiledWorkspace: React.FC<TiledWorkspaceProps> = ({ renderPanel, sel
           resizeHandles={ALL_HANDLES}
         >
           {tiles.map((t) => {
-            const title = PANEL_TITLES[t.i] ?? t.i;
+            const title = tileTitle(t.i);
+            const type = panelType(t.i);
             const { minW, minH } = panelMin(t.i);
             const isMax = maximized === t.i;
             const hidden = maximized !== null && !isMax;
@@ -311,13 +321,13 @@ export const TiledWorkspace: React.FC<TiledWorkspaceProps> = ({ renderPanel, sel
                 data-collapsed={t.collapsed ? 'true' : 'false'}
                 data-maximized={isMax ? 'true' : 'false'}
                 style={style}
-                className={`flex min-h-0 min-w-0 flex-col border bg-surface-1 ${isMax ? 'tile-maximized' : ''} ${t.collapsed ? 'tile-collapsed' : ''} ${hidden ? 'tile-hidden' : ''} ${
-                  highlighted === t.i ? 'border-accent shadow-[0_0_0_1px_var(--color-accent)]' : 'border-[var(--border-color)]'
+                className={`flex min-h-0 min-w-0 flex-col border bg-surface ${isMax ? 'tile-maximized' : ''} ${t.collapsed ? 'tile-collapsed' : ''} ${hidden ? 'tile-hidden' : ''} ${
+                  highlighted === t.i ? 'border-accent ring-1 ring-accent' : 'border-border'
                 }`}
               >
                 <div
-                  className={`tile-drag flex h-5 shrink-0 select-none items-center justify-between bg-surface-2 px-2 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent ${
-                    t.collapsed ? '' : 'border-b border-[var(--border-color)]'
+                  className={`tile-drag flex h-5 shrink-0 select-none items-center justify-between gap-1 bg-surface-2 ${
+                    t.collapsed ? '' : 'border-b border-border'
                   } ${isMax ? 'cursor-default' : 'cursor-move'}`}
                   tabIndex={0}
                   data-testid={`tile-header-${t.i}`}
@@ -326,38 +336,49 @@ export const TiledWorkspace: React.FC<TiledWorkspaceProps> = ({ renderPanel, sel
                   onDoubleClick={(e) => toggleCollapsed(t.i, e.currentTarget.parentElement)}
                   onKeyDown={(e) => onHeaderKeyDown(e, t.i)}
                 >
-                  <div className="flex min-w-0 items-center">
-                    <button type="button" className="tile-btn px-1 text-[10px] leading-none text-text-muted hover:text-accent"
+                  <div className="flex min-w-0 items-center gap-1">
+                    <Button variant="ghost" size="tile" className="tile-btn"
                       data-tile-collapse
                       aria-label={`${t.collapsed ? 'Expand' : 'Collapse'} ${title}`} aria-expanded={!t.collapsed}
                       data-testid={`tile-collapse-${t.i}`}
                       onDoubleClick={(e) => e.stopPropagation()}
                       onClick={(e) => toggleCollapsed(t.i, e.currentTarget.closest<HTMLElement>('[role="group"]'))}>
-                      {t.collapsed ? '▸' : '▾'}
-                    </button>
-                    <span className="truncate text-[10px] font-semibold uppercase tracking-widest text-accent">{title}</span>
+                      {t.collapsed ? <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" /> : <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />}
+                    </Button>
+                    <span className="truncate text-xs font-medium text-text">{title}</span>
+                    {t.symbol && <span className="truncate font-mono text-xs text-text-2" data-testid={`tile-symbol-${t.i}`}>{t.symbol}</span>}
                   </div>
                   <div className="flex shrink-0 items-center">
-                    <button type="button" className="tile-btn px-1 text-[11px] leading-none text-text-muted hover:text-accent"
+                    {MULTI_PANELS.includes(type) && (
+                      <Button variant="ghost" size="tile" className="tile-btn"
+                        aria-label={t.symbol ? `Let ${title} follow the selected symbol` : `Keep ${title} on ${selectedSymbol}`}
+                        title={t.symbol ? 'Follow the selected symbol' : `Keep on ${selectedSymbol}`}
+                        data-testid={`tile-pin-${t.i}`}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        onClick={() => setTileSymbol(t.i, t.symbol ? undefined : selectedSymbol)}>
+                        {t.symbol ? <PinOff size={16} strokeWidth={1.5} aria-hidden="true" /> : <Pin size={16} strokeWidth={1.5} aria-hidden="true" />}
+                      </Button>
+                    )}
+                    <Button variant="ghost" size="tile" className="tile-btn"
                       aria-label={`${isMax ? 'Restore' : 'Maximize'} ${title}`} aria-pressed={isMax}
                       title={isMax ? 'Restore (Esc)' : 'Maximize'}
                       data-testid={`tile-maximize-${t.i}`}
                       onDoubleClick={(e) => e.stopPropagation()}
                       onClick={() => setMaximized(isMax ? null : t.i)}>
-                      {isMax ? '❐' : '□'}
-                    </button>
-                    <button type="button" className="tile-btn tile-close px-1 text-xs leading-none text-text-muted hover:text-bear"
+                      {isMax ? <Minimize2 size={16} strokeWidth={1.5} aria-hidden="true" /> : <Maximize2 size={16} strokeWidth={1.5} aria-hidden="true" />}
+                    </Button>
+                    <Button variant="ghost" size="tile" className="tile-btn tile-close"
                       aria-label={`Close ${title}`} data-testid={`tile-close-${t.i}`}
                       onDoubleClick={(e) => e.stopPropagation()}
                       onClick={() => withLayoutUndo(`${title} closed`, () => removeTile(t.i))}>
-                      ✕
-                    </button>
+                      <X size={16} strokeWidth={1.5} aria-hidden="true" />
+                    </Button>
                   </div>
                 </div>
                 {/* Kept mounted while collapsed AND while another tile is maximized, so unsaved edits and
                     form state survive both (the tile-hidden CSS hides it and takes it out of tab order). */}
                 <div hidden={Boolean(t.collapsed)} className="min-h-0 flex-1 overflow-hidden">
-                  <ErrorBoundary label={title}>{renderPanel(t.i)}</ErrorBoundary>
+                  <ErrorBoundary label={title}>{renderPanel(type, t.symbol ?? selectedSymbol)}</ErrorBoundary>
                 </div>
               </div>
             );

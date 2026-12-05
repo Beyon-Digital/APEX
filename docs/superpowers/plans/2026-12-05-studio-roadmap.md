@@ -13,9 +13,10 @@ Rules that hold throughout:
 |---|---|---|
 | Phase 0: safety fixes | merged | #14 |
 | Phase 1: tokens, sidebar, status strip, layouts, palette, settings page, window | merged | #15 to #18 |
-| Phase 1: accessibility and design checks, browser tests in CI | draft, awaiting merge | `feat/ui-a11y-checks` |
-| Phase 1: routing, more than one of a panel, remaining primitives (DataGrid, Panel, Field, states) | not started | |
-| Phase 1: backend contracts (adapter capabilities and registry, instrument search) | in progress (separate worktree) | `feat/phase1-adapter-contracts` |
+| Phase 1: accessibility and design checks, browser tests in CI | draft, awaiting merge | #21 |
+| Phase 1: more than one of a panel, new tile headers | in progress, on top of #21 | `feat/ui-panels` |
+| Phase 1: routing, remaining primitives (DataGrid, Field, states) | not started | |
+| Phase 1: backend contracts (adapter capabilities and registry, instrument search) | draft, awaiting merge | #22 |
 | Phase 1: backend contracts (unified event stream, engine API) | not started | |
 | Phase 2: Trade, Build, Run, Research, Monitor, Settings and onboarding, Copilot streaming | not started | |
 | Phase P: bundled Python, resource layout, OS log folder | draft, awaiting merge | #19 |

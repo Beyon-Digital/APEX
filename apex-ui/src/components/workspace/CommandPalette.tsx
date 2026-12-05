@@ -12,7 +12,7 @@ import { matchSymbol } from '../../lib/resolveSymbol';
 import { useSymbolSearch } from '../common/useSymbolOptions';
 import { ConfirmDialog } from '../app/ConfirmDialog';
 import { AREAS } from './areas';
-import { PANEL_DEFS } from './panels';
+import { MULTI_PANELS, PANEL_DEFS } from './panels';
 import { SETTINGS_TABS } from './settingsSections';
 
 interface Entry {
@@ -93,10 +93,12 @@ export const CommandPalette: React.FC = () => {
     entries: area.tabs.map((tab) => ({ id: `tab-${tab.id}`, label: tab.label, run: () => workspace().setCommandTab(tab.id) })),
   }));
 
+  const selectedSymbol = () => workspace().selectedSymbol ?? useMarketStore.getState().watchlist[0] ?? 'RELIANCE.NS';
+
   const panels: Group = {
     heading: 'Panels',
     entries: viewMode === 'tiles'
-      ? SIDE_PANELS.map((panel) => ({
+      ? [...SIDE_PANELS.map((panel) => ({
         id: `panel-${panel.id}`,
         label: `Show ${panel.title.toLowerCase()}`,
         keywords: 'tile add',
@@ -104,7 +106,15 @@ export const CommandPalette: React.FC = () => {
           ui().closeSettings();
           workspace().ensureTile(panel.id);
         },
-      }))
+      })), ...PANEL_DEFS.filter((panel) => MULTI_PANELS.includes(panel.id)).map((panel) => ({
+        id: `another-${panel.id}`,
+        label: `Add another ${panel.title.toLowerCase()}`,
+        keywords: 'tile second compare',
+        run: () => {
+          ui().closeSettings();
+          workspace().addInstance(panel.id, selectedSymbol());
+        },
+      }))]
       : [],
   };
 

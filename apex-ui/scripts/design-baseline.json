@@ -283,11 +283,6 @@
     "arbitrary": 4,
     "uppercase": 2
   },
-  "src/components/workspace/TiledWorkspace.tsx": {
-    "arbitrary": 11,
-    "uppercase": 2,
-    "rawControl": 6
-  },
   "src/components/workspace/Workspace.tsx": {
     "arbitrary": 33,
     "rawControl": 10
