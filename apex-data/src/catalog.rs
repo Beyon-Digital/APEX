@@ -396,8 +396,8 @@ impl Store {
                     End::Sealed {
                         recovered_bytes, ..
                     } if recovered_bytes > 0 => entry.problems.push(format!(
-                        "segment {number} lost {recovered_bytes} bytes at its end, kept in \
-                         quarantine"
+                        "segment {number} had {recovered_bytes} bytes cut from its end when it \
+                         was recovered; they are in quarantine"
                     )),
                     End::Sealed { .. } => {}
                 }

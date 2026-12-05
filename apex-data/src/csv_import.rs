@@ -269,11 +269,12 @@ impl CsvSpec {
                 }
             }
             Layout::Bars {
-                timing: BarTiming::Intraday { size, .. },
+                timing:
+                    BarTiming::Intraday {
+                        size: BarSize::Day, ..
+                    },
                 ..
-            } if size == BarSize::Day => {
-                return Err("daily bars take a session, not a stamp".into())
-            }
+            } => return Err("daily bars take a session, not a stamp".into()),
             _ => {}
         }
         if !daily && !has_time {

@@ -233,7 +233,8 @@ fn damage_missing_segments_and_recovered_ends_are_said() {
         .unwrap();
     let source = only(&store);
     assert!(
-        source.problems[0].contains("segment 5 lost"),
+        source.problems[0].starts_with("segment 5 had ")
+            && source.problems[0].contains("quarantine"),
         "{:?}",
         source.problems
     );

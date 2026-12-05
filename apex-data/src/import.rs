@@ -299,6 +299,23 @@ impl Parsed {
     pub fn report(&self) -> &ImportReport {
         &self.report
     }
+
+    /// What an import with `options` would say before looking at any store: the report, with the
+    /// reasons the file itself gives for refusing.
+    pub fn preview(&self, options: &ImportOptions) -> ImportReport {
+        let mut report = self.report.clone();
+        report.dry_run = options.dry_run;
+        let rejected = report.rejected;
+        if rejected > 0 && !options.skip_rejected {
+            report.refusals.push(format!(
+                "{rejected} rows were rejected; correct them, or choose to skip them"
+            ));
+        }
+        if self.rows.len() == 0 {
+            report.refusals.push("there is nothing to import".into());
+        }
+        report
+    }
 }
 
 /// The stretch of time of each instrument's events.
@@ -416,16 +433,7 @@ impl Store {
         parsed: &Parsed,
         options: &ImportOptions,
     ) -> Result<Vec<String>, DataError> {
-        let mut refusals = parsed.report.refusals.clone();
-        let rejected = parsed.report.rejected;
-        if rejected > 0 && !options.skip_rejected {
-            refusals.push(format!(
-                "{rejected} rows were rejected; correct them, or choose to skip them"
-            ));
-        }
-        if parsed.rows.len() == 0 {
-            refusals.push("there is nothing to import".into());
-        }
+        let mut refusals = parsed.preview(options).refusals;
         refusals.extend(self.clashes(source, parsed)?);
         Ok(refusals)
     }

@@ -49,6 +49,15 @@ pub(crate) fn lock(path: &Path, what: &str) -> Result<File, DataError> {
     }
 }
 
+/// Whether `name` can name a source.
+pub fn check_source_name(name: &str) -> Result<(), DataError> {
+    if valid_source(name) {
+        Ok(())
+    } else {
+        Err(DataError::SourceName(name.into()))
+    }
+}
+
 fn valid_source(name: &str) -> bool {
     (1..=64).contains(&name.len())
         && name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
@@ -92,8 +101,11 @@ impl Store {
         if !empty {
             return Err(DataError::NotAStore(root.into()));
         }
-        std::fs::create_dir_all(root.join(STREAMS))?;
+        std::fs::create_dir_all(root)?;
+        // The marker first: a folder left half made is then still a store.
         put_file(&root.join(MARKER), MARKER_TEXT.as_bytes())?;
+        std::fs::create_dir_all(root.join(STREAMS))?;
+        sync_dir(root)?;
         Self::open(root)
     }
 
@@ -118,10 +130,20 @@ impl Store {
         &self.root
     }
 
+    /// Whether a source holds events or bars. Every segment of it is checked.
+    pub fn content(&self, source: &str) -> Result<Content, DataError> {
+        Ok(self.verify(source)?.0 .1)
+    }
+
     /// The names of the sources, in order.
     pub fn sources(&self) -> Result<Vec<String>, DataError> {
+        let entries = match std::fs::read_dir(self.root.join(STREAMS)) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        };
         let mut names = Vec::new();
-        for entry in std::fs::read_dir(self.root.join(STREAMS))? {
+        for entry in entries {
             let entry = entry?;
             if let Some(name) = entry.file_name().to_str() {
                 if entry.file_type()?.is_dir() && valid_source(name) {
@@ -134,9 +156,7 @@ impl Store {
     }
 
     pub(crate) fn source_dir(&self, source: &str) -> Result<PathBuf, DataError> {
-        if !valid_source(source) {
-            return Err(DataError::SourceName(source.into()));
-        }
+        check_source_name(source)?;
         Ok(self.root.join(STREAMS).join(source))
     }
 

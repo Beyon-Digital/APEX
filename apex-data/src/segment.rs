@@ -340,8 +340,8 @@ pub(crate) fn encode_bar(local: u32, size: BarSize, bar: &Bar) -> Option<[u8; BA
         bar.close.raw(),
         bar.volume.map_or(0, Qty::raw),
     ];
-    for (slot, value) in out[25..].chunks_exact_mut(16).zip(values) {
-        slot.copy_from_slice(&value.to_le_bytes());
+    for (at, value) in (25..).step_by(16).zip(values) {
+        out[at..at + 16].copy_from_slice(&value.to_le_bytes());
     }
     Some(out)
 }

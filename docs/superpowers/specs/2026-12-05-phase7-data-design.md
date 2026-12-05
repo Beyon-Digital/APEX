@@ -97,7 +97,7 @@ Replay verifies every segment of the source first and fails on corruption before
 
 - A **captured** source is replayed in stored order: segment by segment, frame by frame. The events are equal, field for field, to the ones appended, apart from the instrument id, which the caller maps from the key (returning nothing leaves the instrument out).
 - An **imported** source is merged across segments by event time, a whole batch at a time, keeping each segment's own order.
-- An event's **time** is its exchange time, failing that its receive time, failing that the time of the event before it. A time window filters on this. A window that starts in the middle of a book stream may start without a snapshot, and the book then waits for one.
+- An event's **time** is its exchange time, failing that its receive time, failing that the time of the event before it. A time window (from a time up to, not at, another) filters on this; for bars it filters on the opening time. A window that starts in the middle of a book stream may start without a snapshot, and the book then waits for one.
 
 One source is replayed at a time: the order in which two separately captured sources interleaved was never recorded.
 
@@ -111,7 +111,7 @@ The adapter builds the simulator's events for the instruments of a run, by key:
 | tick | an event source | trades; a quote per batch that changed the best bid or ask. A side with a price but no size is left empty and counted |
 | queue position | an event source | book events and trades, unchanged |
 
-The caller states the **time basis**: `Received` (when this machine knew it: the honest basis for captured data) or `Exchange`. `Received` is an error for data with no receive time, such as CSV imports. Events of other kinds are left out and counted. The simulator's own rules then apply, including that an instrument's events are in time order; nothing is reordered to satisfy them.
+The caller states the **time basis**: `Received` (when this machine knew it: the honest basis for captured data) or `Exchange`. `Received` is an error for data with no receive time, such as CSV imports. An instrument with bars of more than one size needs the size stated. Corporate actions can be applied on the way (see below). Events of other kinds are left out and counted. The simulator's own rules then apply, including that an instrument's events are in time order; nothing is reordered to satisfy them.
 
 ## Catalog
 
@@ -126,9 +126,9 @@ The catalog is computed from the segments each time, so it cannot drift from the
 
 No trading calendar is applied: nights, weekends and holidays appear as silence or as missing bars. Those two are information; they do not lower the quality grade.
 
-Quality counts: exchange times that go backwards, receive times that go backwards, events without an exchange time, crossed books, bars without volume or with zero volume, bar times that repeat or overlap.
+Quality counts: sequence gaps, capture restarts, exchange times that go backwards, receive times that go backwards, events without an exchange time, crossed books, book updates that arrived with no whole book to apply them to, bars without volume or with zero volume, bar times that repeat or overlap.
 
-Grades: **damaged** (a corrupt or misplaced segment), **warnings** (torn or open end, recovered bytes, missing segment numbers that retention does not explain, sequence gaps, capture restarts, times going backwards, repeated or overlapping bars), otherwise **ok**.
+Grades: **damaged** (a corrupt or misplaced segment), **warnings** (torn or open end, recovered bytes, missing segment numbers that retention does not explain, sequence gaps, capture restarts, times going backwards, book updates without a book, repeated or overlapping bars), otherwise **ok**.
 
 ## Import
 
@@ -169,7 +169,7 @@ Parquet comes from the `parquet` crate without Arrow and with only Snappy compre
 
 Values are exact: no floating point. A value that does not fit decimal(38) or a time past 2262 refuses the export. The file's metadata names the schema, the source and any adjustment.
 
-Import reads these two schemas only, checks every column's name and type, applies the same row rules as CSV and **refuses a file marked as adjusted**, so adjusted prices can never be stored as raw ones. Exporting captured events and importing them gives the same events in the same order.
+Import reads these two schemas only, checks every column's name and type, and **refuses a file marked as adjusted**, so adjusted prices can never be stored as raw ones. Bar rows are held to the CSV bar rules and an intraday bar must last as long as its size says. Event rows only have to be readable, so that exporting captured events and importing them gives the same events in the same order. The same duplicate and overlap refusals apply as for CSV.
 
 ## Corporate actions
 
@@ -186,7 +186,7 @@ Adjustment is backward, rounding half to even at the twelfth place, applied to b
 A rule names a source and keeps data for an age, a total size, or both. A source without a rule is never touched, and there is no default rule.
 
 - Only sealed segments are removed, whole. A segment is old only if **all** of its data is: age is measured by the newest time in it (market time, so imported history is as old as its data).
-- Size: oldest segments go first until the source fits.
+- Size: the total counts every segment of the source; those that may be removed go, oldest first, until it fits.
 - Open, torn or corrupt segments and segments with no times are kept, with the reason.
 - Planning changes nothing and lists what would be deleted and kept. Applying re-checks that each file still has the planned hash, writes and syncs a line in `retention.log`, then deletes.
 - The command is a dry run unless given `--apply`.
@@ -204,13 +204,13 @@ apex-data replay <store> --source <name> [--instrument <key>]... [--from] [--to]
 apex-data retain <store> --source <name> [--keep 30d] [--max-bytes <n>] [--apply] [--json]
 ```
 
-There is no default store: `--store` is always given. Unknown or repeated options are errors. Exit status: 0 done, 1 refused or damaged, 2 usage or I/O error. `replay` prints counts and a SHA-256 over what it replayed, which is the same every time.
+The store is always named; there is no default one. Unknown or repeated options, and options that do not apply, are errors. An import makes a store only when it is going to write into it. `--min-gap` sets both gap thresholds. Exit status: 0 done, 1 refused or damaged, 2 usage or I/O error. `replay` prints a count and a SHA-256 over what it replayed, which is the same every time.
 
 ## Threats and limits
 
 - CRC-32 and the seal's SHA-256 catch accidents, not an attacker: anyone who can write the folder can rewrite it. This is market data, not the audit journal; nothing is signed.
 - Removing whole frames from the end of the **last** segment, or the whole last segment, is not detectable.
-- The catalog and some import checks read every segment of a source; an imported CSV and a merged replay are held in memory. Both are fine for research sizes and need an index or streaming before years of full depth.
+- The catalog and the import checks read every segment of a source; CSV and Parquet imports, Parquet exports, bar reads, simulator feeds and the merge of imported ticks are held in memory. That is fine for research sizes and needs an index and streaming before years of full depth.
 - A corrupt segment has no repair tool: it can be moved aside by hand, after which the catalog reports the missing number.
 - Not tested against a real crash or power loss: torn ends are made by cutting and damaging files.
 

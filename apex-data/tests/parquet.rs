@@ -121,8 +121,10 @@ fn captured_events_go_out_and_come_back_in_the_same_order() {
     let report = import(&store, "copy", &file);
     assert!(report.refusals.is_empty(), "{report:?}");
     assert_eq!(replay(&store, "copy").0, events());
-    let mut query = ExportQuery::default();
-    query.instrument = Some(equity("TCS"));
+    let query = ExportQuery {
+        instrument: Some(equity("TCS")),
+        ..ExportQuery::default()
+    };
     let one = dir.join("tcs.parquet");
     assert_eq!(store.export_parquet("feed", &query, &one).unwrap().rows, 2);
 }
@@ -184,11 +186,13 @@ fn adjusted_data_is_marked_and_cannot_come_back_as_raw() {
          EQ:XNSE:INFY,2026-12-07T10:02:00Z,split,2,1,,\n",
     )
     .unwrap();
-    let mut query = ExportQuery::default();
-    query.adjustment = Some(Adjustment::new(
-        CorporateActions::read(&actions).unwrap(),
-        None,
-    ));
+    let query = ExportQuery {
+        adjustment: Some(Adjustment::new(
+            CorporateActions::read(&actions).unwrap(),
+            None,
+        )),
+        ..ExportQuery::default()
+    };
     let file = dir.join("adjusted.parquet");
     store.export_parquet("bars", &query, &file).unwrap();
     let closes: Vec<i128> = column(&file, "close")

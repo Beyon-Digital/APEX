@@ -39,7 +39,7 @@ pub use replay::{ReplayReport, Unfinished, Window};
 pub use retention::{LogEntry, Removal, Retained, RetentionPlan, RetentionRule};
 pub use segment::{Content, ImportNote, Origin};
 pub use sim::{SimFeed, SimQuery, SimTime};
-pub use store::Store;
+pub use store::{check_source_name, Store};
 
 /// Stored time is always UTC.
 pub type Time = chrono::DateTime<chrono::Utc>;
