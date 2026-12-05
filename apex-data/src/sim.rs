@@ -1,7 +1,7 @@
 //! Stored data as the simulator's events. Instruments are matched by key; the simulator's own
 //! rules then apply, and nothing is reordered or filled in to satisfy them.
 
-use crate::{BarSize, Content, DataError, Store, StoredBar, Time, Unfinished, Window};
+use crate::{Adjustment, BarSize, Content, DataError, Store, StoredBar, Time, Unfinished, Window};
 use apex_md::{EventKind, Level, MdEvent, Side as Depth};
 use apex_refdata::{InstrumentId, InstrumentKey};
 use apex_sim::{Event, FillModel, InstrumentSpec, Quote, Side};
@@ -16,13 +16,16 @@ pub enum SimTime {
     Exchange,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct SimQuery {
     pub window: Window,
     /// For events; a bar is always known when it closes.
     pub time: SimTime,
     /// Needed only if an instrument has bars of more than one size.
     pub size: Option<BarSize>,
+    /// Corporate actions to apply as the data is read. Without it the simulator gets the data as
+    /// stored.
+    pub adjustment: Option<Adjustment>,
 }
 
 impl SimQuery {
@@ -31,6 +34,7 @@ impl SimQuery {
             window: Window::all(),
             time,
             size: None,
+            adjustment: None,
         }
     }
 }
@@ -204,7 +208,11 @@ impl Store {
         let mut seen = vec![false; instruments.len()];
         if holds.1 == Content::Bars {
             let mut sizes: Vec<Option<BarSize>> = vec![None; instruments.len()];
-            for row in self.read_bars(source, None, query.size, &query.window)? {
+            let mut rows = self.read_bars(source, None, query.size, &query.window)?;
+            if let Some(adjustment) = &query.adjustment {
+                adjustment.bars(&mut rows)?;
+            }
+            for row in rows {
                 let Some(at) = place(&row.instrument) else {
                     continue;
                 };
@@ -223,16 +231,20 @@ impl Store {
                 source,
                 &query.window,
                 |key| place(key).map(|at| InstrumentId(at as u32)),
-                |_, event| {
+                |key, event| {
                     if failed.is_some() {
                         return;
                     }
                     let at = event.instrument().index();
                     seen[at] = true;
-                    let done = match instruments[at].fill {
-                        FillModel::QueuePosition => translator.book_model(at, event, query.time),
-                        _ => translator.tick_model(at, event, query.time),
+                    let adjusted = match &query.adjustment {
+                        Some(adjustment) => adjustment.event(key, event),
+                        None => Ok(*event),
                     };
+                    let done = adjusted.and_then(|event| match instruments[at].fill {
+                        FillModel::QueuePosition => translator.book_model(at, &event, query.time),
+                        _ => translator.tick_model(at, &event, query.time),
+                    });
                     failed = done.err();
                 },
             )?;

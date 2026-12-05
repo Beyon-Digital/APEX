@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+mod actions;
 mod capture;
 mod catalog;
 mod csv_import;
@@ -18,6 +19,7 @@ mod segment;
 mod sim;
 mod store;
 
+pub use actions::{ActionKind, Adjustment, CorporateAction, CorporateActions};
 pub use capture::{CaptureOptions, CaptureWriter, Recovery};
 pub use catalog::{
     Catalog, CatalogOptions, Gap, GapKind, Grade, InstrumentEntry, Quality, SourceEntry,
