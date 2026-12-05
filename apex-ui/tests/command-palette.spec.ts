@@ -79,6 +79,34 @@ test.describe('Command palette', () => {
     await expect(page.getByTestId('live-arm-toggle')).toHaveAttribute('aria-pressed', 'false');
   });
 
+  test('a reopened palette never shows the last search, which would swallow what is typed next', async ({ page }) => {
+    await open(page);
+    await show(page, 'kill');
+    await page.keyboard.press('Escape');
+    await expect(palette(page)).toHaveCount(0);
+    // Every value the field holds from the moment it is back on the page.
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { __paletteValues: string[] }).__paletteValues = seen;
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!;
+      Object.defineProperty(HTMLInputElement.prototype, 'value', {
+        ...descriptor,
+        set(this: HTMLInputElement, next: string) {
+          if (this.dataset.testid === 'palette-input') seen.push(next);
+          descriptor.set!.call(this, next);
+        },
+      });
+      new MutationObserver(() => {
+        const input = document.querySelector<HTMLInputElement>('[data-testid="palette-input"]');
+        if (input) seen.push(input.value);
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await show(page);
+    await expect(search(page)).toHaveValue('');
+    const values = await page.evaluate(() => (window as unknown as { __paletteValues: string[] }).__paletteValues);
+    expect(values.filter(Boolean)).toEqual([]);
+  });
+
   test('the kill switch asks first, because a search result is easy to hit by mistake', async ({ page }) => {
     await open(page);
     await show(page, 'kill');
