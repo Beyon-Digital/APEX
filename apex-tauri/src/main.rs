@@ -1,4 +1,5 @@
 mod activity;
+mod adapter_registry;
 mod broker_runtime;
 mod chatgpt_auth;
 mod commands;
@@ -98,6 +99,7 @@ fn main() {
             market::subscribe_symbols,
             market::unsubscribe_symbols,
             market::search_symbols,
+            market::search_instruments,
             market::get_symbol_feeds,
             market::set_symbol_provider,
             orders::get_holdings,
@@ -195,6 +197,7 @@ fn main() {
             vault_cmd::vault_lock,
             vault_cmd::vault_change_passphrase,
             vault_cmd::import_env_credentials,
+            adapters::list_adapter_capabilities,
             adapters::list_adapter_schemas,
             adapters::get_adapter_configs,
             adapters::save_adapter_config,

@@ -17,6 +17,8 @@ use std::path::Path;
 use apex_core::domain::models::{BrokerOrderParams, OrderSide};
 use serde_json::Value;
 
+use crate::adapter_registry::{registry, Shorting};
+
 /// The position an automation wants to hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -71,12 +73,15 @@ pub fn read_label_kind(models_dir: &Path, model_id: &str) -> Option<String> {
 /// the MIS intraday product, since CNC delivery cannot be sold short). Every other adapter is
 /// treated conservatively as unable.
 pub fn broker_can_short(broker_id: &str, allow_live_shorting: bool) -> bool {
-    broker_id == "paper" || (allow_live_shorting && adapter_supports_shorting(broker_id))
+    registry().can_short(broker_id, allow_live_shorting)
 }
 
-/// Whether the live adapter can send a sell without holding the instrument.
+/// Whether the live adapter can send a sell without holding the instrument, once
+/// `[automations] allow_live_shorting` permits it.
 pub fn adapter_supports_shorting(broker_id: &str) -> bool {
-    matches!(broker_id, "zerodha")
+    registry()
+        .get(broker_id)
+        .is_some_and(|adapter| matches!(adapter.shorting, Shorting::WithLiveSwitch))
 }
 
 /// What an order is for. The broker side is the same for `Sell` and `Short` (a sell), and for
@@ -200,16 +205,18 @@ pub fn plan_action(
     Plan::Order { intent, quantity }
 }
 
-/// Broker-specific order parameters for an intent. A short and its cover use Zerodha's MIS
-/// (intraday) product on both legs, because the delivery product (CNC) cannot be sold short.
+/// Broker-specific order parameters for an intent. A short and its cover use the adapter's
+/// shorting product on both legs: Zerodha's MIS (intraday), because its delivery product (CNC)
+/// cannot be sold short.
 pub fn broker_params_for(broker_id: &str, intent: Intent) -> Option<BrokerOrderParams> {
-    if broker_id == "zerodha" && intent.is_short_side() {
-        return Some(BrokerOrderParams {
-            product: Some("MIS".into()),
-            ..BrokerOrderParams::default()
-        });
+    if !intent.is_short_side() {
+        return None;
     }
-    None
+    let execution = registry().get(broker_id)?.execution.as_ref()?;
+    Some(BrokerOrderParams {
+        product: Some(execution.short_order_product?.into()),
+        ..BrokerOrderParams::default()
+    })
 }
 
 #[cfg(test)]

@@ -995,9 +995,10 @@ mod tests {
     #[tokio::test]
     async fn live_orders_refused_by_the_live_guard_are_recorded_with_the_reason_and_source() {
         let (state, ledger, dir) = audited_state("trail-live-guard").await;
+        // Zerodha is the one id that may trade live; the paper adapter stands in for it.
         state
             .otm
-            .register_execution("livepaper".into(), state.paper.clone());
+            .register_execution("zerodha".into(), state.paper.clone());
         let over_cap = state.live_guard.max_qty_per_order() + 1.0;
 
         // 1. Not armed (an automation tried).
@@ -1010,7 +1011,7 @@ mod tests {
         let error = state
             .guarded_submit_with(
                 order(OrderType::Market, 1.0, None),
-                "livepaper",
+                "zerodha",
                 LiveAuth::Unattended,
                 Some(rule),
             )
@@ -1022,7 +1023,7 @@ mod tests {
         let error = state
             .guarded_submit_with(
                 order(OrderType::Market, 1.0, None),
-                "livepaper",
+                "zerodha",
                 LiveAuth::Manual(None),
                 Some(manual_source()),
             )
@@ -1033,7 +1034,7 @@ mod tests {
         state
             .guarded_submit_with(
                 order(OrderType::Market, 1.0, None),
-                "livepaper",
+                "zerodha",
                 LiveAuth::Manual(Some("bogus")),
                 Some(manual_source()),
             )
@@ -1043,7 +1044,7 @@ mod tests {
         let error = state
             .guarded_submit_with(
                 order(OrderType::Market, over_cap, None),
-                "livepaper",
+                "zerodha",
                 LiveAuth::Unattended,
                 Some(copilot_source("turn-1")),
             )

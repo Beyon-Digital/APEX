@@ -8,8 +8,10 @@
 //! * Quantity bounds (positive, finite, capped at 1 000 000)
 //! * Price bounds (positive, finite when present)
 //! * String length limits (prevent oversized payloads)
-//! * Broker ID whitelist (paper, zerodha, angel_one, groww, robinhood)
+//! * Broker ids: registered adapters that take orders (see `adapter_registry`)
 //! * Algorithm whitelist (random_forest, gradient_boosting, etc.)
+
+use crate::adapter_registry::registry;
 
 /// Maximum allowed length for a symbol string.
 const MAX_SYMBOL_LEN: usize = 20;
@@ -21,17 +23,6 @@ const MAX_STRING_LEN: usize = 256;
 const MAX_ALERT_JSON_LEN: usize = 4096;
 /// Maximum allowed broker session token size.
 const MAX_SESSION_TOKEN_LEN: usize = 8192;
-
-/// Known broker IDs.
-const VALID_BROKERS: &[&str] = &[
-    "paper",
-    "zerodha",
-    "angel_one",
-    "groww",
-    "robinhood",
-    "binance",
-    "coinbase",
-];
 
 /// Known ML algorithm identifiers.
 const VALID_ALGORITHMS: &[&str] = &[
@@ -92,16 +83,22 @@ pub fn validate_price(price: Option<f64>) -> Result<(), String> {
     Ok(())
 }
 
-/// Validate a broker ID against the known whitelist.
+/// Validate a broker ID: a registered adapter with execution support. Whether it may take a
+/// live order is a separate question (`live_block_reason`).
 pub fn validate_broker_id(broker_id: &str) -> Result<(), String> {
-    if !VALID_BROKERS.contains(&broker_id) {
-        return Err(format!(
+    match registry().get(broker_id) {
+        Some(adapter) if adapter.execution.is_some() => Ok(()),
+        // Registered but data only: say why it takes no orders.
+        Some(_) => Err(registry()
+            .order_block_reason(broker_id)
+            .unwrap_or("This adapter takes no orders.")
+            .to_string()),
+        None => Err(format!(
             "Unknown broker: {}. Valid brokers: {}",
             broker_id,
-            VALID_BROKERS.join(", ")
-        ));
+            registry().execution_ids().join(", ")
+        )),
     }
-    Ok(())
 }
 
 /// Validate an adapter id for vault storage: a configurable broker or an
@@ -119,7 +116,7 @@ pub fn validate_adapter_id(adapter_id: &str) -> Result<(), String> {
             Err(format!("Invalid LLM provider id: {adapter_id}"))
         };
     }
-    if crate::broker_runtime::CONFIGURABLE_BROKERS.contains(&adapter_id) {
+    if registry().credential_form(adapter_id).is_some() {
         Ok(())
     } else {
         Err(format!("Unknown adapter: {adapter_id}"))
@@ -332,6 +329,31 @@ mod tests {
     fn invalid_broker_ids() {
         assert!(validate_broker_id("unknown_broker").is_err());
         assert!(validate_broker_id("").is_err());
+    }
+
+    #[test]
+    fn a_broker_id_is_an_adapter_that_takes_orders() {
+        for id in [
+            "paper",
+            "zerodha",
+            "angel_one",
+            "groww",
+            "robinhood",
+            "binance",
+            "coinbase",
+        ] {
+            assert!(validate_broker_id(id).is_ok(), "{id}");
+        }
+        // Data-only adapters are refused with the reason, not called unknown.
+        let polymarket = validate_broker_id("polymarket").unwrap_err();
+        assert!(polymarket.contains("stub"), "{polymarket}");
+        let yahoo = validate_broker_id("yahoo_finance").unwrap_err();
+        assert!(yahoo.contains("data feed"), "{yahoo}");
+        assert_eq!(
+            validate_broker_id("nope").unwrap_err(),
+            "Unknown broker: nope. Valid brokers: paper, zerodha, angel_one, groww, robinhood, \
+             binance, coinbase"
+        );
     }
 
     #[test]
