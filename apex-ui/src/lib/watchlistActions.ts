@@ -1,5 +1,5 @@
 import { getQuote, subscribeSymbols, unsubscribeSymbols } from './tauri';
-import { useMarketStore } from '../stores/marketStore';
+import { activeList, useMarketStore } from '../stores/marketStore';
 
 export interface WatchlistResult {
   ok: boolean;
@@ -10,7 +10,7 @@ const QUOTE_ATTEMPTS = 4;
 const QUOTE_RETRY_MS = 700;
 
 /**
- * Add a symbol to the watchlist. A symbol chosen from search results is known
+ * Add a symbol to the watchlist shown. A symbol chosen from search results is known
  * to exist; a hand-typed one must produce a quote first so typos don't turn
  * into rows that never update.
  */
@@ -18,8 +18,9 @@ export async function addSymbolToWatchlist(rawSymbol: string, known: boolean): P
   const symbol = rawSymbol.trim().toUpperCase();
   if (!symbol) return { ok: false, message: 'Enter a symbol.' };
   const store = useMarketStore.getState();
-  if (store.watchlist.includes(symbol)) {
-    return { ok: false, message: `${symbol} is already in the watchlist.` };
+  const list = activeList(store);
+  if (list.symbols.includes(symbol)) {
+    return { ok: false, message: `${symbol} is already in the list ${list.name}.` };
   }
   if (known) {
     store.addToWatchlist(symbol);
@@ -31,7 +32,7 @@ export async function addSymbolToWatchlist(rawSymbol: string, known: boolean): P
       try {
         const quote = await getQuote(symbol);
         if (quote && quote.symbol) {
-          useMarketStore.getState().addToWatchlist(symbol);
+          useMarketStore.getState().addToWatchlist(symbol, list.id);
           return { ok: true, message: `Added ${symbol}.` };
         }
       } catch {
@@ -43,7 +44,7 @@ export async function addSymbolToWatchlist(rawSymbol: string, known: boolean): P
     // fall through to the not-found message
   }
   // It never produced a quote, so stop the feed from polling a non-existent ticker.
-  void unsubscribeSymbols([symbol]).catch(() => undefined);
+  if (!useMarketStore.getState().watchlist.includes(symbol)) void unsubscribeSymbols([symbol]).catch(() => undefined);
   return {
     ok: false,
     message: `Couldn't find a live quote for ${symbol}. Pick a result from the list or check the ticker.`,
@@ -53,8 +54,9 @@ export async function addSymbolToWatchlist(rawSymbol: string, known: boolean): P
 export function removeSymbolFromWatchlist(rawSymbol: string): WatchlistResult {
   const symbol = rawSymbol.trim().toUpperCase();
   const store = useMarketStore.getState();
-  if (!store.watchlist.includes(symbol)) {
-    return { ok: false, message: `${symbol} is not in the watchlist.` };
+  const list = activeList(store);
+  if (!list.symbols.includes(symbol)) {
+    return { ok: false, message: `${symbol} is not in the list ${list.name}.` };
   }
   store.removeFromWatchlist(symbol);
   return { ok: true, message: `Removed ${symbol}.` };

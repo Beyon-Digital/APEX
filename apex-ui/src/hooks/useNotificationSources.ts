@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
-import { getOrders } from '../lib/tauri';
+import { isAutomationReport } from '../lib/alerts';
+import { getOrders, subscribeAlertFired } from '../lib/tauri';
 import type { OrderDto } from '../lib/types';
+import { useAlertHistoryStore } from '../stores/alertHistoryStore';
 import { useNotificationStore } from '../stores/notificationStore';
 import { useRiskStore } from '../stores/riskStore';
 
 const ORDER_POLL_MS = 3_000;
-const IS_TAURI = typeof window !== 'undefined' && '__TAURI__' in window;
 
 const orderKey = (order: OrderDto) => `${order.broker_id}|${order.id}`;
 const describe = (order: OrderDto) => `${order.side.toUpperCase()} ${order.quantity} ${order.symbol} on ${order.broker_id}`;
@@ -62,20 +63,15 @@ export function useNotificationSources() {
     }
   }), []);
 
-  // Alerts that fired (desktop only).
-  useEffect(() => {
-    if (!IS_TAURI) return;
-    let disposed = false;
-    let unlisten: (() => void) | null = null;
-    void import('@tauri-apps/api/event')
-      .then(async ({ listen }) => {
-        const stop = await listen<{ rule_id: string; message: string; severity: string }>('alert-fired', ({ payload }) => {
-          useNotificationStore.getState().notify({ title: 'Alert', detail: payload.message, tone: payload.severity === 'Critical' ? 'danger' : 'info', goTo: 'news' });
-        });
-        if (disposed) stop();
-        else unlisten = stop;
-      })
-      .catch(() => undefined);
-    return () => { disposed = true; unlisten?.(); };
-  }, []);
+  // Alerts that fired: keep them, and say so. Automation run reports share the event.
+  useEffect(() => subscribeAlertFired((alert) => {
+    const { notify } = useNotificationStore.getState();
+    const tone = alert.severity === 'Critical' ? 'danger' : 'info';
+    if (isAutomationReport(alert)) {
+      notify({ title: 'Automation', detail: alert.message, tone, goTo: 'running' });
+      return;
+    }
+    useAlertHistoryStore.getState().record(alert);
+    notify({ title: 'Alert', detail: alert.message, tone, goTo: 'alerts' });
+  }), []);
 }

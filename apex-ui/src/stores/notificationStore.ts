@@ -11,8 +11,8 @@ export interface Notice {
   tone: NoticeTone;
   at: number;
   read: boolean;
-  /** Where to go to find out more. */
-  goTo?: CenterTab;
+  /** Where to go to find out more: a section, or the fired alerts. */
+  goTo?: CenterTab | 'alerts';
 }
 
 const KEEP = 100;

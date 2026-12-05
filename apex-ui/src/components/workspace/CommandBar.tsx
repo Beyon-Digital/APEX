@@ -77,6 +77,8 @@ const PANEL_MAP: Record<string, CenterTab> = {
   MARKET: 'market',
   MOST: 'market',
   OVERVIEW: 'market',
+  RUNNING: 'running',
+  RUN: 'running',
   AUTOMATIONS: 'automations',
   AUTOMATION: 'automations',
   AUTO: 'automations',

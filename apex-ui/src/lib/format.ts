@@ -56,6 +56,11 @@ export function formatPrice(value: number, symbol?: string): string {
   return fixed('en-US', size >= 1 || size === 0 ? 2 : 4).format(value);
 }
 
+/** A whole count, such as traded volume, grouped the way the instrument's market writes it. */
+export function formatCount(value: number, symbol: string): string {
+  return numberFormat(classify(symbol).market === 'india' ? 'en-IN' : 'en-US', { maximumFractionDigits: 8 }).format(value);
+}
+
 export function formatVolume(value: number): string {
   return numberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 }

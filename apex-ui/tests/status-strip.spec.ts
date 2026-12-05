@@ -68,7 +68,7 @@ test.describe('Status strip', () => {
     await page.evaluate(() => (window as unknown as { __apexMock: { createAutomationAsCopilot: (n: string) => string } }).__apexMock.createAutomationAsCopilot('Nightly'));
     await expect(page.getByTestId('running-count')).toContainText('1 running', { timeout: 8000 });
     await page.getByTestId('running-count').click();
-    await expect(page.getByTestId('tab-automations')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('tab-running')).toHaveAttribute('aria-current', 'page');
   });
 });
 

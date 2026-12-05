@@ -23,7 +23,7 @@ export const AREAS: Area[] = [
   { id: 'build', label: 'Build', icon: Hammer, tabs: [
     { id: 'strategy', label: 'Strategy IDE' }, { id: 'backtest', label: 'Backtest' }, { id: 'ml', label: 'ML workbench' },
   ] },
-  { id: 'run', label: 'Run', icon: Play, tabs: [{ id: 'automations', label: 'Automations' }] },
+  { id: 'run', label: 'Run', icon: Play, tabs: [{ id: 'running', label: 'Running' }, { id: 'automations', label: 'Automations' }] },
   { id: 'monitor', label: 'Monitor', icon: Activity, tabs: [
     { id: 'activity', label: 'Activity' }, { id: 'health', label: 'Health' },
   ] },

@@ -140,7 +140,7 @@ export const StatusStrip: React.FC = () => {
           <Radio size={16} strokeWidth={1.5} aria-hidden="true" className={fresh ? 'text-success' : 'text-text-3'} />
           {age === null ? 'No data yet' : fresh ? `Data live · ${age}s` : `Data stale · ${age}s`}
         </span>
-        <Button size="compact" variant="ghost" onClick={() => setCommandTab('automations')} data-testid="running-count" title="Strategy sessions running and automations switched on">
+        <Button size="compact" variant="ghost" onClick={() => setCommandTab('running')} data-testid="running-count" title="Strategy sessions running and automations switched on">
           {running ? <Play size={16} strokeWidth={1.5} aria-hidden="true" /> : <Activity size={16} strokeWidth={1.5} aria-hidden="true" />}
           {running === null ? '…' : `${running} running`}
         </Button>

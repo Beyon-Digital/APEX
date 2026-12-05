@@ -1,5 +1,6 @@
-import type { QuoteDto, OrderDto, PositionDto, NewOrderRequestDto, RiskStatusDto, MLModelDto, MLTrainingRequestDto, MLTrainingResultDto, SystemHealthDto, AdapterHealthDto, AlertRuleDto, StrategyFileDto, StrategyExecutionResultDto, StrategyBacktestRequestDto, StrategyBacktestResultDto, AccountBalanceDto, BrokerConnectionDto, AppSettingsDto, AppSettingsUpdateDto, NotebookCellExecutionDto, NotebookDocumentDto, NotebookRunRequestDto, NotebookSummaryDto, OHLCVDto, NewsItemDto, NewsFeedDto, OrderBookDto, GraphDto, ScanOutputDto, ScanRequestDto, CopilotMessageDto, CopilotReplyDto, IndicatorResultDto, QuantStatsDto, RegressionDto, ModelSignalDto, AutomationDto, CreateAutomationDto, StrategySessionInfoDto, ChatGptStatusDto, ChatGptModelDto, SymbolFeedDto, VaultStatusDto, AdapterSchemaDto, AdapterConfigDto, SaveAdapterConfigRequest, AdapterTestResultDto, EnvImportResultDto, LiveStatusDto, OrderPreviewDto, ClosePositionRequestDto, ClosePreviewDto, KillSwitchResultDto, SymbolSearchResultDto, AdapterCapabilities, ActivityDto, BuildDatasetRequestDto, DatasetInfoDto, DatasetPreviewDto, FeatureDefDto, ModelDetailDto, ModelSignalHistoryDto, ExpressionCheckDto, SymbolDataDto, AlgorithmDto, EstimatorFileDto, RecipeDto, RecipeCheckDto, BuildingBlocksDto, VersionedKind, VersionDto, VersionContentDto, VersionedObjectDto, LedgerVerifyDto, LedgerStatusDto, OrderEventDto, OrderSourceDto } from './types';
+import type { QuoteDto, OrderDto, PositionDto, NewOrderRequestDto, RiskStatusDto, MLModelDto, MLTrainingRequestDto, MLTrainingResultDto, SystemHealthDto, AdapterHealthDto, AlertRuleDto, StrategyFileDto, StrategyExecutionResultDto, StrategyBacktestRequestDto, StrategyBacktestResultDto, AccountBalanceDto, BrokerConnectionDto, AppSettingsDto, AppSettingsUpdateDto, NotebookCellExecutionDto, NotebookDocumentDto, NotebookRunRequestDto, NotebookSummaryDto, OHLCVDto, NewsItemDto, NewsFeedDto, OrderBookDto, GraphDto, ScanOutputDto, ScanRequestDto, CopilotMessageDto, CopilotReplyDto, IndicatorResultDto, QuantStatsDto, RegressionDto, ModelSignalDto, AutomationDto, CreateAutomationDto, StrategySessionInfoDto, ChatGptStatusDto, ChatGptModelDto, SymbolFeedDto, VaultStatusDto, AdapterSchemaDto, AdapterConfigDto, SaveAdapterConfigRequest, AdapterTestResultDto, EnvImportResultDto, LiveStatusDto, OrderPreviewDto, ClosePositionRequestDto, ClosePreviewDto, KillSwitchResultDto, SymbolSearchResultDto, AdapterCapabilities, ActivityDto, BuildDatasetRequestDto, DatasetInfoDto, DatasetPreviewDto, FeatureDefDto, ModelDetailDto, ModelSignalHistoryDto, ExpressionCheckDto, SymbolDataDto, AlgorithmDto, EstimatorFileDto, RecipeDto, RecipeCheckDto, BuildingBlocksDto, VersionedKind, VersionDto, VersionContentDto, VersionedObjectDto, LedgerVerifyDto, LedgerStatusDto, OrderEventDto, OrderSourceDto, AlertDto } from './types';
 import { handleMlMock, recordMockActivity } from './mockMl';
+import { handleRunMock, setMockSessions } from './mockRun';
 import { isSecretKey, ledgerHead, ledgerOrderEvent, ledgerPut, ledgerTombstone, redactConfig, redactUserinfo, REDACTED, registerLedgerApplier } from './mockLedger';
 
 const IS_TAURI = typeof window !== 'undefined' && '__TAURI__' in window;
@@ -108,6 +109,9 @@ let mockConfirmationTtlSecs = 60;
 /** Order update events, which the desktop app sends as `order-update`. */
 const mockOrderListeners = new Set<(order: OrderDto) => void>();
 const emitMockOrder = (order: OrderDto) => mockOrderListeners.forEach((listener) => listener({ ...order }));
+const mockAlertListeners = new Set<(alert: AlertDto) => void>();
+/** What a spec has changed about the mock order book. */
+let mockBookPatch: Partial<OrderBookDto> | null = null;
 const isWorking = (status: string) => ['Pending', 'Open', 'PartiallyFilled'].includes(status);
 const MOCK_ORDER_TYPE: Record<string, string> = { market: 'Market', limit: 'Limit', stop: 'Stop', stop_limit: 'StopLimit', stoplimit: 'StopLimit' };
 /** The margin product of mock orders that carry one, as a broker with products lists them. */
@@ -708,7 +712,8 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   if (cmd === 'list_adapter_capabilities') return mockCapabilities() as any;
   const mlResult = handleMlMock(cmd, args, () => mockAutomations);
   if (mlResult !== undefined) return mlResult as any;
-  if (cmd === 'list_strategy_sessions' || cmd === 'list_strategy_session_details') return [] as any;
+  const runResult = handleRunMock(cmd, args, mockLive.armed && !mockLive.halted);
+  if (runResult) return runResult.value as any;
   if (cmd === 'list_automations') return [...mockAutomations] as any;
   if (cmd === 'create_automation') {
     const req = args?.request as CreateAutomationDto;
@@ -1274,7 +1279,7 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
     ] as NewsFeedDto[] as any;
   }
   if (cmd === 'get_order_book') {
-    return buildMockOrderBook((args?.symbol as string) || 'RELIANCE.NS') as any;
+    return { ...buildMockOrderBook((args?.symbol as string) || 'RELIANCE.NS'), ...mockBookPatch } as any;
   }
   if (cmd === 'get_graph' || cmd === 'compute_correlations') {
     return buildMockGraph() as any;
@@ -1557,6 +1562,24 @@ export function subscribeOrderUpdates(handler: (order: OrderDto) => void): () =>
   return () => { stopped = true; stop?.(); };
 }
 
+/** Calls `handler` with every alert the app fires; automation run reports arrive here too. Returns the unsubscribe function. */
+export function subscribeAlertFired(handler: (alert: AlertDto) => void): () => void {
+  if (!IS_TAURI) {
+    mockAlertListeners.add(handler);
+    return () => { mockAlertListeners.delete(handler); };
+  }
+  let stop: (() => void) | null = null;
+  let stopped = false;
+  void import('@tauri-apps/api/event')
+    .then(async ({ listen }) => {
+      const unlisten = await listen<AlertDto>('alert-fired', ({ payload }) => { if (payload?.rule_id) handler(payload); });
+      if (stopped) unlisten();
+      else stop = unlisten;
+    })
+    .catch(() => undefined);
+  return () => { stopped = true; stop?.(); };
+}
+
 export async function modifyOrder(orderId: string, brokerId: string, newQuantity: number | null, newPrice: number | null): Promise<void> {
   return invoke<void>('modify_order', { orderId, newQuantity, newPrice, brokerId });
 }
@@ -1723,6 +1746,12 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
   hooks.placeOrderAs = (tag: string | null, overrides: Partial<NewOrderRequestDto> = {}) =>
     invoke<string>('place_order', { request: { symbol: 'RELIANCE.NS', side: 'BUY', order_type: 'Market', quantity: 1, price: null, stop_price: null, broker_id: 'paper', tag, ...overrides }, confirmationId: null });
   hooks.setMockPositions = (positions: PositionDto[]) => { mockPositions.splice(0, mockPositions.length, ...positions); };
+  // Alert and order book specs: fire an alert as the engine does, and change what the book answers.
+  hooks.fireAlert = (ruleId: string, message: string, severity = 'Warning') => mockAlertListeners.forEach((listener) => listener({ rule_id: ruleId, message, severity }));
+  hooks.setMockOrderBook = (patch: Partial<OrderBookDto> | null) => { mockBookPatch = patch; };
+  // Run specs: replace the strategy sessions and the automation rules.
+  hooks.setMockSessions = setMockSessions;
+  hooks.setMockAutomations = (rules: AutomationDto[]) => { mockAutomations = rules.map((r) => ({ ...r })); };
   hooks.setBrokerCanShort = (brokerId: string, canShort: boolean) => {
     const broker = mockBrokerConnections.find((b) => b.broker_id === brokerId);
     if (broker) broker.can_short = canShort;
