@@ -51,6 +51,11 @@ html, body, #root {
     outline-offset: 2px !important;
 }
 
+/* A grid row's ring is drawn inside it: outside, the scrolling box would clip it. */
+tr.data-grid-row:focus-visible:not(.monaco-editor *) {
+    outline-offset: -2px !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

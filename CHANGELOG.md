@@ -6,6 +6,13 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (trade: orders)
+- The blotter is a shared market-data grid: sortable, drawing only the rows in view, worked from the keyboard, with loading, empty and error states.
+- Filters by symbol, status, side, broker and date. Every time names its zone.
+- Orders update as the app's order events arrive.
+- A working order's quantity or limit price can be changed; a live change needs live trading armed and is reviewed first.
+- "Cancel all" cancels the working orders shown, one at a time, after listing them, and reports each that could not be cancelled. It does not halt trading.
+
 ### Added (packaging)
 - Release installers ship their own CPython 3.12 for running strategies and backtests, fetched at a pinned python-build-standalone release and checked against pinned SHA-256 sums by `scripts/fetch-python.sh`. ML training and scoring still need an interpreter with the `apex-python` dependencies, named in `APEX_ML_PYTHON_PATH`.
 

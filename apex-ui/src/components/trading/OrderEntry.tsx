@@ -6,6 +6,7 @@ import type { NewOrderRequestDto, OrderPreviewDto, BrokerConnectionDto } from '.
 import { useBrokerStore } from '../../stores/brokerStore';
 import { useLiveStore } from '../../stores/liveStore';
 import { useArmStore } from '../../stores/armStore';
+import { useTicketStore } from '../../stores/ticketStore';
 import { SymbolField } from '../common/SymbolField';
 
 interface OrderEntryProps {
@@ -47,6 +48,15 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
   React.useEffect(() => {
     if (defaultSymbol) setSymbol(defaultSymbol);
   }, [defaultSymbol]);
+
+  // Another panel may ask for the ticket ("Place an order").
+  const symbolBox = React.useRef<HTMLLabelElement>(null);
+  const focusWanted = useTicketStore((s) => s.focusWanted);
+  React.useEffect(() => {
+    if (!focusWanted) return;
+    symbolBox.current?.querySelector('input')?.focus();
+    useTicketStore.getState().focused();
+  }, [focusWanted]);
 
   const needsLimit = orderType === 'LIMIT' || orderType === 'STOP_LIMIT';
   const needsStop = orderType === 'STOP' || orderType === 'STOP_LIMIT';
@@ -152,7 +162,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-x-2 gap-y-2">
-        <label className="min-w-0 text-xs text-text-secondary">Symbol
+        <label ref={symbolBox} className="min-w-0 text-xs text-text-secondary">Symbol
           <SymbolField value={symbol} onChange={(v) => setSymbol(v.toUpperCase())} ariaLabel="Symbol" placeholder="Symbol" testId="order-symbol-input"
             className="mt-1 w-full min-w-0 rounded border border-[var(--border-color)] bg-surface-0 px-2 py-1.5 font-mono text-sm text-text-primary focus:border-accent focus:outline-none" />
         </label>

@@ -249,10 +249,6 @@
     "uppercase": 2,
     "rawControl": 3
   },
-  "src/components/trading/OrderBlotter.tsx": {
-    "arbitrary": 5,
-    "rawControl": 2
-  },
   "src/components/trading/OrderEntry.tsx": {
     "arbitrary": 13,
     "uppercase": 2,
