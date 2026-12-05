@@ -33,7 +33,9 @@ No guard is removed or loosened. The backend stays the only authority; the UI ad
 
 TanStack Table for columns and sorting, TanStack Virtual for rows. 28px rows, 12px text, tabular
 numerals (design exception 1). Semantic table with `role="grid"`; sticky header; first column and
-the actions column stay in view when the grid scrolls sideways inside a narrow tile.
+the actions column stay in view when the grid scrolls sideways inside a narrow tile. A column that
+does not fit starts out of sight rather than half under the buttons, and numeric columns are as wide
+as their longest value: a number cut part way reads as a different number.
 
 | State | What shows |
 |---|---|

@@ -62,6 +62,22 @@ const ACTION_PX = 24;
 const cell = 'h-7 border-b border-border px-2 py-0 align-middle';
 const pinnedCell = 'bg-surface group-hover:bg-surface-2 group-focus-within:bg-surface-2';
 
+/**
+ * Widths that leave no column half in view: the one that does not fit starts out of sight, because
+ * a number cut part way reads as a different number. The column before it takes up the slack.
+ */
+function wholeColumns(widths: number[], room: number): number[] {
+  let used = 0;
+  for (let index = 0; index < widths.length; index += 1) {
+    if (used + widths[index] > room) {
+      if (index === 0 || used >= room) return widths;
+      return widths.map((width, i) => (i === index - 1 ? width + room - used : width));
+    }
+    used += widths[index];
+  }
+  return widths;
+}
+
 /** Centred while there is room, and scrolled from the top when there is not. */
 const Centred: React.FC<{ children: React.ReactNode; testId?: string }> = ({ children, testId }) => (
   <div className="flex min-h-0 flex-1 overflow-auto p-2" data-testid={testId}>
@@ -157,7 +173,8 @@ export function DataGrid<T>({
 
   const leaves = table.getAllLeafColumns();
   const actionsWidth = actions ? actionSlots * (ACTION_PX + 4) + 12 : 0;
-  const minWidth = leaves.reduce((sum, column) => sum + column.getSize(), actionsWidth);
+  const widths = wholeColumns(leaves.map((column) => column.getSize()), viewport.width - actionsWidth);
+  const minWidth = widths.reduce((sum, width) => sum + width, actionsWidth);
   const columnCount = leaves.length + (actions ? 1 : 0);
   const items = virtualizer.getVirtualItems();
   const before = items.length ? items[0].start - ROW_PX : 0;
@@ -199,7 +216,7 @@ export function DataGrid<T>({
           style={{ minWidth }}
         >
           <colgroup>
-            {leaves.map((column) => <col key={column.id} style={column.columnDef.meta?.grow ? undefined : { width: column.getSize() }} />)}
+            {leaves.map((column, index) => <col key={column.id} style={column.columnDef.meta?.grow ? undefined : { width: widths[index] }} />)}
             {actions && <col style={{ width: actionsWidth }} />}
           </colgroup>
           <thead>

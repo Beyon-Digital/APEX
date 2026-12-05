@@ -74,6 +74,29 @@ test.describe('Positions rows', () => {
   });
 });
 
+/** Cells that the pinned buttons cover part of: a number cut like that reads as a different number. */
+const halfCovered = (page: Page) => panel(page).getByRole('grid').evaluate((grid) => {
+  const found: string[] = [];
+  for (const line of grid.querySelectorAll('tbody tr[data-testid="position-row"]')) {
+    const cells = [...line.querySelectorAll('td')];
+    const edge = cells.pop()!.getBoundingClientRect().left;
+    for (const cell of cells) {
+      const box = cell.getBoundingClientRect();
+      if (box.left < edge - 1 && box.right > edge + 1) found.push(cell.textContent ?? '');
+    }
+  }
+  return found;
+});
+
+for (const width of [1024, 1180, 1280, 1440, 1700]) {
+  test(`no value is ever half hidden behind the buttons, at ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await withPositions(page, [position({ symbol: 'AAPL', pnl: -1234567.89, quantity: 125000 }), position({ symbol: 'RELIANCE.NS' })]);
+    await expect(row(page, 'AAPL').getByTestId('position-last')).toContainText('150.20');
+    await expect.poll(() => halfCovered(page)).toEqual([]);
+  });
+}
+
 test.describe('Closing a position', () => {
   test('previews a market sell, asks, then sends exactly what was previewed', async ({ page }) => {
     await logCommands(page);
