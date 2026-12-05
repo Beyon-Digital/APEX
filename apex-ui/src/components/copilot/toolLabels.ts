@@ -18,6 +18,7 @@ export const TOOL_LABELS: Record<string, string> = {
   get_open_orders: 'Open orders',
   list_orders: 'Orders',
   place_order: 'Place order',
+  close_position: 'Close position',
   cancel_order: 'Cancel order',
   create_automation: 'New automation',
   list_automations: 'Automations',

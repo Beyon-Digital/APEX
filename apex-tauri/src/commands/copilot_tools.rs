@@ -617,6 +617,17 @@ fn describe_call_inner(name: &str, args: &Value) -> String {
             }
             text
         }
+        "close_position" => format!(
+            "Close {} of the {} {} position{} on {}",
+            n("quantity"),
+            s("side"),
+            s("symbol"),
+            match (args.get("product"), args.get("exchange")) {
+                (None, None) => String::new(),
+                _ => format!(" ({} on {})", s("product"), s("exchange")),
+            },
+            broker()
+        ),
         "cancel_order" => format!("Cancel order {} on {}", s("order_id"), broker()),
         "modify_order" => {
             let mut parts = vec![format!("Modify order {} on {}", s("order_id"), broker())];
@@ -898,6 +909,9 @@ pub fn system_prompt(
          - Live (non-paper) orders also need live trading ARMED, a connected broker and \
            allow_live_trading in config. You cannot arm live trading or reset a risk halt; tell the \
            user to do that in the app. Prefer paper first, then offer to go live.\n\
+         - To exit or reduce a position, call close_position once for each row get_positions \
+           lists (each product is a position of its own). place_order cannot reduce a live \
+           position.\n\
          - If something looks wrong or the user asks to stop everything, call kill_switch.\n\
          - Answer tersely. This is decision support, not financial advice.\n\n\
          {ml_workflow}\n\n\
@@ -1015,6 +1029,7 @@ pub mod audit {
             "set_automation_enabled" => class("automation", "automation.toggle", Always, false),
             "delete_automation" => class("automation", "automation.delete", Always, false),
             "place_order" => class("order", "order.place", Always, false),
+            "close_position" => class("order", "order.close", Always, false),
             "cancel_order" => class("order", "order.cancel", Always, false),
             "modify_order" => class("order", "order.modify", Always, false),
             "create_alert" => class("system", "alert.create", Always, false),
@@ -1232,6 +1247,22 @@ pub mod audit {
                     id.to_string(),
                     what.clone(),
                     format!("Order rejected: {what}"),
+                )
+            }
+            "close_position" => {
+                let id = out.get("order_id").and_then(Value::as_str).unwrap_or("");
+                let what = format!(
+                    "{} of the {} {} {} position on {}",
+                    number(args, "quantity").unwrap_or_else(|| "?".into()),
+                    text(args, "side").to_lowercase(),
+                    text(args, "symbol").to_uppercase(),
+                    text(args, "product").to_uppercase(),
+                    broker(args)
+                );
+                (
+                    id.to_string(),
+                    format!("Closing {what}"),
+                    format!("Could not close {what}"),
                 )
             }
             "cancel_order" => {

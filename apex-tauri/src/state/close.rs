@@ -7,7 +7,28 @@
 
 use super::*;
 use crate::dto::{ClosePreviewDto, OrderPreviewDto};
-use apex_core::domain::models::{BrokerOrderParams, NewOrderRequest, OrderId, PositionClose};
+use apex_core::domain::models::{
+    BrokerOrderParams, NewOrderRequest, OrderId, OrderSide, Position, PositionClose,
+};
+
+/// Float noise in a broker's quantities.
+const DUST: f64 = 1e-9;
+
+/// A position row as a message names it.
+fn in_words(position: &Position) -> String {
+    let side = match position.side {
+        OrderSide::Buy => "long",
+        OrderSide::Sell => "short",
+    };
+    let mut text = format!("{side} {}", position.quantity);
+    if let Some(product) = &position.product {
+        text.push_str(&format!(" {product}"));
+    }
+    if let Some(exchange) = &position.exchange {
+        text.push_str(&format!(" on {exchange}"));
+    }
+    text
+}
 
 /// The close as it was asked for, before the broker has said how its position is closed. This is
 /// what the audit trail records of a close refused that early.
@@ -61,6 +82,80 @@ impl AppState {
         })
     }
 
+    /// The open rows of a symbol at a broker, read now, in words.
+    pub(crate) async fn describe_rows(
+        &self,
+        broker_id: &str,
+        symbol: &str,
+    ) -> std::result::Result<String, String> {
+        self.otm.reconcile_positions(broker_id).await.map_err(|e| {
+            format!("Could not read the {broker_id} positions ({e}); nothing was sent")
+        })?;
+        let rows: Vec<String> = self
+            .otm
+            .positions_in(broker_id, symbol)
+            .iter()
+            .map(in_words)
+            .collect();
+        Ok(if rows.is_empty() {
+            format!("There is no open {symbol} position at {broker_id}.")
+        } else {
+            format!("Open in {symbol} at {broker_id}: {}.", rows.join("; "))
+        })
+    }
+
+    /// An ordinary order goes out in the broker's default product, so one sent without a person
+    /// looking at it cannot stand in for an exit. A live order on the other side of any open row
+    /// of its symbol is refused, as is one when the rows cannot be read.
+    pub(crate) async fn refuse_a_possible_exit(
+        &self,
+        order: &NewOrderRequest,
+        broker_id: &str,
+        source: OrderSource,
+    ) -> std::result::Result<(), String> {
+        if broker_id == "paper" {
+            return Ok(());
+        }
+        let ctx = self.order_audit_context(order, broker_id, &LiveAuth::Unattended, Some(source));
+        let refused = |stage: &str, reason: String| {
+            self.otm
+                .audit_refused_order(order, broker_id, &ctx, stage, &reason);
+            Err(reason)
+        };
+        if let Some(reason) = live_block_reason(broker_id) {
+            return refused("experimental_adapter", reason.to_string());
+        }
+        if let Err(reason) = self.live_guard.check_order(order) {
+            return refused("live_guard", reason);
+        }
+        if let Err(error) = self.otm.reconcile_positions(broker_id).await {
+            return refused(
+                "reduce_only",
+                format!(
+                    "Could not read the {broker_id} positions ({error}), so this order might be an exit; nothing was sent"
+                ),
+            );
+        }
+        let against: Vec<String> = self
+            .otm
+            .positions_in(broker_id, &order.symbol.0)
+            .iter()
+            .filter(|p| p.quantity > 0.0 && p.side != order.side)
+            .map(in_words)
+            .collect();
+        if against.is_empty() {
+            return Ok(());
+        }
+        refused(
+            "reduce_only",
+            format!(
+                "{broker_id} holds {} {} on the other side of this order. An ordinary order goes out in the default product and might not close it, or might open another position; nothing was sent. To exit or reduce it use close_position with that row's side, product and exchange",
+                order.symbol.0,
+                against.join("; ")
+            ),
+        )
+    }
+
     /// Send a close a person asked for. A live broker needs live trading armed and the
     /// confirmation of exactly this close; the broker's books are read again before anything goes.
     pub async fn guarded_close(
@@ -69,17 +164,47 @@ impl AppState {
         broker_id: &str,
         confirmation: Option<&str>,
     ) -> std::result::Result<OrderId, String> {
-        let asked = as_asked(&close);
-        let ctx = self.order_audit_context(
-            &asked,
-            broker_id,
-            &LiveAuth::Manual(confirmation),
-            Some(crate::order_audit::manual_source()),
-        );
+        let source = crate::order_audit::manual_source();
+        let auth = LiveAuth::Manual(confirmation);
+        self.send_close(close, broker_id, auth, source, None, 0.0)
+            .await
+            .map_err(SendFailure::into_message)
+    }
+
+    /// Send a close for an automation, a strategy session or the Copilot: the same close behind
+    /// the same safeguards, authorised as their orders are. `tag` names the caller on the order.
+    /// Nothing is sent when the position holds less than `on_record`.
+    pub(crate) async fn unattended_close(
+        &self,
+        close: PositionClose,
+        broker_id: &str,
+        source: OrderSource,
+        tag: &str,
+        on_record: f64,
+    ) -> std::result::Result<OrderId, SendFailure> {
+        let auth = LiveAuth::Unattended;
+        self.send_close(close, broker_id, auth, source, Some(tag), on_record)
+            .await
+    }
+
+    async fn send_close(
+        &self,
+        close: PositionClose,
+        broker_id: &str,
+        auth: LiveAuth<'_>,
+        source: OrderSource,
+        tag: Option<&str>,
+        on_record: f64,
+    ) -> std::result::Result<OrderId, SendFailure> {
+        let mut asked = as_asked(&close);
+        if let Some(tag) = tag {
+            asked.tag = Some(tag.to_string());
+        }
+        let ctx = self.order_audit_context(&asked, broker_id, &auth, Some(source));
         let refused = |order: &NewOrderRequest, stage: &str, reason: String| {
             self.otm
                 .audit_refused_order(order, broker_id, &ctx, stage, &reason);
-            reason
+            SendFailure::NotSent(reason)
         };
         if let Some(reason) = live_block_reason(broker_id) {
             return Err(refused(&asked, "experimental_adapter", reason.to_string()));
@@ -90,6 +215,9 @@ impl AppState {
             self.live_guard
                 .check_order(&asked)
                 .and_then(|()| {
+                    let LiveAuth::Manual(confirmation) = auth else {
+                        return Ok(());
+                    };
                     let id = confirmation.ok_or_else(|| {
                         "The close was not confirmed. Review and confirm it first.".to_string()
                     })?;
@@ -103,8 +231,22 @@ impl AppState {
             .plan_close(broker_id, &close)
             .await
             .map_err(|e| refused(&asked, "reduce_only", e.to_string()))?;
+        if planned.held() + DUST < on_record {
+            let reason = format!(
+                "The position is {}, less than the {on_record} on record as opened by rules and strategies; nothing was sent",
+                planned.held()
+            );
+            return Err(refused(planned.order(), "ownership", reason));
+        }
+        let planned = match tag {
+            Some(tag) => planned.tagged(tag),
+            None => planned,
+        };
         if !live {
-            return planned.send(ctx.clone()).await.map_err(|e| e.to_string());
+            return planned
+                .send(ctx.clone())
+                .await
+                .map_err(|e| SendFailure::NotSent(e.to_string()));
         }
         // Reading the broker took a moment: the guard is asked again before anything goes.
         let order = planned.order().clone();

@@ -1,7 +1,8 @@
 //! Authored Python callbacks for historical replay and bounded paper sessions.
 use super::versioned_files::{self, Provenance};
 use super::{python_runtime, strategy::normalize_strategy_path};
-use crate::state::AppState;
+use crate::state::{AppState, SendFailure, Standing};
+use apex_core::application::holding::Holding;
 use apex_core::domain::models::*;
 use apex_core::ports::execution::ExecutionPort;
 use chrono::Utc;
@@ -538,6 +539,23 @@ pub(crate) async fn cancel_working_order(
         .map_err(|e| e.to_string())
 }
 
+/// Wait briefly for an order to reach a final state, and say where it got to.
+async fn wait_for_end(state: &AppState, id: &OrderId, polls: u32) -> OrderStatus {
+    let mut status = OrderStatus::Pending;
+    for poll in 0..polls {
+        if let Some(found) = tracked_status(state, id) {
+            status = found;
+            if !is_working(&status) {
+                break;
+            }
+        }
+        if poll + 1 < polls {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+    }
+    status
+}
+
 /// Submit through the live-trading guard and wait briefly for a final status. `source` is the
 /// session's pinned strategy version (see [`pinned_strategy_source`]).
 pub(crate) async fn submit_and_wait(
@@ -545,26 +563,410 @@ pub(crate) async fn submit_and_wait(
     broker_id: &str,
     order: NewOrderRequest,
     source: &crate::order_audit::OrderSource,
-) -> Result<(OrderId, OrderStatus), String> {
+    polls: u32,
+) -> Result<(OrderId, OrderStatus), SendFailure> {
     let id = state
-        .guarded_submit_with(
+        .send_order(
             order,
             broker_id,
             crate::state::LiveAuth::Unattended,
             Some(source.clone()),
         )
         .await?;
-    let mut status = OrderStatus::Pending;
-    for _ in 0..20 {
-        if let Some(found) = tracked_status(state, &id) {
-            status = found;
-            if !is_working(&status) {
-                break;
+    let status = wait_for_end(state, &id, polls).await;
+    Ok((id, status))
+}
+
+/// The trading side of one session: what its signals send and what its end closes. It opens with
+/// ordinary orders and closes only what they filled, with reduce-only closes.
+pub(crate) struct SessionTrader {
+    path: String,
+    symbol: String,
+    broker_id: String,
+    quantity: f64,
+    source: crate::order_audit::OrderSource,
+    /// The position the session opened, while any of it or of its orders is outstanding.
+    holding: Option<Holding>,
+    /// An order of this session may be at the broker with nothing to read it by.
+    doubt: Option<String>,
+    orders_placed: u32,
+    /// How many half seconds to wait for a new order to finish.
+    polls: u32,
+}
+
+impl SessionTrader {
+    pub(crate) fn new(
+        path: &str,
+        symbol: &str,
+        broker_id: &str,
+        quantity: f64,
+        source: crate::order_audit::OrderSource,
+    ) -> Self {
+        Self {
+            path: path.to_string(),
+            symbol: symbol.to_string(),
+            broker_id: broker_id.to_string(),
+            quantity,
+            source,
+            holding: None,
+            doubt: None,
+            orders_placed: 0,
+            polls: 20,
+        }
+    }
+
+    fn label(&self) -> &'static str {
+        if self.broker_id == "paper" {
+            "PAPER"
+        } else {
+            "LIVE"
+        }
+    }
+
+    fn key(&self) -> String {
+        format!("strategy:{}", self.path)
+    }
+
+    fn owned(&self) -> f64 {
+        self.holding.as_ref().map_or(0.0, Holding::owned)
+    }
+
+    /// Whether an order of this session is still working.
+    pub(crate) fn busy(&self) -> bool {
+        self.holding.as_ref().is_some_and(|h| !h.settled())
+    }
+
+    fn publish(&self) {
+        update_info(&self.path, |info| {
+            info.held = self.owned() > 0.0 || self.doubt.is_some();
+            info.orders_placed = self.orders_placed;
+        });
+    }
+
+    /// Keep, or forget, the record of what the session holds, where rules can see it too.
+    fn keep(&mut self, state: &AppState, holding: Option<Holding>) {
+        self.holding = holding.filter(|h| !h.spent());
+        let mut all = state
+            .session_holdings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match &self.holding {
+            Some(held) => all.insert(self.key(), held.clone()),
+            None => all.remove(&self.key()),
+        };
+    }
+
+    /// Look again at the orders that had not finished.
+    pub(crate) async fn resolve(&mut self, state: &AppState) -> Vec<String> {
+        let mut lines = Vec::new();
+        let Some(mut holding) = self.holding.clone() else {
+            return lines;
+        };
+        let waiting: Vec<String> = std::iter::once(&holding.entry)
+            .chain(&holding.exits)
+            .filter(|order| !order.done)
+            .map(|order| order.order_id.clone())
+            .collect();
+        if waiting.is_empty() {
+            return lines;
+        }
+        state.read_fills(&mut holding).await;
+        for order in std::iter::once(&holding.entry).chain(&holding.exits) {
+            if !waiting.contains(&order.order_id) {
+                continue;
+            }
+            let (id, filled, quantity) = (&order.order_id, order.filled, order.quantity);
+            lines.push(if !order.done {
+                format!("Order {id} is still working; skipping signals this bar")
+            } else if filled >= quantity {
+                format!("Order {id} filled")
+            } else if filled > 0.0 {
+                format!("Order {id} ended with {filled} of {quantity} filled")
+            } else {
+                format!("Order {id} did not fill; continuing")
+            });
+        }
+        self.keep(state, Some(holding));
+        lines
+    }
+
+    /// Act on a signal: `long` asks to hold the position, anything else to be flat. An error
+    /// ends the session.
+    pub(crate) async fn signal(
+        &mut self,
+        state: &AppState,
+        long: bool,
+        last: f64,
+    ) -> (Vec<String>, Result<(), String>) {
+        let mut lines = Vec::new();
+        if self.doubt.is_some() || self.busy() || long == (self.owned() > 0.0) {
+            return (lines, Ok(()));
+        }
+        let result = if long {
+            self.open(state, last, &mut lines).await
+        } else {
+            self.exit(state, &mut lines).await
+        };
+        (lines, result)
+    }
+
+    /// A halted risk engine ends the session; any other rejection (risk cap, guard) is logged
+    /// and retried on the next signal rather than killing the strategy. An unknown outcome means
+    /// the order may be live at the broker: stop rather than risk sending it again.
+    fn failed(
+        &mut self,
+        side: &str,
+        failure: SendFailure,
+        lines: &mut Vec<String>,
+    ) -> Result<(), String> {
+        if let SendFailure::MaybeSent {
+            order_id: None,
+            reason,
+        } = &failure
+        {
+            self.doubt = Some(reason.clone());
+            return Err(reason.clone());
+        }
+        let error = failure.into_message();
+        let lower = error.to_lowercase();
+        if lower.contains("halted") || lower.contains("outcome unknown") {
+            return Err(error);
+        }
+        lines.push(format!("{side} {} rejected: {error}", self.symbol));
+        Ok(())
+    }
+
+    async fn open(
+        &mut self,
+        state: &AppState,
+        last: f64,
+        lines: &mut Vec<String>,
+    ) -> Result<(), String> {
+        let (symbol, broker_id, quantity) =
+            (self.symbol.clone(), self.broker_id.clone(), self.quantity);
+        let order = NewOrderRequest {
+            symbol: Symbol(symbol.clone()),
+            side: OrderSide::Buy,
+            order_type: OrderType::Market,
+            quantity,
+            // Market execution still uses the adapter quote; this
+            // estimate makes notional risk checks effective.
+            price: Some(last),
+            stop_price: None,
+            tag: Some(self.key()),
+            broker_params: None,
+        };
+        let row = state
+            .otm
+            .position_row(&broker_id, &order)
+            .map_err(|e| e.to_string())?;
+        let sent = submit_and_wait(state, &broker_id, order, &self.source, self.polls).await;
+        let placed = match &sent {
+            Ok((id, _)) => Some(id.clone()),
+            Err(SendFailure::MaybeSent { order_id, .. }) => order_id.clone(),
+            Err(SendFailure::NotSent(_)) => None,
+        };
+        if let Some(id) = placed {
+            let mut holding = Holding::new(
+                &broker_id,
+                &symbol,
+                row,
+                OrderSide::Buy,
+                &state.run_id,
+                &id.0,
+                quantity,
+            );
+            self.keep(state, Some(holding.clone()));
+            state.read_fills(&mut holding).await;
+            self.keep(state, Some(holding));
+        }
+        match sent {
+            Ok((id, status)) => {
+                self.orders_placed += 1;
+                lines.push(format!(
+                    "BUY {symbol} {quantity} {broker_id} order {} ({status:?})",
+                    id.0
+                ));
+                Ok(())
+            }
+            Err(failure) => self.failed("BUY", failure, lines),
+        }
+    }
+
+    /// An exit signal: close what the session holds.
+    async fn exit(&mut self, state: &AppState, lines: &mut Vec<String>) -> Result<(), String> {
+        let Some(mut holding) = self.holding.clone() else {
+            return Ok(());
+        };
+        let (symbol, broker_id, key) = (self.symbol.clone(), self.broker_id.clone(), self.key());
+        let (owned, on_record) = match state.check_holding(&key, &mut holding).await {
+            Standing::Open { owned, on_record } => (owned, on_record),
+            Standing::Spent => {
+                self.keep(state, None);
+                return Ok(());
+            }
+            Standing::Void(reason) => {
+                self.keep(state, None);
+                lines.push(format!("SELL {symbol} not sent: {reason}"));
+                return Ok(());
+            }
+            Standing::Gone(reason) => {
+                self.keep(state, None);
+                lines.push(format!("SELL {symbol} not sent: {reason}"));
+                return Ok(());
+            }
+            Standing::Blocked(reason) => {
+                self.keep(state, Some(holding));
+                lines.push(format!("SELL {symbol} not sent: {reason}"));
+                return Ok(());
+            }
+        };
+        let sent = state
+            .close_holding(
+                &mut holding,
+                &symbol,
+                owned,
+                on_record,
+                self.source.clone(),
+                &key,
+            )
+            .await;
+        self.keep(state, Some(holding.clone()));
+        match sent {
+            Ok(id) => {
+                let status = wait_for_end(state, &id, self.polls).await;
+                state.read_fills(&mut holding).await;
+                self.keep(state, Some(holding));
+                self.orders_placed += 1;
+                lines.push(format!(
+                    "SELL {symbol} {owned} {broker_id} order {} ({status:?})",
+                    id.0
+                ));
+                Ok(())
+            }
+            Err(failure) => self.failed("SELL", failure, lines),
+        }
+    }
+
+    /// Settle what is still working and close what the session holds.
+    pub(crate) async fn stop(&mut self, state: &AppState) -> (Vec<String>, Result<(), String>) {
+        let mut lines = Vec::new();
+        let result = self.close_down(state, &mut lines).await;
+        // The session is over: what it could not close is the person's to look after.
+        state
+            .session_holdings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.key());
+        (lines, result)
+    }
+
+    async fn close_down(
+        &mut self,
+        state: &AppState,
+        lines: &mut Vec<String>,
+    ) -> Result<(), String> {
+        let (symbol, broker_id, key) = (self.symbol.clone(), self.broker_id.clone(), self.key());
+        if let Some(reason) = &self.doubt {
+            lines.push(format!(
+                "Strategy stopped; the {broker_id} position in {symbol} was NOT closed: an order \
+                 of this session has an unknown outcome ({reason}). Check {broker_id} and close it \
+                 yourself."
+            ));
+            return Ok(());
+        }
+        let Some(mut holding) = self.holding.clone() else {
+            return Ok(());
+        };
+        // An order that was still working when the session ended must be settled before
+        // deciding what to close: a pending exit would otherwise be sold twice, and a
+        // pending entry would fill later with nobody managing it.
+        state.read_fills(&mut holding).await;
+        let working: Vec<OrderId> = std::iter::once(&holding.entry)
+            .chain(&holding.exits)
+            .filter(|order| !order.done)
+            .map(|order| OrderId(order.order_id.clone()))
+            .collect();
+        for id in &working {
+            match cancel_working_order(state, id, &broker_id, &self.source).await {
+                Ok(()) => lines.push(format!("Cancelled order {} that was still working", id.0)),
+                Err(error) => lines.push(format!(
+                    "Could not cancel working order {} ({error}); check {broker_id}",
+                    id.0
+                )),
             }
         }
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if !working.is_empty() {
+            // It may have filled while we cancelled.
+            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        }
+        let not_closed = |reason: String| {
+            if broker_id == "paper" {
+                Err(format!("Strategy stopped, but the {symbol} position remains open: {reason}. Close it manually when a fresh market price is available."))
+            } else {
+                Ok(format!("Strategy stopped; the {broker_id} position in {symbol} was NOT closed ({reason}). Close it manually."))
+            }
+        };
+        let mut standing = state.check_holding(&key, &mut holding).await;
+        if matches!(standing, Standing::Gone(_) | Standing::Blocked(_)) {
+            // There is no later bar to try again on, and the broker's positions can trail a
+            // fill: look once more.
+            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+            standing = state.check_holding(&key, &mut holding).await;
+        }
+        let (owned, on_record) = match standing {
+            Standing::Open { owned, on_record } => (owned, on_record),
+            Standing::Spent => {
+                self.keep(state, None);
+                return Ok(());
+            }
+            Standing::Void(reason) | Standing::Gone(reason) => {
+                self.keep(state, None);
+                lines.push(format!("Strategy stopped; nothing to close: {reason}"));
+                return Ok(());
+            }
+            Standing::Blocked(reason) => {
+                self.keep(state, Some(holding));
+                lines.push(not_closed(reason)?);
+                return Ok(());
+            }
+        };
+        let tag = format!("strategy-stop:{}", self.path);
+        let sent = state
+            .close_holding(
+                &mut holding,
+                &symbol,
+                owned,
+                on_record,
+                self.source.clone(),
+                &tag,
+            )
+            .await;
+        match sent {
+            Ok(id) => {
+                self.orders_placed += 1;
+                lines.push(format!(
+                    "{} position closed by stop: {}",
+                    self.label(),
+                    id.0
+                ));
+                if !holding.entry.done {
+                    lines.push(format!(
+                        "Order {} may still fill; check {broker_id}",
+                        holding.entry.order_id
+                    ));
+                }
+                self.keep(state, None);
+                Ok(())
+            }
+            // A disarmed or halted live account must not be traded behind the user's back.
+            Err(failure) => {
+                self.keep(state, Some(holding));
+                lines.push(not_closed(failure.into_message())?);
+                Ok(())
+            }
+        }
     }
-    Ok((id, status))
 }
 
 /// Feed recent closed bars to the strategy so indicators are populated before
@@ -726,9 +1128,7 @@ async fn run_inner(
         provenance.as_ref().map(|p| p.details("strategy")),
     );
 
-    let mut held = false;
-    // An order that has not reached a final state; no new signals until it does.
-    let mut pending: Option<(OrderId, bool)> = None;
+    let mut trader = SessionTrader::new(path, &symbol, broker_id, quantity, order_source.clone());
     let mut current: Option<OHLCV> = None;
     let mut last_timestamp = None;
     let mut last_fresh = tokio::time::Instant::now();
@@ -742,12 +1142,16 @@ async fn run_inner(
                 _ = tokio::time::sleep(std::time::Duration::from_secs(1)) => {}
             }
             if last_fresh.elapsed() > std::time::Duration::from_secs(90) {
-                return Err(format!("No fresh market data for {symbol} for 90 seconds; session stopped"));
+                return Err(format!(
+                    "No fresh market data for {symbol} for 90 seconds; session stopped"
+                ));
             }
             let Some(quote) = state.aggregator.get_cached_quote(&symbol) else {
                 continue;
             };
-            if !accepts_quote(Utc::now(), last_timestamp, quote.updated_at) { continue; }
+            if !accepts_quote(Utc::now(), last_timestamp, quote.updated_at) {
+                continue;
+            }
             last_timestamp = Some(quote.updated_at);
             last_fresh = tokio::time::Instant::now();
             let bucket = quote.updated_at.timestamp() / seconds * seconds;
@@ -768,25 +1172,11 @@ async fn run_inner(
                 }
 
                 // Resolve an order that was still working at the previous bar.
-                if let Some((id, long)) = pending.clone() {
-                    match tracked_status(state, &id) {
-                        Some(OrderStatus::Filled) => {
-                            held = long;
-                            pending = None;
-                            update_info(path, |info| info.held = long);
-                            log!("Order {} filled", id.0);
-                        }
-                        Some(OrderStatus::Rejected) | Some(OrderStatus::Cancelled) => {
-                            pending = None;
-                            log!("Order {} did not fill; continuing", id.0);
-                        }
-                        _ => {
-                            log!("Order {} is still working; skipping signals this bar", id.0);
-                        }
-                    }
+                for line in trader.resolve(state).await {
+                    log!("{line}");
                 }
 
-                if pending.is_none() {
+                if !trader.busy() {
                     if let Some(signals) = reply["signals"].as_array() {
                         for signal in signals {
                             if signal["symbol"].as_str() != Some(&symbol) {
@@ -795,51 +1185,16 @@ async fn run_inner(
                                 );
                             }
                             let long = signal["direction"] == "long";
-                            if long == held {
-                                continue;
+                            let (lines, sent) = trader.signal(state, long, quote.last).await;
+                            for line in lines {
+                                log!("{line}");
                             }
-                            let order = NewOrderRequest {
-                                symbol: Symbol(symbol.clone()),
-                                side: if long { OrderSide::Buy } else { OrderSide::Sell },
-                                order_type: OrderType::Market,
-                                quantity,
-                                // Market execution still uses the adapter quote; this
-                                // estimate makes notional risk checks effective.
-                                price: Some(quote.last),
-                                stop_price: None,
-                                tag: Some(format!("strategy:{path}")),
-                                broker_params: None,
-                            };
-                            let side = if long { "BUY" } else { "SELL" };
-                            match submit_and_wait(state, broker_id, order, &order_source).await {
-                                Ok((id, status)) => {
-                                    update_info(path, |info| info.orders_placed += 1);
-                                    log!("{side} {symbol} {quantity} {broker_id} order {} ({status:?})", id.0);
-                                    match status {
-                                        OrderStatus::Filled => {
-                                            held = long;
-                                            update_info(path, |info| info.held = long);
-                                        }
-                                        OrderStatus::Rejected | OrderStatus::Cancelled => {}
-                                        _ => pending = Some((id, long)),
-                                    }
-                                }
-                                Err(error) => {
-                                    // A halted risk engine ends the session; any other
-                                    // rejection (risk cap, guard) is logged and retried
-                                    // on the next signal rather than killing the strategy.
-                                    let lower = error.to_lowercase();
-                                    if lower.contains("halted") || lower.contains("outcome unknown") {
-                                        // An unknown outcome means the order may be live at the
-                                        // broker: stop rather than risk sending it again.
-                                        return Err(error);
-                                    }
-                                    log!("{side} {symbol} rejected: {error}");
-                                }
-                            }
+                            trader.publish();
+                            sent?;
                         }
                     }
                 }
+                trader.publish();
             }
             current = Some(OHLCV {
                 symbol: Symbol(symbol.clone()),
@@ -865,66 +1220,12 @@ async fn run_inner(
     }
     worker.finish().await;
 
-    // An order that was still working when the session ended must be settled before
-    // deciding what to close: a pending exit would otherwise be sold twice, and a
-    // pending entry would fill later with nobody managing it.
-    if let Some((id, long)) = pending.take() {
-        match tracked_status(state, &id) {
-            Some(status) if is_working(&status) => {
-                match cancel_working_order(state, &id, broker_id, &order_source).await {
-                    Ok(()) => log!("Cancelled order {} that was still working", id.0),
-                    Err(error) => log!(
-                        "Could not cancel working order {} ({error}); check {broker_id}",
-                        id.0
-                    ),
-                }
-            }
-            _ => {}
-        }
-        // Whatever happened to it (it may have filled while we cancelled), the book is the truth.
-        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
-        if !state.otm.positions_in(broker_id, &symbol).is_empty() {
-            held = state.otm.signed_quantity(broker_id, &symbol) > 0.0;
-        } else if matches!(tracked_status(state, &id), Some(OrderStatus::Filled)) {
-            held = long;
-        } else {
-            held = false;
-        }
-        update_info(path, |info| info.held = held);
+    let (lines, stopped) = trader.stop(state).await;
+    for line in lines {
+        log!("{line}");
     }
-    if held {
-        let close = NewOrderRequest {
-            symbol: Symbol(symbol.clone()),
-            side: OrderSide::Sell,
-            order_type: OrderType::Market,
-            quantity,
-            price: None,
-            stop_price: None,
-            tag: Some(format!("strategy-stop:{path}")),
-            broker_params: None,
-        };
-        match state
-            .guarded_submit_with(
-                close,
-                broker_id,
-                crate::state::LiveAuth::Unattended,
-                Some(order_source.clone()),
-            )
-            .await
-        {
-            Ok(id) => {
-                update_info(path, |info| info.held = false);
-                log!("{label} position closed by stop: {}", id.0);
-            }
-            Err(error) if is_paper => {
-                return Err(format!("Strategy stopped, but the {symbol} position remains open: {error}. Close it manually when a fresh market price is available."));
-            }
-            Err(error) => {
-                // A disarmed or halted live account must not be traded behind the user's back.
-                log!("Strategy stopped; the {broker_id} position in {symbol} was NOT closed ({error}). Close it manually.");
-            }
-        }
-    }
+    trader.publish();
+    stopped?;
     execution?;
     log!("Strategy stopped; worker terminated");
     Ok(logs)
@@ -947,6 +1248,9 @@ pub fn list_strategy_sessions() -> Result<Vec<String>, String> {
 pub fn list_strategy_session_details() -> Result<Vec<SessionInfo>, String> {
     Ok(session_details())
 }
+
+#[cfg(test)]
+mod owned_tests;
 
 #[cfg(test)]
 mod tests {

@@ -134,7 +134,7 @@ pub fn live_involved(
             .to_string()
     };
     match name {
-        "place_order" | "cancel_order" | "modify_order" | "start_strategy"
+        "place_order" | "close_position" | "cancel_order" | "modify_order" | "start_strategy"
         | "create_automation" => live(Some(&arg_broker())),
         "set_automation_enabled" | "delete_automation" => {
             let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
@@ -327,6 +327,7 @@ mod tests {
     fn live_orders_and_strategies_are_flagged_but_paper_is_not() {
         for tool in [
             "place_order",
+            "close_position",
             "cancel_order",
             "modify_order",
             "start_strategy",

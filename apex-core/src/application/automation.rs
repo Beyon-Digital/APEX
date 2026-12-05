@@ -12,6 +12,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::holding::Holding;
+
 /// What a rule does when it fires.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -52,6 +54,10 @@ pub struct AutomationRule {
     /// Orders successfully placed on `orders_day`.
     #[serde(default)]
     pub orders_today: u32,
+    /// The position the rule opened and may therefore close. Like the run counters it is not
+    /// part of the rule's definition.
+    #[serde(default)]
+    pub holding: Option<Holding>,
 }
 
 impl AutomationRule {
@@ -183,6 +189,7 @@ impl AutomationEngine {
                     last_result: current.last_result.clone(),
                     orders_day: current.orders_day.clone(),
                     orders_today: current.orders_today,
+                    holding: current.holding.clone(),
                     ..restored
                 },
                 None => AutomationRule {
@@ -190,6 +197,7 @@ impl AutomationEngine {
                     last_result: None,
                     orders_day: None,
                     orders_today: 0,
+                    holding: None,
                     ..restored
                 },
             };
@@ -324,6 +332,7 @@ impl AutomationEngine {
             last_result: None,
             orders_day: None,
             orders_today: 0,
+            holding: None,
         };
         self.rules
             .write()
@@ -423,6 +432,18 @@ impl AutomationEngine {
             r.orders_today += 1;
             drop(rules);
             self.save();
+        }
+    }
+
+    /// Record, or forget, the position the rule opened.
+    pub fn set_holding(&self, id: &str, holding: Option<Holding>) {
+        let mut rules = self.rules.write().unwrap_or_else(PoisonError::into_inner);
+        if let Some(r) = rules.get_mut(id) {
+            if r.holding != holding {
+                r.holding = holding;
+                drop(rules);
+                self.save();
+            }
         }
     }
 
@@ -550,6 +571,39 @@ mod tests {
         let e2 = AutomationEngine::new(path.clone());
         assert!(!e2.can_place_today(&r.id, 2));
         assert!(e2.can_place_today(&r.id, 3));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn what_a_rule_opened_is_stored_with_it_and_is_not_part_of_its_definition() {
+        let (e, path) = engine();
+        let r = sample(&e);
+        let hook = Arc::new(Recording(Default::default()));
+        e.set_version_hook(hook.clone());
+        let before = r.audit_content();
+        let held = Holding::new(
+            "paper",
+            "AAPL",
+            None,
+            crate::domain::models::OrderSide::Buy,
+            "run",
+            "o1",
+            5.0,
+        );
+        e.set_holding(&r.id, Some(held.clone()));
+        let stored = AutomationEngine::new(path.clone()).get(&r.id).unwrap();
+        assert_eq!(stored.holding.as_ref(), Some(&held));
+        assert_eq!(stored.audit_content(), before);
+        // Putting an older definition back does not take the record with it.
+        let restored = e.apply_restored(serde_json::from_str(&before).unwrap());
+        assert_eq!(restored.holding, Some(held));
+        e.set_holding(&r.id, None);
+        assert!(AutomationEngine::new(path.clone())
+            .get(&r.id)
+            .unwrap()
+            .holding
+            .is_none());
+        assert_eq!(hook.0.lock().unwrap().len(), 1, "only the restore");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

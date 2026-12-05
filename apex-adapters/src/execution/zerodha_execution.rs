@@ -79,6 +79,18 @@ impl ZerodhaExecutionAdapter {
         }
     }
 
+    /// The exchange and margin product an order goes out with.
+    fn booked_under(order: &NewOrderRequest) -> (String, String) {
+        let params = order.broker_params.as_ref();
+        let exchange = params
+            .and_then(|p| p.exchange.clone())
+            .unwrap_or_else(|| parse_symbol(&order.symbol.0).exchange);
+        let product = params
+            .and_then(|p| p.product.clone())
+            .unwrap_or_else(|| Self::default_product(&exchange).to_string());
+        (exchange, product)
+    }
+
     /// Kite tags are alphanumeric and at most 20 characters. Every order gets a
     /// unique one (a short readable prefix from the caller's tag plus random hex) so
     /// that, if the reply to a placement is lost, the order can be found afterwards
@@ -103,11 +115,7 @@ impl ZerodhaExecutionAdapter {
         }
         let parsed = parse_symbol(&order.symbol.0);
         let params = order.broker_params.clone().unwrap_or_default();
-        let exchange = params.exchange.clone().unwrap_or(parsed.exchange);
-        let product = params
-            .product
-            .clone()
-            .unwrap_or_else(|| Self::default_product(&exchange).to_string());
+        let (exchange, product) = Self::booked_under(order);
         let variety = params
             .variety
             .clone()
@@ -416,6 +424,15 @@ impl ExecutionPort for ZerodhaExecutionAdapter {
             exchange: Some(exchange.to_string()),
             ..Default::default()
         }))
+    }
+
+    fn opens_in(&self, order: &NewOrderRequest) -> Option<BrokerOrderParams> {
+        let (exchange, product) = Self::booked_under(order);
+        Some(BrokerOrderParams {
+            product: Some(product),
+            exchange: Some(exchange),
+            ..Default::default()
+        })
     }
 
     fn same_instrument(&self, a: &str, b: &str) -> bool {
