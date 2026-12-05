@@ -1,0 +1,30 @@
+[
+  {
+    "strategy": "audit_execution_probe.py",
+    "bars": 184,
+    "signals": 2,
+    "long": 1,
+    "flat": 1
+  },
+  {
+    "strategy": "audit_rolling_breakout.py",
+    "bars": 184,
+    "signals": 4,
+    "long": 2,
+    "flat": 2
+  },
+  {
+    "strategy": "audit_rsi_reversion.py",
+    "bars": 184,
+    "signals": 4,
+    "long": 2,
+    "flat": 2
+  },
+  {
+    "strategy": "audit_sma_crossover.py",
+    "bars": 184,
+    "signals": 6,
+    "long": 3,
+    "flat": 3
+  }
+]

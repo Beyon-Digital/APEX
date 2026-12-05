@@ -1,0 +1,30 @@
+{
+  "base_commit": "93d801ad2f405b02faee4c33c52f8ce2dd3feb98",
+  "changes": "local working tree",
+  "rust": {
+    "command": "cargo test --workspace",
+    "passed": 255,
+    "ignored_external_adapter_tests": 5
+  },
+  "python": {
+    "command": "apex-python/.venv/bin/python -m pytest apex-python/tests",
+    "passed": 25
+  },
+  "browser": {
+    "command": "playwright test --workers=2 --reporter=line",
+    "passed": 69,
+    "backend": "mocked IPC",
+    "final_run": "69 passed (33.2s)"
+  },
+  "frontend_lint": "passed",
+  "frontend_production_build": "passed",
+  "native_debug_build": "passed",
+  "bun": "1.3.11",
+  "python_version": "3.12.14",
+  "native_ui": "Tauri / macOS WebKit",
+  "native_observation": "Three 30-minute sessions completed; no natural entry signals; no active workers or open positions.",
+  "stop_open_position": "passed; exit Filled, position removed, worker stopped, realized P&L -112.31",
+  "journaled_paper_fills": 4,
+  "native_app": "dist/APEX Audit.app",
+  "native_binary_sha256": "8e8ac5c023735d38055eb438d32814dac3e1e9032fe13437c34e46df3f8e764c"
+}
