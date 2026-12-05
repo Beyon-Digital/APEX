@@ -6,6 +6,12 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (audit journal v2 and order core, not yet used by the app)
+- `apex-model` crate: exact fixed-point price, quantity and amount types (12 decimal places, checked arithmetic, no floating point), client order ids that fit the strictest venue tag, and an order state machine with an `Unknown` state for submissions whose outcome is not known.
+- `apex-journal` crate: one totally ordered, hash-chained audit journal. A single writer thread lets waiting events share one fsync; checkpoints are signed with a device key; an interrupted write is repaired on open with the removed bytes kept; edits, deletions, reordering and truncation below a checkpoint are refused.
+- `apex-audit verify` command to check a journal, optionally against a pinned public key and checkpoints kept elsewhere.
+- Design for Phase 3, including the threat model and the migration from the current ledger: `docs/superpowers/specs/2026-12-05-phase3-journal-oms-design.md`.
+
 ### Added (window and settings)
 - The desktop window reopens at the size and position it was left in, including maximized and full screen.
 

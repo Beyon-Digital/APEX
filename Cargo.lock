@@ -132,6 +132,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "apex-journal"
+version = "0.1.0"
+dependencies = [
+ "apex-model",
+ "hex",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 1.0.69",
+ "tokio",
+]
+
+[[package]]
 name = "apex-model"
 version = "0.1.0"
 dependencies = [
