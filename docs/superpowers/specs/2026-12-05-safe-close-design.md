@@ -84,8 +84,7 @@ Positions show their product beside the symbol. The browser mock applies the sam
 - An APEX order that the broker does not list (an unknown outcome that is never found, or a day
   order from an earlier day still tracked as working) keeps blocking that quantity until APEX
   restarts. The position can be closed in Kite.
-- Automations, strategy sessions and the Copilot still close with ordinary orders in the broker's
-  default product (MIS for a rule's short). They are not reduce-only, and they size from the net
-  figure, as before.
+- Automations, strategy sessions and the Copilot were left closing with ordinary orders here; that
+  is closed by `2026-12-05-automated-closes-design.md`.
 - The position tables in the SQLite, Timescale and Redis stores are not used by the app and still
   keep one row per broker and symbol.
