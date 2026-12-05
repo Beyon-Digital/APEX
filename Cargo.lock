@@ -156,6 +156,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "apex-oms"
+version = "0.1.0"
+dependencies = [
+ "apex-journal",
+ "apex-model",
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+]
+
+[[package]]
 name = "apex-tauri"
 version = "0.1.0"
 dependencies = [
