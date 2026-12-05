@@ -172,6 +172,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "apex-data"
+version = "0.1.0"
+dependencies = [
+ "apex-md",
+ "apex-model",
+ "apex-refdata",
+ "chrono",
+ "crc32fast",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "apex-journal"
 version = "0.1.0"
 dependencies = [

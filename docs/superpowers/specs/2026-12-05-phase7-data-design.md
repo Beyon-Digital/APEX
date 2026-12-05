@@ -76,13 +76,14 @@ A segment is created complete up to its header (written aside, synced, renamed i
 | every frame verifies and the seal matches | sealed |
 | every frame verifies, no seal | open: being written, or the writer stopped without closing |
 | a bad or short frame with **no** valid later frame after it, no seal | torn end |
-| a bad frame with a valid later frame after it; any damage in or after a seal; a bad header; a seal that does not match | corrupt |
+| a bad frame with a valid later frame after it; bytes after a seal; a bad header; a seal that does not match | corrupt |
+| open or torn, but not the last segment of its source | corrupt |
 
 "A valid later frame" is found by searching the rest of the file for the marker followed by a frame whose CRC holds and whose index is higher. A torn write therefore looks torn however the length field was damaged, and damage in the middle is never cut away.
 
 ### Recovery
 
-Opening a writer on a source examines its last segment. If it is open or torn, the torn bytes (if any) are copied to `quarantine/` and synced, the file is cut back to its last good frame, and it is sealed with the number of bytes removed. A corrupt segment, or an unsealed segment that is not the last, makes opening fail and nothing is changed. Readers never modify anything.
+Opening a writer on a source examines its last segment. If it is open or torn, the torn bytes (if any) are copied to `quarantine/` and synced, the file is cut back to its last good frame, and it is sealed with the number of bytes removed. A corrupt last segment makes opening fail and nothing is changed; damage in earlier segments is found by replay and the catalog. A seal that was itself only half written, or damaged in the last segment, counts as a torn end: every record before it still verifies. Readers never modify anything.
 
 ## Capture
 

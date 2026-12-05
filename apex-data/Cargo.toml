@@ -1,0 +1,16 @@
+[package]
+name = "apex-data"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+apex-md = { path = "../apex-md" }
+apex-model = { path = "../apex-model" }
+apex-refdata = { path = "../apex-refdata" }
+chrono = { workspace = true }
+crc32fast = "1"
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
