@@ -11,6 +11,7 @@ import { CandleChart } from '../charts/CandleChart';
 import { MLWorkbench } from '../ml/MLWorkbench';
 import { HealthMonitor } from '../monitor/HealthMonitor';
 import { AutomationsPanel } from '../monitor/AutomationsPanel';
+import { RunPanel } from '../run/RunPanel';
 import { NotebookEditor } from './NotebookEditor';
 import { NewsPanel } from '../news/NewsPanel';
 import { OrderBlotter } from '../trading/OrderBlotter';
@@ -105,8 +106,8 @@ export const Workspace: React.FC = () => {
   const [saveConfirmation, setSaveConfirmation] = useState(false);
   const [loadConfirmation, setLoadConfirmation] = useState(false);
   const [centerTab, setCenterTab] = useState<CenterTab>(() => useWorkspaceStore.getState().lastTab);
-  // The Build sections take the whole canvas: no watchlist or positions beside them.
-  const researchView = centerTab === 'strategy' || centerTab === 'backtest' || centerTab === 'ml';
+  // The Build sections and Running take the whole canvas: no watchlist or positions beside them.
+  const wholeView = centerTab === 'strategy' || centerTab === 'backtest' || centerTab === 'ml' || centerTab === 'running';
   const [strategyOpened, setStrategyOpened] = useState(false);
   useEffect(() => { if (centerTab === 'strategy') setStrategyOpened(true); }, [centerTab]);
 
@@ -225,6 +226,7 @@ export const Workspace: React.FC = () => {
       case 'analytics': return <AnalyticsPanel defaultSymbol={symbol} />;
       case 'backtest': return <BacktestPanel defaultSymbol={symbol} />;
       case 'market': return <MarketOverview />;
+      case 'running': return <RunPanel />;
       case 'automations': return <AutomationsPanel />;
       case 'data': return <DataBrowser defaultSymbol={symbol} />;
       case 'notebook': return <NotebookEditor />;
@@ -340,12 +342,12 @@ export const Workspace: React.FC = () => {
       <div className="flex min-h-0 flex-1" data-testid="focus-layout">
       <div className="min-h-0 min-w-0 flex-1 grid grid-cols-12 gap-1 p-1 bg-surface-0" data-testid="workspace-panel">
         {/* Left: Watchlist */}
-        <div className={`${researchView ? 'hidden' : centerTab === 'chart' ? 'col-span-3 2xl:col-span-2' : 'col-span-3'} bg-surface-1 rounded-lg overflow-hidden border border-[var(--border-color)]`}>
+        <div className={`${wholeView ? 'hidden' : centerTab === 'chart' ? 'col-span-3 2xl:col-span-2' : 'col-span-3'} bg-surface-1 rounded-lg overflow-hidden border border-[var(--border-color)]`}>
           <Watchlist onSelectSymbol={setSelectedSymbol} selectedSymbol={selectedSymbol} />
         </div>
 
         {/* Center: chart, research, or other workspace sections */}
-        <div className={`${researchView ? 'col-span-12' : centerTab === 'chart' ? 'col-span-5 xl:col-span-6 2xl:col-span-7' : 'col-span-6'} flex min-h-0 min-w-0 flex-col gap-1`}>
+        <div className={`${wholeView ? 'col-span-12' : centerTab === 'chart' ? 'col-span-5 xl:col-span-6 2xl:col-span-7' : 'col-span-6'} flex min-h-0 min-w-0 flex-col gap-1`}>
           <div className={centerTab === 'strategy' ? 'flex flex-1 min-h-0 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden' : 'hidden'}>
             {(strategyOpened || centerTab === 'strategy') && <ErrorBoundary label="Strategy IDE"><React.Suspense fallback={<div className="p-4 text-xs text-text-muted">Loading strategy workspace…</div>}><StrategyIDE defaultSymbol={selectedSymbol} /></React.Suspense></ErrorBoundary>}
           </div>
@@ -392,6 +394,10 @@ export const Workspace: React.FC = () => {
             <div className="flex-1 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden">
               <MarketOverview />
             </div>
+          ) : centerTab === 'running' ? (
+            <div className="flex-1 overflow-hidden rounded-lg border border-border bg-surface">
+              <RunPanel />
+            </div>
           ) : centerTab === 'automations' ? (
             <div className="flex-1 bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden">
               <AutomationsPanel />
@@ -418,7 +424,7 @@ export const Workspace: React.FC = () => {
 
         {/* Right: order ticket beside the chart, then positions and alerts */}
         {/* Wider beside the chart in a small window, so the ticket and positions stay readable. */}
-        <div className={`${researchView ? 'hidden' : centerTab === 'chart' ? 'col-span-4 xl:col-span-3 flex' : 'col-span-3 flex'} min-h-0 flex-col gap-1`}>
+        <div className={`${wholeView ? 'hidden' : centerTab === 'chart' ? 'col-span-4 xl:col-span-3 flex' : 'col-span-3 flex'} min-h-0 flex-col gap-1`}>
           {centerTab === 'chart' && (
             <div className="h-[min(26rem,60%)] min-h-0 shrink bg-surface-1 rounded-lg border border-[var(--border-color)] overflow-hidden">
               <OrderEntry defaultSymbol={selectedSymbol} />

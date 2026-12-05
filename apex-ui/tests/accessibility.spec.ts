@@ -9,7 +9,7 @@ const SECTIONS = [
   'chart', 'blotter', 'book',
   'market', 'scanner', 'news', 'analytics', 'graph', 'notebook', 'data',
   'strategy', 'backtest', 'ml',
-  'automations',
+  'running', 'automations',
   'activity', 'health',
 ];
 

@@ -6,6 +6,15 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (run area)
+- A Running section lists every strategy session and automation in one grid: paper or live, broker, state, the position and P&L the account holds in its symbol, the last action, and its logs.
+- Sessions can be stopped and automations switched on and off from the grid. Stopping a live session, or one holding a position, asks first and says what order it will send and when it will be refused.
+- Switching on a live automation asks first, from the grid and from Automations, and is not offered for a broker that may not take live orders.
+- Design and the backend gaps: `docs/superpowers/specs/2026-12-05-phase2-run-design.md`.
+
+### Changed (run area)
+- The running count in the status strip opens Running. In the focus view Running takes the whole canvas.
+
 ### Added (data platform, first increment, not yet used by the app)
 - `apex-data` crate: market data events captured to append-only, checksummed segments and replayed exactly, including into `apex-sim`. After a crash the torn end of a segment is set aside and kept; damage anywhere else is reported and nothing is cut.
 - A catalog of what is held for each source and instrument: time ranges, gaps (silence, missing bars, lost book updates, capture restarts) and quality counts. No trading calendar is applied.

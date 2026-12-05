@@ -1,7 +1,8 @@
-import React, { useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMarketStore } from '../../stores/marketStore';
 import { useSymbolOptions } from './useSymbolOptions';
+import { PortalContainer } from '../app/portalContainer';
 
 interface SymbolFieldProps {
   value: string;
@@ -25,6 +26,7 @@ export const SymbolField: React.FC<SymbolFieldProps> = ({
   value, onChange, className = '', placeholder = 'Symbol', testId, ariaLabel = 'Symbol', onPick, disabled, required,
 }) => {
   const watchlist = useMarketStore((s) => s.watchlist);
+  const container = useContext(PortalContainer);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
@@ -118,7 +120,7 @@ export const SymbolField: React.FC<SymbolFieldProps> = ({
             </li>
           ))}
         </ul>,
-        document.body,
+        container ?? document.body,
       )}
     </>
   );

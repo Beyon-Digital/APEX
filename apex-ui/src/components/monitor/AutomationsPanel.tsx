@@ -15,6 +15,9 @@ import { useBrokerStore } from '../../stores/brokerStore';
 import { openItem, useNavStore } from '../../stores/navStore';
 import { useOrderStore } from '../../stores/orderStore';
 import { DeletedObjects } from '../audit/DeletedObjects';
+import { EnableAutomationDialog } from '../run/EnableAutomationDialog';
+import { useBrokerAccess } from '../../lib/brokerAccess';
+import { useRunStore } from '../../stores/runStore';
 import { VersionHistory } from '../audit/VersionHistory';
 
 const POLL_MS = 5000;
@@ -51,6 +54,9 @@ export const AutomationsPanel: React.FC = () => {
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [shortBusy, setShortBusy] = useState<string | null>(null);
   const [shortErrors, setShortErrors] = useState<Record<string, string>>({});
+  const [resuming, setResuming] = useState<AutomationDto | null>(null);
+  const access = useBrokerAccess();
+  const noteSwitchedOn = useRunStore((s) => s.noteSwitchedOn);
   const positions = useOrderStore((s) => s.positions);
   const connections = useBrokerStore((s) => s.connections);
   const activeBrokerId = useBrokerStore((s) => s.activeBrokerId);
@@ -167,12 +173,13 @@ export const AutomationsPanel: React.FC = () => {
     async (id: string, enabled: boolean) => {
       try {
         await setAutomationEnabled(id, !enabled);
+        if (!enabled) noteSwitchedOn(id);
         await refresh();
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       }
     },
-    [refresh],
+    [refresh, noteSwitchedOn],
   );
 
   const toggleShort = useCallback(
@@ -349,8 +356,11 @@ export const AutomationsPanel: React.FC = () => {
                     {r.allow_short ? 'Long only' : 'Allow shorting'}
                   </button>
                   <button
-                    onClick={() => void toggle(r.id, r.enabled)}
-                    className={`px-2 py-0.5 text-[10px] font-mono rounded border ${
+                    // A live rule orders without asking once on, so switching it on asks first.
+                    onClick={() => { if (!r.enabled && access(r.broker_id).live) setResuming(r); else void toggle(r.id, r.enabled); }}
+                    disabled={!r.enabled && access(r.broker_id).live && Boolean(access(r.broker_id).blocked)}
+                    title={!r.enabled && access(r.broker_id).live ? access(r.broker_id).blocked ?? undefined : undefined}
+                    className={`px-2 py-0.5 text-[10px] font-mono rounded border disabled:opacity-50 ${
                       r.enabled
                         ? 'border-warning/40 text-warning hover:bg-warning/10'
                         : 'border-bull/40 text-bull hover:bg-bull/10'
@@ -378,6 +388,15 @@ export const AutomationsPanel: React.FC = () => {
         )}
         <div className="px-3 pb-3"><DeletedObjects kind="automation" onRestored={() => void refresh()} /></div>
       </div>
+      {resuming && (
+        <EnableAutomationDialog
+          key={resuming.id}
+          rule={resuming}
+          current={rules.find((r) => r.id === resuming.id)}
+          onClose={() => setResuming(null)}
+          onSwitchedOn={() => void refresh()}
+        />
+      )}
     </div>
   );
 };

@@ -1,5 +1,6 @@
 import type { QuoteDto, OrderDto, PositionDto, NewOrderRequestDto, RiskStatusDto, MLModelDto, MLTrainingRequestDto, MLTrainingResultDto, SystemHealthDto, AdapterHealthDto, AlertRuleDto, StrategyFileDto, StrategyExecutionResultDto, StrategyBacktestRequestDto, StrategyBacktestResultDto, AccountBalanceDto, BrokerConnectionDto, AppSettingsDto, AppSettingsUpdateDto, NotebookCellExecutionDto, NotebookDocumentDto, NotebookRunRequestDto, NotebookSummaryDto, OHLCVDto, NewsItemDto, NewsFeedDto, OrderBookDto, GraphDto, ScanOutputDto, ScanRequestDto, CopilotMessageDto, CopilotReplyDto, IndicatorResultDto, QuantStatsDto, RegressionDto, ModelSignalDto, AutomationDto, CreateAutomationDto, StrategySessionInfoDto, ChatGptStatusDto, ChatGptModelDto, SymbolFeedDto, VaultStatusDto, AdapterSchemaDto, AdapterConfigDto, SaveAdapterConfigRequest, AdapterTestResultDto, EnvImportResultDto, LiveStatusDto, OrderPreviewDto, ClosePositionRequestDto, ClosePreviewDto, KillSwitchResultDto, SymbolSearchResultDto, AdapterCapabilities, ActivityDto, BuildDatasetRequestDto, DatasetInfoDto, DatasetPreviewDto, FeatureDefDto, ModelDetailDto, ModelSignalHistoryDto, ExpressionCheckDto, SymbolDataDto, AlgorithmDto, EstimatorFileDto, RecipeDto, RecipeCheckDto, BuildingBlocksDto, VersionedKind, VersionDto, VersionContentDto, VersionedObjectDto, LedgerVerifyDto, LedgerStatusDto, OrderEventDto, OrderSourceDto } from './types';
 import { handleMlMock, recordMockActivity } from './mockMl';
+import { handleRunMock, setMockSessions } from './mockRun';
 import { isSecretKey, ledgerHead, ledgerOrderEvent, ledgerPut, ledgerTombstone, redactConfig, redactUserinfo, REDACTED, registerLedgerApplier } from './mockLedger';
 
 const IS_TAURI = typeof window !== 'undefined' && '__TAURI__' in window;
@@ -708,7 +709,8 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   if (cmd === 'list_adapter_capabilities') return mockCapabilities() as any;
   const mlResult = handleMlMock(cmd, args, () => mockAutomations);
   if (mlResult !== undefined) return mlResult as any;
-  if (cmd === 'list_strategy_sessions' || cmd === 'list_strategy_session_details') return [] as any;
+  const runResult = handleRunMock(cmd, args, mockLive.armed && !mockLive.halted);
+  if (runResult) return runResult.value as any;
   if (cmd === 'list_automations') return [...mockAutomations] as any;
   if (cmd === 'create_automation') {
     const req = args?.request as CreateAutomationDto;
@@ -1723,6 +1725,9 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
   hooks.placeOrderAs = (tag: string | null, overrides: Partial<NewOrderRequestDto> = {}) =>
     invoke<string>('place_order', { request: { symbol: 'RELIANCE.NS', side: 'BUY', order_type: 'Market', quantity: 1, price: null, stop_price: null, broker_id: 'paper', tag, ...overrides }, confirmationId: null });
   hooks.setMockPositions = (positions: PositionDto[]) => { mockPositions.splice(0, mockPositions.length, ...positions); };
+  // Run specs: replace the strategy sessions and the automation rules.
+  hooks.setMockSessions = setMockSessions;
+  hooks.setMockAutomations = (rules: AutomationDto[]) => { mockAutomations = rules.map((r) => ({ ...r })); };
   hooks.setBrokerCanShort = (brokerId: string, canShort: boolean) => {
     const broker = mockBrokerConnections.find((b) => b.broker_id === brokerId);
     if (broker) broker.can_short = canShort;
