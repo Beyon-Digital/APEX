@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const assets = new URL('../dist/assets/', import.meta.url).pathname;
-const markers = ['__apexMock', '__ipcLog', '__mockFaults', '__mockCapabilityPatch', 'setMockOrders', 'setMockSessions', 'setMockOrderBook', 'fireAlert', 'instruments are not mapped', '[mock]', 'wrong-passphrase', 'Sensex, Nifty', 'mock request failed'];
+const markers = ['__apexMock', '__ipcLog', '__mockFaults', '__mockCapabilityPatch', 'setMockOrders', 'setMockSessions', 'setMockOrderBook', 'fireAlert', 'instruments are not mapped', '[mock]', 'wrong-passphrase', 'writeStrategyAsCopilot', 'Browser-mode mock backtest', 'Sensex, Nifty', 'mock request failed'];
 const found = readdirSync(assets)
   .filter((file) => file.endsWith('.js'))
   .flatMap((file) => {

@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
 const SECTIONS = [
   'chart', 'blotter', 'book',
   'market', 'scanner', 'news', 'analytics', 'graph', 'notebook', 'data',
-  'strategy', 'backtest', 'ml',
+  'strategy', 'ml',
   'running', 'automations',
   'activity', 'health',
 ];

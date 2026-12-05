@@ -16,6 +16,8 @@ const ACTION_LABEL: Record<string, string> = {
   'model.delete': 'Deleted model',
   'strategy.save': 'Saved strategy',
   'strategy.delete': 'Deleted strategy',
+  'strategy.rename': 'Renamed strategy',
+  'strategy.restore': 'Restored strategy',
   'automation.create': 'Created automation',
   'automation.toggle': 'Toggled automation',
   'automation.delete': 'Deleted automation',

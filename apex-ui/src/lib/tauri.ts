@@ -1,25 +1,10 @@
-import type { QuoteDto, OrderDto, PositionDto, NewOrderRequestDto, RiskStatusDto, MLModelDto, MLTrainingRequestDto, MLTrainingResultDto, SystemHealthDto, AdapterHealthDto, AlertRuleDto, StrategyFileDto, StrategyExecutionResultDto, StrategyBacktestRequestDto, StrategyBacktestResultDto, AccountBalanceDto, BrokerConnectionDto, AppSettingsDto, AppSettingsUpdateDto, NotebookCellExecutionDto, NotebookDocumentDto, NotebookRunRequestDto, NotebookSummaryDto, OHLCVDto, NewsItemDto, NewsFeedDto, OrderBookDto, GraphDto, ScanOutputDto, ScanRequestDto, CopilotMessageDto, CopilotReplyDto, IndicatorResultDto, QuantStatsDto, RegressionDto, ModelSignalDto, AutomationDto, CreateAutomationDto, StrategySessionInfoDto, ChatGptStatusDto, ChatGptModelDto, SymbolFeedDto, VaultStatusDto, AdapterSchemaDto, AdapterConfigDto, SaveAdapterConfigRequest, AdapterTestResultDto, EnvImportResultDto, LiveStatusDto, OrderPreviewDto, ClosePositionRequestDto, ClosePreviewDto, KillSwitchResultDto, SymbolSearchResultDto, AdapterCapabilities, ActivityDto, BuildDatasetRequestDto, DatasetInfoDto, DatasetPreviewDto, FeatureDefDto, ModelDetailDto, ModelSignalHistoryDto, ExpressionCheckDto, SymbolDataDto, AlgorithmDto, EstimatorFileDto, RecipeDto, RecipeCheckDto, BuildingBlocksDto, VersionedKind, VersionDto, VersionContentDto, VersionedObjectDto, LedgerVerifyDto, LedgerStatusDto, OrderEventDto, OrderSourceDto, AlertDto } from './types';
+import type { QuoteDto, OrderDto, PositionDto, NewOrderRequestDto, RiskStatusDto, MLModelDto, MLTrainingRequestDto, MLTrainingResultDto, SystemHealthDto, AdapterHealthDto, AlertRuleDto, StrategyFileDto, StrategyRecordDto, StrategyExecutionResultDto, StrategyBacktestRequestDto, StrategyBacktestResultDto, AccountBalanceDto, BrokerConnectionDto, AppSettingsDto, AppSettingsUpdateDto, NotebookCellExecutionDto, NotebookDocumentDto, NotebookRunRequestDto, NotebookSummaryDto, OHLCVDto, NewsItemDto, NewsFeedDto, OrderBookDto, GraphDto, ScanOutputDto, ScanRequestDto, CopilotMessageDto, CopilotReplyDto, IndicatorResultDto, QuantStatsDto, RegressionDto, ModelSignalDto, AutomationDto, CreateAutomationDto, StrategySessionInfoDto, ChatGptStatusDto, ChatGptModelDto, SymbolFeedDto, VaultStatusDto, AdapterSchemaDto, AdapterConfigDto, SaveAdapterConfigRequest, AdapterTestResultDto, EnvImportResultDto, LiveStatusDto, OrderPreviewDto, ClosePositionRequestDto, ClosePreviewDto, KillSwitchResultDto, SymbolSearchResultDto, AdapterCapabilities, ActivityDto, BuildDatasetRequestDto, DatasetInfoDto, DatasetPreviewDto, FeatureDefDto, ModelDetailDto, ModelSignalHistoryDto, ExpressionCheckDto, SymbolDataDto, AlgorithmDto, EstimatorFileDto, RecipeDto, RecipeCheckDto, BuildingBlocksDto, VersionedKind, VersionDto, VersionContentDto, VersionedObjectDto, LedgerVerifyDto, LedgerStatusDto, OrderEventDto, OrderSourceDto, AlertDto } from './types';
 import { handleMlMock, recordMockActivity } from './mockMl';
 import { handleRunMock, setMockSessions } from './mockRun';
+import { handleStrategyMock, writeStrategyAsCopilot } from './mockStrategy';
 import { isSecretKey, ledgerHead, ledgerOrderEvent, ledgerPut, ledgerTombstone, redactConfig, redactUserinfo, REDACTED, registerLedgerApplier } from './mockLedger';
 
 const IS_TAURI = typeof window !== 'undefined' && '__TAURI__' in window;
-
-const DEFAULT_STRATEGY_TEMPLATE = `"""
-APEX Strategy Template
-Subclass Strategy and override on_bar / on_tick.
-"""
-from apex_sdk import Strategy, Bar, Signal, Timeframe
-
-
-class MyStrategy(Strategy):
-    def on_init(self, params: dict) -> None:
-        self.subscribe(["RELIANCE.NS"], Timeframe.M5)
-        self.log("Strategy initialized")
-
-    def on_stop(self) -> None:
-        self.log("Strategy stopped")
-`;
 
 /** Turn ids the web mock has already paused for approval (see copilot_chat). */
 const mockApprovalPaused = new Set<string>();
@@ -27,13 +12,6 @@ const mockApprovalPaused = new Set<string>();
 const mockPositions: PositionDto[] = [];
 const mockOrders: OrderDto[] = [];
 let mockAlertRules: AlertRuleDto[] = [];
-let mockStrategyFiles: StrategyFileDto[] = [
-  {
-    name: 'my_strategy.py',
-    path: 'strategies/my_strategy.py',
-    content: DEFAULT_STRATEGY_TEMPLATE,
-  },
-];
 let mockNotebooks: NotebookDocumentDto[] = [
   {
     title: 'Market Research',
@@ -64,16 +42,8 @@ const automationText = (a: AutomationDto): string =>
 const notebookText = (n: NotebookDocumentDto): string => JSON.stringify({ title: n.title, path: n.path, cells: n.cells }, null, 2);
 // Files that already exist when the app starts are registered as version 1 (the real app does this on startup).
 if (import.meta.env.DEV) {
-  for (const f of mockStrategyFiles) ledgerPut('strategy', f.path, f.content, 'system', 'Existing file registered');
   for (const n of mockNotebooks) ledgerPut('notebook', n.path, notebookText(n), 'system', 'Existing file registered');
 }
-if (import.meta.env.DEV) registerLedgerApplier('strategy', (path, text) => {
-  const name = path.split('/').pop() ?? 'strategy.py';
-  const next = { name, path, content: text };
-  mockStrategyFiles = mockStrategyFiles.some((f) => f.path === path)
-    ? mockStrategyFiles.map((f) => (f.path === path ? next : f))
-    : [...mockStrategyFiles, next];
-});
 if (import.meta.env.DEV) registerLedgerApplier('automation', (id, text) => {
   const parsed = JSON.parse(text) as AutomationDto;
   const existing = mockAutomations.find((a) => a.id === id);
@@ -508,86 +478,6 @@ function buildMockHealthAdapters(): AdapterHealthDto[] {
   return adapters;
 }
 
-function buildMockBacktestResult(request: StrategyBacktestRequestDto): StrategyBacktestResultDto {
-  const baseEquity = request.initial_capital ?? 100_000;
-  const symbol = request.symbol || 'RELIANCE.NS';
-  const timeframe = request.timeframe || '1d';
-  const strategyName = request.path.split('/').pop() ?? 'strategy.py';
-  const now = Date.now();
-
-  return {
-    strategy_name: strategyName,
-    strategy_path: request.path,
-    inferred_strategy: 'Price vs SMA(20)',
-    symbol,
-    timeframe,
-    bars_analyzed: 180,
-    metrics: {
-      total_return: 1_723.5,
-      total_return_pct: 1_723.5 / baseEquity * 100,
-      annualized_return_pct: 18.42,
-      sharpe_ratio: 1.34,
-      max_drawdown: 4_250,
-      max_drawdown_pct: 4.25,
-      total_trades: 2,
-      winning_trades: 2,
-      losing_trades: 0,
-      win_rate: 100,
-      profit_factor: null,
-      avg_trade_pnl: 861.75,
-      avg_win: 861.75,
-      avg_loss: 0,
-      max_consecutive_wins: 2,
-      max_consecutive_losses: 0,
-      final_equity: baseEquity + 1_723.5,
-    },
-    trades: [
-      {
-        symbol,
-        side: 'Buy',
-        entry_time: new Date(now - 1000 * 60 * 60 * 24 * 20).toISOString(),
-        entry_price: 2430.25,
-        exit_time: null,
-        exit_price: null,
-        quantity: request.quantity ?? 10,
-        pnl: 0,
-        commission: 7.3,
-      },
-      {
-        symbol,
-        side: 'Sell',
-        entry_time: new Date(now - 1000 * 60 * 60 * 24 * 20).toISOString(),
-        entry_price: 2430.25,
-        exit_time: new Date(now - 1000 * 60 * 60 * 24 * 15).toISOString(),
-        exit_price: 2518.4,
-        quantity: request.quantity ?? 10,
-        pnl: 852.1,
-        commission: 17.8,
-      },
-      {
-        symbol,
-        side: 'Sell',
-        entry_time: new Date(now - 1000 * 60 * 60 * 24 * 10).toISOString(),
-        entry_price: 2498.6,
-        exit_time: new Date(now - 1000 * 60 * 60 * 24 * 4).toISOString(),
-        exit_price: 2587.9,
-        quantity: request.quantity ?? 10,
-        pnl: 871.4,
-        commission: 18.2,
-      },
-    ],
-    equity_curve: Array.from({ length: 12 }, (_, index) => ({
-      time: new Date(now - (11 - index) * 1000 * 60 * 60 * 24 * 7).toISOString(),
-      equity: baseEquity + index * 1100 + (index % 3 === 0 ? -320 : 0),
-      drawdown: index % 3 === 0 ? 0.022 : 0.0,
-    })),
-    notes: [
-      'Browser-mode mock backtest: using deterministic sample historical bars.',
-      'In the desktop app, this runs against cached or live Yahoo Finance OHLCV data.',
-    ],
-  };
-}
-
 function buildMockHistoricalData(symbol: string, timeframe = '1d', limit = 100): OHLCVDto[] {
   const now = Date.now();
   const stepMs = timeframe.endsWith('m')
@@ -714,6 +604,8 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   if (mlResult !== undefined) return mlResult as any;
   const runResult = handleRunMock(cmd, args, mockLive.armed && !mockLive.halted);
   if (runResult) return runResult.value as any;
+  const strategyResult = handleStrategyMock(cmd, args);
+  if (strategyResult) return strategyResult.value as any;
   if (cmd === 'list_automations') return [...mockAutomations] as any;
   if (cmd === 'create_automation') {
     const req = args?.request as CreateAutomationDto;
@@ -1100,59 +992,6 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
       finished_at: new Date().toISOString(),
     } as NotebookCellExecutionDto as any;
   }
-  if (cmd === 'list_strategy_files') return [...mockStrategyFiles] as any;
-  if (cmd === 'create_strategy_file') {
-    const path = args?.path as string;
-    const name = path.split('/').pop() ?? 'strategy.py';
-    const content = (args?.content as string | undefined) ?? DEFAULT_STRATEGY_TEMPLATE;
-    const created: StrategyFileDto = { name, path, content };
-    mockStrategyFiles = [...mockStrategyFiles.filter((file) => file.path !== path), created];
-    ledgerPut('strategy', path, content, 'user', `Created ${name}`);
-    recordMockActivity('user', 'strategy.create', 'strategy', path, `Created ${name}`);
-    return created as any;
-  }
-  if (cmd === 'save_strategy_file') {
-    const path = args?.path as string;
-    const name = path.split('/').pop() ?? 'strategy.py';
-    const content = args?.content as string;
-    const saved: StrategyFileDto = { name, path, content };
-    const existing = mockStrategyFiles.findIndex((file) => file.path === path);
-    if (existing >= 0) {
-      mockStrategyFiles = mockStrategyFiles.map((file, index) => index === existing ? saved : file);
-    } else {
-      mockStrategyFiles = [...mockStrategyFiles, saved];
-    }
-    ledgerPut('strategy', path, content, 'user', `Saved ${name}`);
-    recordMockActivity('user', 'strategy.save', 'strategy', path, `Saved ${name}`);
-    return saved as any;
-  }
-  if (cmd === 'delete_strategy_file') {
-    const path = args?.path as string;
-    const before = mockStrategyFiles.length;
-    mockStrategyFiles = mockStrategyFiles.filter((file) => file.path !== path);
-    if (before !== mockStrategyFiles.length) ledgerTombstone('strategy', path, 'user', `Deleted ${path}`);
-    if (before !== mockStrategyFiles.length) recordMockActivity('user', 'strategy.delete', 'strategy', path, `Deleted ${path}`);
-    return (before !== mockStrategyFiles.length) as any;
-  }
-  if (cmd === 'run_strategy_file') {
-    const path = args?.path as string;
-    const name = path.split('/').pop() ?? 'strategy.py';
-    return {
-      success: true,
-      output: [
-        `Initializing strategy ${name}`,
-        'Strategy initialized',
-        `Strategy ${name} stopped`,
-      ],
-      error: null,
-      exit_code: 0,
-      started_at: new Date().toISOString(),
-      finished_at: new Date().toISOString(),
-    } as StrategyExecutionResultDto as any;
-  }
-  if (cmd === 'run_strategy_backtest') {
-    return buildMockBacktestResult(args?.request as StrategyBacktestRequestDto) as any;
-  }
   if (cmd === 'add_alert') {
     const id = args?.id as string;
     const rule = args?.ruleJson as string;
@@ -1452,7 +1291,14 @@ export async function runNotebookCell(request: NotebookRunRequestDto): Promise<N
 export async function listStrategyFiles(): Promise<StrategyFileDto[]> { return invoke<StrategyFileDto[]>('list_strategy_files'); }
 export async function createStrategyFile(path: string, content?: string): Promise<StrategyFileDto> { return invoke<StrategyFileDto>('create_strategy_file', { path, content }); }
 export async function saveStrategyFile(path: string, content: string): Promise<StrategyFileDto> { return invoke<StrategyFileDto>('save_strategy_file', { path, content }); }
+/** Refused while the strategy has a running session. The history stays, so it can be restored. */
 export async function deleteStrategyFile(path: string): Promise<boolean> { return invoke<boolean>('delete_strategy_file', { path }); }
+/** Rename within the strategy's folder, keeping its history. Refused while it has a running session. */
+export async function renameStrategyFile(path: string, newName: string): Promise<StrategyFileDto> { return invoke<StrategyFileDto>('rename_strategy_file', { path, newName }); }
+/** Bring a version from anywhere in the strategy's history, earlier names included, back as its newest. */
+export async function restoreStrategyVersion(path: string, fromPath: string, version: number): Promise<VersionDto> { return invoke<VersionDto>('restore_strategy_version', { path, fromPath, version }); }
+/** What the ledger and the activity log hold about one strategy. */
+export async function strategyRecord(path: string): Promise<StrategyRecordDto> { return invoke<StrategyRecordDto>('strategy_record', { path }); }
 export async function runStrategyFile(path: string, params?: Record<string, unknown>): Promise<StrategyExecutionResultDto> { return invoke<StrategyExecutionResultDto>('run_strategy_file', { path, paramsJson: JSON.stringify(params ?? {}) }); }
 export async function runStrategyBacktest(request: StrategyBacktestRequestDto): Promise<StrategyBacktestResultDto> { return invoke<StrategyBacktestResultDto>('run_strategy_backtest', { request }); }
 export async function addAlert(i: string, r: string): Promise<void> { return invoke<void>('add_alert', { id: i, ruleJson: r }); }
@@ -1696,13 +1542,7 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
   const hooks = ((window as unknown as { __apexMock?: Record<string, unknown> }).__apexMock ??= {});
   // Make the next vault unlock fail (the failure is recorded as an ok=false activity entry). The passphrase "wrong-passphrase" also fails.
   hooks.failNextVaultUnlock = () => { failNextVaultUnlock = true; };
-  hooks.createStrategyAsCopilot = (name = 'copilot_strategy.py') => {
-    const path = `strategies/${name}`;
-    mockStrategyFiles = [...mockStrategyFiles.filter((f) => f.path !== path), { name, path, content: DEFAULT_STRATEGY_TEMPLATE }];
-    ledgerPut('strategy', path, DEFAULT_STRATEGY_TEMPLATE, 'copilot', `Saved ${name}`);
-    recordMockActivity('copilot', 'strategy.save', 'strategy', path, `Saved ${name}`);
-    return path;
-  };
+  hooks.createStrategyAsCopilot = (name = 'copilot_strategy.py') => writeStrategyAsCopilot(name);
   hooks.createAutomationAsCopilot = (name = 'Copilot automation', modelId = '') => {
     const id = `auto_${mockAutomations.length + 1}`;
     mockAutomations.push({
@@ -1713,7 +1553,6 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
     recordMockActivity('copilot', 'automation.create', 'automation', id, `Created automation ${name}`);
     return id;
   };
-  // Act as the Copilot rewriting a strategy file with specific content (the IDE's reload / conflict paths).
   // Orders that reach an outcome on their own, as a broker's would.
   const outcome = (symbol: string, status: 'Filled' | 'Rejected', reason: string | null) => {
     const now = new Date().toISOString();
@@ -1731,16 +1570,7 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
   hooks.setMockConfirmationTtl = (secs: number) => { mockConfirmationTtlSecs = secs; };
   hooks.rejectOrder = (symbol: string, reason: string) => outcome(symbol, 'Rejected', reason);
   hooks.fillOrder = (symbol: string) => outcome(symbol, 'Filled', null);
-  hooks.writeStrategyAsCopilot = (name: string, content: string) => {
-    const path = `strategies/${name}`;
-    const next = { name, path, content };
-    mockStrategyFiles = mockStrategyFiles.some((f) => f.path === path)
-      ? mockStrategyFiles.map((f) => (f.path === path ? next : f))
-      : [...mockStrategyFiles, next];
-    ledgerPut('strategy', path, content, 'copilot', `Saved ${name}`);
-    recordMockActivity('copilot', 'strategy.save', 'strategy', path, `Saved ${name}`);
-    return path;
-  };
+  hooks.writeStrategyAsCopilot = (name: string, content: string) => writeStrategyAsCopilot(name, content);
   // Shorting specs: replace the mock positions, and say whether a broker can hold short positions.
   // Place a paper order as a given source (automation / strategy / copilot / manual): the same path the order ticket uses.
   hooks.placeOrderAs = (tag: string | null, overrides: Partial<NewOrderRequestDto> = {}) =>

@@ -3,12 +3,12 @@ import { ledgerHistory, ledgerRestore } from '../../lib/tauri';
 import type { ArtifactKind, VersionDto, VersionedKind } from '../../lib/types';
 import { useArtifactStore } from '../../stores/artifactStore';
 import { relativeTime } from '../ml/modelUtils';
+import { Button } from '../ui/button';
 import { KIND_LABEL, latestRestorable } from './auditUtils';
 import { useDeletedObjects } from './useLedger';
 import { VersionHistory } from './VersionHistory';
 
 const ARTIFACT_KINDS: VersionedKind[] = ['strategy', 'model', 'automation', 'dataset'];
-const btnCls = 'border border-[var(--border-color)] bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-text-secondary hover:text-text-primary hover:border-accent disabled:cursor-not-allowed disabled:opacity-40';
 
 interface Props {
   kind: VersionedKind;
@@ -47,22 +47,24 @@ export const DeletedObjects: React.FC<Props> = ({ kind, onRestored, className })
   };
 
   return (
-    <div className={className ?? 'text-[11px]'} data-testid={`audit-deleted-${kind}`}>
-      <button type="button" className={btnCls} aria-pressed={shown} onClick={() => setShown((s) => !s)} data-testid={`audit-show-deleted-${kind}`}>
+    <div className={className ?? 'text-xs'} data-testid={`audit-deleted-${kind}`}>
+      <Button size="compact" variant="ghost" className="text-xs" aria-pressed={shown} onClick={() => setShown((s) => !s)} data-testid={`audit-show-deleted-${kind}`}>
         {shown ? 'Hide deleted' : 'Show deleted'}
-      </button>
+      </Button>
       {shown && (
-        <div className="mt-1 space-y-1" data-testid={`audit-deleted-list-${kind}`}>
-          {(error || problem) && <div className="text-bear" role="alert" data-testid={`audit-deleted-error-${kind}`}>{problem ?? error}</div>}
-          {objects.length === 0 && !error && <div className="text-text-muted" data-testid={`audit-deleted-empty-${kind}`}>No deleted {KIND_LABEL[kind]}s. A deleted one keeps its history and shows up here.</div>}
+        <div className="mt-1 flex flex-col divide-y divide-border" data-testid={`audit-deleted-list-${kind}`}>
+          {(error || problem) && <div className="py-1 text-danger" role="alert" data-testid={`audit-deleted-error-${kind}`}>{problem ?? error}</div>}
+          {objects.length === 0 && !error && <div className="py-1 text-text-2" data-testid={`audit-deleted-empty-${kind}`}>No deleted {KIND_LABEL[kind]}s. A deleted one keeps its history and shows up here.</div>}
           {objects.map((o) => (
-            <div key={o.object_id} className="flex flex-wrap items-center gap-2 border border-dashed border-[var(--border-color)] bg-surface-0 px-2 py-1" data-testid={`audit-deleted-item-${kind}`} data-object-id={o.object_id}>
-              <span className="min-w-0 flex-1 truncate font-mono text-text-secondary line-through" title={o.object_id}>{o.object_id}</span>
-              <span className="font-mono text-[10px] text-text-muted">deleted {relativeTime(o.updated_at)}, {o.versions} versions</span>
-              <button type="button" className={btnCls} onClick={() => setHistoryId(o.object_id)} data-testid={`audit-history-open-${kind}-${o.object_id}`} title="Every version is kept and can be brought back">History</button>
-              <button type="button" className={btnCls} disabled={busyId === o.object_id} onClick={() => void restore(o.object_id)} data-testid={`audit-restore-deleted-${kind}-${o.object_id}`}>
-                Restore
-              </button>
+            <div key={o.object_id} className="flex flex-col gap-1 py-2" data-testid={`audit-deleted-item-${kind}`} data-object-id={o.object_id}>
+              <span className="min-w-0 break-all font-mono text-text-2 line-through">{o.object_id}</span>
+              <span className="text-text-3">deleted {relativeTime(o.updated_at)}, {o.versions} versions</span>
+              <div className="flex flex-wrap gap-2">
+                <Button size="compact" variant="ghost" className="px-2 text-xs" onClick={() => setHistoryId(o.object_id)} data-testid={`audit-history-open-${kind}-${o.object_id}`} title="Every version is kept and can be brought back">History</Button>
+                <Button size="compact" className="px-2 text-xs" disabled={busyId === o.object_id} onClick={() => void restore(o.object_id)} data-testid={`audit-restore-deleted-${kind}-${o.object_id}`}>
+                  Restore
+                </Button>
+              </div>
             </div>
           ))}
         </div>

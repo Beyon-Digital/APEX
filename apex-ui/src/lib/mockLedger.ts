@@ -159,6 +159,7 @@ export function ledgerObjectList(kind: VersionedKind, includeDeleted: boolean): 
     if (deleted && !includeDeleted) return;
     out.push({
       kind, object_id: head.object_id, head_version: head.version, deleted, versions: list.length,
+      renamed_to: deleted && head.summary.startsWith('Renamed to ') ? head.summary.slice('Renamed to '.length) : undefined,
       created_at: list[0].ts, updated_at: head.ts,
     });
   });

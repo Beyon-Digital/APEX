@@ -116,7 +116,10 @@ test.describe('Strategy IDE follows the Copilot', () => {
 
   test('the Backtest strategy list refreshes', async ({ page }) => {
     await page.goto('/');
-    await page.getByTestId('tab-backtest').click();
+    // The chooser is on the backtest tile; the strategy page chooses with its file list.
+    await page.getByTestId('view-mode-toggle').click();
+    await page.getByTestId('tiles-add-menu').click();
+    await page.getByTestId('tiles-add-backtest').click();
     const select = page.getByTestId('backtest-strategy-select');
     await expect(select.locator('option')).toHaveCount(1);
     await copilot(page, 'createStrategyAsCopilot', 'bt_new.py');
