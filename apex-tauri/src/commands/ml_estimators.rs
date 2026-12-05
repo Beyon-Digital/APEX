@@ -300,7 +300,7 @@ pub(crate) async fn run_python_module(
     let mut command = Command::new(&python);
     python_runtime::apply_python_env(&mut command, runtime_paths, &python)?;
     // These are shipped modules given data only: nothing in the work folder is imported.
-    python_runtime::import_only_shipped(&mut command, runtime_paths);
+    python_runtime::import_only_shipped(&mut command);
     command
         .current_dir(runtime_paths.work_root())
         .env("PYTHONIOENCODING", "utf-8")

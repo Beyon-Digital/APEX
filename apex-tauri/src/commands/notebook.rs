@@ -217,7 +217,7 @@ pub(crate) async fn execute_script(
     let mut command = Command::new(&python);
     apply_python_env(&mut command, runtime_paths, &python)?;
     if imports == Imports::ShippedOnly {
-        python_runtime::import_only_shipped(&mut command, runtime_paths);
+        python_runtime::import_only_shipped(&mut command);
     }
 
     let output = command

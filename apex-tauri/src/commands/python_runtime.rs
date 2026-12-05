@@ -215,14 +215,19 @@ pub fn repo_root() -> Result<PathBuf, String> {
 /// Copilot can write there is not imported, by its own name or in place of a shipped module. Call
 /// after [`apply_python_env`] and before `-m` or `-c`. An interpreter too old to know `-P` (before
 /// 3.11) refuses to start rather than ignore it.
-pub fn import_only_shipped(command: &mut Command, runtime_paths: &RuntimePaths) {
+pub fn import_only_shipped(command: &mut Command) {
     command.arg("-P");
+    let set = command
+        .as_std()
+        .get_envs()
+        .find(|(name, _)| *name == "PYTHONPATH")
+        .and_then(|(_, value)| value.map(OsString::from));
     // A relative (or empty) PYTHONPATH entry would put the current folder straight back.
-    let inherited = std::env::var_os("PYTHONPATH").unwrap_or_default();
-    let paths = std::iter::once(runtime_paths.python_root().to_path_buf())
-        .chain(std::env::split_paths(&inherited).filter(|p| p.is_absolute()));
-    if let Ok(joined) = std::env::join_paths(paths) {
-        command.env("PYTHONPATH", joined);
+    if let Some(set) = set {
+        let absolute = std::env::split_paths(&set).filter(|path| path.is_absolute());
+        if let Ok(joined) = std::env::join_paths(absolute) {
+            command.env("PYTHONPATH", joined);
+        }
     }
 }
 
@@ -749,6 +754,24 @@ mod tests {
             .get_envs()
             .find(|(key, _)| *key == name)
             .map(|(_, value)| value.map(OsString::from))
+    }
+
+    #[test]
+    fn an_isolated_run_drops_the_entries_that_lead_back_to_the_current_folder() {
+        let sources = std::env::temp_dir().join("apex-python");
+        let mut command = tokio::process::Command::new("unused");
+        let set = std::env::join_paths([sources.as_path(), Path::new("."), Path::new("")])
+            .expect("a path list");
+        command.env("PYTHONPATH", set);
+
+        import_only_shipped(&mut command);
+
+        assert_eq!(
+            env_of(&command, "PYTHONPATH"),
+            Some(Some(sources.into_os_string())),
+            "only the absolute entry"
+        );
+        assert!(command.as_std().get_args().any(|arg| arg == "-P"));
     }
 
     #[test]

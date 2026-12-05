@@ -79,6 +79,9 @@ The other approvals (live orders and the rest) are unchanged: they still have no
   another file of the work folder that the Copilot has changed, including one imported late by a
   session that is already running.
 - Models and automations that already existed are not re-approved.
+- Not about Python, found on the way: in Agent mode, restoring a *model* version is not treated as a
+  live action, even when a live automation that is on names the model (bringing back a deleted one
+  lets that automation score and trade again).
 - `-P` needs Python 3.11 or newer, which APEX already requires; an older interpreter fails to
   start rather than run without it.
 
