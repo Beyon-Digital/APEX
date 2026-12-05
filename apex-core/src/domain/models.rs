@@ -112,7 +112,8 @@ pub struct Order {
     pub rejection_reason: Option<String>,
 }
 
-/// A trading position
+/// A trading position. A broker's position is identified by its symbol, exchange and product:
+/// brokers such as Zerodha keep a separate position for each product.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Position {
     pub symbol: Symbol,
@@ -122,6 +123,48 @@ pub struct Position {
     pub pnl: f64,
     pub pnl_pct: f64,
     pub broker_id: String,
+    /// Margin product the position is held in, e.g. Zerodha's "CNC", "MIS" or "NRML". `None` for
+    /// brokers without products.
+    #[serde(default)]
+    pub product: Option<String>,
+    /// Exchange segment, e.g. "NSE" or "NFO", when the broker names one.
+    #[serde(default)]
+    pub exchange: Option<String>,
+}
+
+/// A request to close all or part of one position, never to open or reverse one. `side` is the
+/// side of the position as the person saw it; the order goes out on the other side.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PositionClose {
+    pub symbol: Symbol,
+    pub exchange: Option<String>,
+    pub product: Option<String>,
+    pub side: OrderSide,
+    pub quantity: f64,
+}
+
+impl PositionClose {
+    /// The side a close of this position goes out on.
+    pub fn order_side(&self) -> OrderSide {
+        match self.side {
+            OrderSide::Buy => OrderSide::Sell,
+            OrderSide::Sell => OrderSide::Buy,
+        }
+    }
+
+    /// The market order that closes this much, carrying `params` from the broker's adapter.
+    pub fn order(&self, params: Option<BrokerOrderParams>) -> NewOrderRequest {
+        NewOrderRequest {
+            symbol: self.symbol.clone(),
+            side: self.order_side(),
+            order_type: OrderType::Market,
+            quantity: self.quantity,
+            price: None,
+            stop_price: None,
+            tag: Some("close".into()),
+            broker_params: params,
+        }
+    }
 }
 
 /// A news item from any feed

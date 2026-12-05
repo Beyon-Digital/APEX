@@ -18,7 +18,7 @@ Rules that hold throughout:
 | Phase 1: adapter capabilities, registry, instrument search | draft, CI green | #22 |
 | Phase 1: routing, remaining primitives, unified event stream, engine API | not started | |
 | Phase 2: Trade (grid, blotter, positions, order ticket) | draft | #27 |
-| Backend for safe position closing (product and exchange on positions, reduce-only close) | next, safety gap found in #27 | |
+| Backend for safe position closing (product and exchange on positions, reduce-only close) | in progress, safety gap found in #27 | `fix/safe-position-close` |
 | Phase 2: rest of Trade, Build, Run, Research, Monitor, onboarding, Copilot streaming | not started | |
 | Phase P: bundled Python, resource layout, OS log folder | draft, CI green | #19 |
 | Phase P: ML pack, signing, notarisation, updater, macOS and Windows CI | not started; signing and updater need the owner | |
@@ -28,12 +28,13 @@ Rules that hold throughout:
 | Phase 3: order manager made authoritative, ledger import | not started; needs a shadow period on real use first | |
 | Phase 4: headless engine | not started | |
 | Phase 5: instrument master, market data core, benchmarks | draft; default idle strategy misses the latency target | #25 |
-| Phase 6: plugin SDK, sandboxed host, signing and catalog | in progress | `feat/phase6-plugin-sdk` |
+| Phase 6: plugin SDK, sandboxed host, signing and catalog | draft | #28 |
+| Phase 6: streams, login sessions, app wiring and install screens, Zerodha port | not started | |
 | Phase 7: data platform | not started | |
-| Phase 8: simulation and backtest v2 | not started | |
+| Phase 8: simulator core | in progress | `feat/phase8-sim` |
 | Phase 9: ecosystem services, colocated gateway | later, needs the owner | |
 
-`integration/studio` is a local branch combining #19 to #27; only the changelog conflicted. Work that depends on several open pull requests starts from it. #25 to #27 target `integration/base-1` (a snapshot of #19 to #24), so CI does not run on them.
+`integration/studio` is a local branch combining #19 to #28; only the changelog conflicted. From a clean build it passes format, lint and 1,359 Rust tests (6 ignored). Work that depends on several open pull requests starts from it. #25 to #27 target `integration/base-1` (a snapshot of #19 to #24) and #28 targets `integration/base-2` (that plus #25), so CI does not run on them.
 
 Suggested merge order: #19, #20, #22, #21, #23, #24, then point #25 to #27 at `main` and merge them, resolving the changelog each time.
 

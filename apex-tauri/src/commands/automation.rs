@@ -19,7 +19,7 @@ use tauri::{AppHandle, Manager, State};
 use apex_core::application::automation::{
     with_actor, AutomationEngine, AutomationRule, RuleChange, RuleVersionHook,
 };
-use apex_core::domain::models::{NewOrderRequest, OrderSide, OrderType, Position, Symbol};
+use apex_core::domain::models::{NewOrderRequest, OrderSide, OrderType, Symbol};
 
 use crate::commands::signal_policy::{self, Plan};
 use crate::commands::{ml::ModelRegistry, python_runtime::RuntimePaths};
@@ -341,19 +341,8 @@ pub async fn set_automation_short(
 /// Rules do not fire for this long after launch.
 const STARTUP_GRACE: std::time::Duration = std::time::Duration::from_secs(45);
 
-/// The rule's signed position at its broker: positive when long, negative when short.
-/// A short is held as a `Sell`-side position, so this reads both paper and live brokers.
-fn signed_position(position: Option<&Position>) -> f64 {
-    match position {
-        Some(p) if p.quantity > 0.0 && p.quantity.is_finite() => match p.side {
-            OrderSide::Buy => p.quantity,
-            OrderSide::Sell => -p.quantity,
-        },
-        _ => 0.0,
-    }
-}
-
-/// The rule's signed position, read from the broker itself for a live account.
+/// The rule's signed position at its broker, added up across products: positive when long,
+/// negative when short. A live account is read from the broker itself.
 ///
 /// The cached position can be stale: a fill is stored before the position refresh finishes
 /// (and that refresh can fail), and the user can square off in the broker's own app. A
@@ -369,7 +358,7 @@ async fn current_signed_position(
             format!("blocked: could not read the {broker_id} position ({e}); no order was sent")
         })?;
     }
-    Ok(signed_position(otm.position(broker_id, symbol).as_ref()))
+    Ok(otm.signed_quantity(broker_id, symbol))
 }
 
 /// Shares of `symbol` held as delivery (demat) at a live broker. Brokers such as Zerodha keep
@@ -897,30 +886,7 @@ pub fn restore_automation(
 mod tests {
     use super::*;
     use crate::commands::signal_policy::Intent;
-
-    fn position(side: OrderSide, quantity: f64) -> Position {
-        Position {
-            symbol: Symbol("AAPL".into()),
-            quantity,
-            avg_price: 100.0,
-            side,
-            pnl: 0.0,
-            pnl_pct: 0.0,
-            broker_id: "paper".into(),
-        }
-    }
-
-    #[test]
-    fn short_positions_are_negative_and_long_positions_positive() {
-        assert_eq!(signed_position(None), 0.0);
-        assert_eq!(signed_position(Some(&position(OrderSide::Buy, 7.0))), 7.0);
-        assert_eq!(signed_position(Some(&position(OrderSide::Sell, 7.0))), -7.0);
-        assert_eq!(signed_position(Some(&position(OrderSide::Sell, 0.0))), 0.0);
-        assert_eq!(
-            signed_position(Some(&position(OrderSide::Buy, f64::NAN))),
-            0.0
-        );
-    }
+    use apex_core::domain::models::Position;
 
     #[test]
     fn create_request_without_allow_short_defaults_to_false() {
@@ -1009,6 +975,8 @@ mod tests {
             pnl: 0.0,
             pnl_pct: 0.0,
             broker_id: "zerodha".into(),
+            product: None,
+            exchange: None,
         }
     }
 
@@ -1142,10 +1110,7 @@ mod tests {
         // The fill that closed the short is stored, but the position refresh has not landed:
         // the cache still says short 10.
         otm.reconcile_positions("zerodha").await.unwrap();
-        assert_eq!(
-            signed_position(otm.position("zerodha", "RELIANCE.NS").as_ref()),
-            -10.0
-        );
+        assert_eq!(otm.signed_quantity("zerodha", "RELIANCE.NS"), -10.0);
         // The broker is in fact flat now.
         *broker.positions.lock().unwrap() = Ok(Vec::new());
 
@@ -1157,6 +1122,21 @@ mod tests {
         // cover BUY that would open a long.
         let plan = plan_rule_order(&rule("zerodha", true), Target::Flat, held, false, true);
         assert!(matches!(plan, Plan::NoOp(_)), "{plan:?}");
+    }
+
+    #[tokio::test]
+    async fn a_rule_sees_what_is_held_across_products() {
+        let mut delivery = pos(OrderSide::Buy, 10.0);
+        delivery.product = Some("CNC".into());
+        let mut intraday = pos(OrderSide::Sell, 4.0);
+        intraday.product = Some("MIS".into());
+        let otm = otm_with("zerodha", Scripted::new(vec![delivery, intraday]));
+        assert_eq!(
+            current_signed_position(&otm, "zerodha", "RELIANCE.NS")
+                .await
+                .unwrap(),
+            6.0
+        );
     }
 
     #[tokio::test]

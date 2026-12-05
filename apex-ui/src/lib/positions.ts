@@ -1,8 +1,7 @@
 import { getPositions } from './tauri';
 import { useOrderStore } from '../stores/orderStore';
-import type { PositionDto } from './types';
 
-export const positionKey = (position: Pick<PositionDto, 'broker_id' | 'symbol'>) => `${position.broker_id}:${position.symbol}`;
+export { positionKey } from './orders';
 
 /** Read positions into the store, keeping what is there and saying why when the read fails. */
 export async function refreshPositions(): Promise<void> {

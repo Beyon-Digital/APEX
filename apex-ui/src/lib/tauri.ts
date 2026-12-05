@@ -1,4 +1,4 @@
-import type { QuoteDto, OrderDto, PositionDto, NewOrderRequestDto, RiskStatusDto, MLModelDto, MLTrainingRequestDto, MLTrainingResultDto, SystemHealthDto, AdapterHealthDto, AlertRuleDto, StrategyFileDto, StrategyExecutionResultDto, StrategyBacktestRequestDto, StrategyBacktestResultDto, AccountBalanceDto, BrokerConnectionDto, AppSettingsDto, AppSettingsUpdateDto, NotebookCellExecutionDto, NotebookDocumentDto, NotebookRunRequestDto, NotebookSummaryDto, OHLCVDto, NewsItemDto, NewsFeedDto, OrderBookDto, GraphDto, ScanOutputDto, ScanRequestDto, CopilotMessageDto, CopilotReplyDto, IndicatorResultDto, QuantStatsDto, RegressionDto, ModelSignalDto, AutomationDto, CreateAutomationDto, StrategySessionInfoDto, ChatGptStatusDto, ChatGptModelDto, SymbolFeedDto, VaultStatusDto, AdapterSchemaDto, AdapterConfigDto, SaveAdapterConfigRequest, AdapterTestResultDto, EnvImportResultDto, LiveStatusDto, OrderPreviewDto, KillSwitchResultDto, SymbolSearchResultDto, AdapterCapabilities, ActivityDto, BuildDatasetRequestDto, DatasetInfoDto, DatasetPreviewDto, FeatureDefDto, ModelDetailDto, ModelSignalHistoryDto, ExpressionCheckDto, SymbolDataDto, AlgorithmDto, EstimatorFileDto, RecipeDto, RecipeCheckDto, BuildingBlocksDto, VersionedKind, VersionDto, VersionContentDto, VersionedObjectDto, LedgerVerifyDto, LedgerStatusDto, OrderEventDto, OrderSourceDto } from './types';
+import type { QuoteDto, OrderDto, PositionDto, NewOrderRequestDto, RiskStatusDto, MLModelDto, MLTrainingRequestDto, MLTrainingResultDto, SystemHealthDto, AdapterHealthDto, AlertRuleDto, StrategyFileDto, StrategyExecutionResultDto, StrategyBacktestRequestDto, StrategyBacktestResultDto, AccountBalanceDto, BrokerConnectionDto, AppSettingsDto, AppSettingsUpdateDto, NotebookCellExecutionDto, NotebookDocumentDto, NotebookRunRequestDto, NotebookSummaryDto, OHLCVDto, NewsItemDto, NewsFeedDto, OrderBookDto, GraphDto, ScanOutputDto, ScanRequestDto, CopilotMessageDto, CopilotReplyDto, IndicatorResultDto, QuantStatsDto, RegressionDto, ModelSignalDto, AutomationDto, CreateAutomationDto, StrategySessionInfoDto, ChatGptStatusDto, ChatGptModelDto, SymbolFeedDto, VaultStatusDto, AdapterSchemaDto, AdapterConfigDto, SaveAdapterConfigRequest, AdapterTestResultDto, EnvImportResultDto, LiveStatusDto, OrderPreviewDto, ClosePositionRequestDto, ClosePreviewDto, KillSwitchResultDto, SymbolSearchResultDto, AdapterCapabilities, ActivityDto, BuildDatasetRequestDto, DatasetInfoDto, DatasetPreviewDto, FeatureDefDto, ModelDetailDto, ModelSignalHistoryDto, ExpressionCheckDto, SymbolDataDto, AlgorithmDto, EstimatorFileDto, RecipeDto, RecipeCheckDto, BuildingBlocksDto, VersionedKind, VersionDto, VersionContentDto, VersionedObjectDto, LedgerVerifyDto, LedgerStatusDto, OrderEventDto, OrderSourceDto } from './types';
 import { handleMlMock, recordMockActivity } from './mockMl';
 import { isSecretKey, ledgerHead, ledgerOrderEvent, ledgerPut, ledgerTombstone, redactConfig, redactUserinfo, REDACTED, registerLedgerApplier } from './mockLedger';
 
@@ -110,6 +110,63 @@ const mockOrderListeners = new Set<(order: OrderDto) => void>();
 const emitMockOrder = (order: OrderDto) => mockOrderListeners.forEach((listener) => listener({ ...order }));
 const isWorking = (status: string) => ['Pending', 'Open', 'PartiallyFilled'].includes(status);
 const MOCK_ORDER_TYPE: Record<string, string> = { market: 'Market', limit: 'Limit', stop: 'Stop', stop_limit: 'StopLimit', stoplimit: 'StopLimit' };
+/** The margin product of mock orders that carry one, as a broker with products lists them. */
+const mockOrderProducts = new Map<string, string>();
+const MOCK_CLOSABLE_PRODUCTS = ['CNC', 'MIS', 'NRML', 'MTF'];
+/** The exchange an APEX symbol names at Zerodha. */
+const mockExchange = (symbol: string) => (symbol.endsWith('.BO') ? 'BSE' : symbol.includes(':') ? symbol.split(':')[0] : 'NSE');
+/** The row an order falls into: Zerodha keeps one for each product, delivery or carry by default. */
+function mockRowOf(r: NewOrderRequestDto): { product: string | null; exchange: string | null } {
+  if (r.broker_id !== 'zerodha') return { product: null, exchange: null };
+  const exchange = mockExchange(r.symbol);
+  return { exchange, product: r.product?.toUpperCase() ?? (exchange === 'NSE' || exchange === 'BSE' ? 'CNC' : 'NRML') };
+}
+const mockCloseFingerprint = (r: ClosePositionRequestDto) => ['close-position', r.broker_id, r.symbol, r.exchange, r.product, r.side.toLowerCase(), r.quantity].join('|');
+/** The order a close goes out as. */
+const mockCloseOrder = (r: ClosePositionRequestDto): NewOrderRequestDto => ({
+  broker_id: r.broker_id, symbol: r.symbol, side: r.side.toLowerCase() === 'sell' ? 'buy' : 'sell', order_type: 'market',
+  quantity: r.quantity, price: null, stop_price: null, tag: 'close', product: r.product,
+});
+/** What stands in the way of sending a live order, as a preview lists it. */
+function mockWarnings(brokerId: string, quantity: number): string[] {
+  const warnings: string[] = [];
+  if (brokerId === 'paper') return warnings;
+  if (!mockLive.armed) warnings.push('Live trading is not armed.');
+  if (quantity > mockLive.max_qty_per_order) warnings.push(`Quantity exceeds the live per-order limit of ${mockLive.max_qty_per_order}.`);
+  if (mockLive.orders_today >= mockLive.max_orders_per_day) warnings.push('Daily live order limit reached.');
+  if (mockLive.halted) warnings.push('Trading is halted by the risk engine.');
+  return warnings;
+}
+/** The desktop app's reduce-only check, against the mock broker's books. Throws what it would refuse. */
+function mockCheckClose(r: ClosePositionRequestDto): { held: number; working: number } {
+  if (!(Number.isFinite(r.quantity) && r.quantity > 0)) throw new Error('Enter a quantity above zero; nothing was sent');
+  const label = r.product ? `${r.symbol} ${r.product}` : r.symbol;
+  const row = mockPositions.find((p) => p.broker_id === r.broker_id && p.symbol === r.symbol && p.quantity !== 0
+    && (p.product ?? null) === r.product && (p.exchange ?? null) === r.exchange);
+  if (!row) throw new Error(`The ${label} position is no longer open at ${r.broker_id}; nothing was sent`);
+  const direction = (side: string) => (side.toLowerCase() === 'sell' ? 'short' : 'long');
+  if (direction(row.side) !== direction(r.side)) throw new Error(`The ${label} position is now ${direction(row.side)}, not ${direction(r.side)}; nothing was sent`);
+  if (r.broker_id === 'zerodha') {
+    if (!r.product) throw new Error(`Zerodha did not name the product of ${r.symbol}; close it in Kite`);
+    if (!MOCK_CLOSABLE_PRODUCTS.includes(r.product)) throw new Error(`${r.symbol} is held as ${r.product}, which a plain order cannot close; exit it in Kite`);
+    if (r.exchange !== mockExchange(r.symbol)) throw new Error(`APEX cannot tell which exchange ${r.symbol} trades on; close it in Kite`);
+  }
+  const closing = mockCloseOrder(r).side;
+  const claims = mockOrders.filter((o) => {
+    const sentAs = mockOrderProducts.get(o.id);
+    return o.broker_id === r.broker_id && o.symbol === r.symbol && o.side.toLowerCase() === closing && isWorking(o.status)
+      && (!sentAs || !r.product || sentAs === r.product);
+  });
+  const held = Math.abs(row.quantity);
+  const working = claims.reduce((total, o) => total + Math.max(o.quantity - o.filled_qty, 0), 0);
+  const closable = Math.max(held - working, 0);
+  if (r.quantity > closable) {
+    if (working <= 0) throw new Error(`The ${label} position is ${held}, so ${r.quantity} cannot be closed; nothing was sent`);
+    const doubt = claims.some((o) => o.id.startsWith('unknown-')) ? ` One of them has an unknown outcome: check ${r.broker_id}.` : '';
+    throw new Error(`Only ${closable} of the ${held} in ${label} can be closed: working orders already cover ${working}. Cancel them or close less; nothing was sent.${doubt}`);
+  }
+  return { held, working };
+}
 /** Identifies exactly what was previewed, as the desktop app's live guard does. */
 const mockFingerprint = (r: NewOrderRequestDto) => [r.broker_id, r.symbol, r.side.toLowerCase(), r.order_type.toLowerCase(), r.quantity, r.price, r.stop_price, r.product?.toUpperCase() ?? ''].join('|');
 interface MockFault { error?: string; delayMs?: number; times?: number }
@@ -556,6 +613,72 @@ function cloneNotebook(doc: NotebookDocumentDto): NotebookDocumentDto {
   return JSON.parse(JSON.stringify(doc)) as NotebookDocumentDto;
 }
 
+/** Send an order through the mock's guards, record it and net it. `close` is set for a close, which has a confirmation and a check of its own. */
+function mockSend(req: NewOrderRequestDto, confirmationId: string | undefined, close: ClosePositionRequestDto | null): string {
+  // Audit trail: every state of the order is a new, hash-chained event.
+  const orderId = Math.random().toString();
+  const source = mockOrderSource(req.tag);
+  const actor = SOURCE_ACTOR[source.kind] ?? 'user';
+  // Same shapes as the Rust order stream: `submitted`, `risk_accepted` and `risk_rejected` come before the
+  // broker has an order id (empty order_id, tied to the order by data.request_id); fills carry delta_qty and
+  // avg_price; the live-guard refusals are recorded as a `submitted` and a `risk_rejected` too.
+  const requestId = Math.random().toString(36).slice(2);
+  const isMarket = req.order_type.toLowerCase() === 'market';
+  const early = (event: string, data: Record<string, unknown> = {}) => ledgerOrderEvent('', req.broker_id, event, actor, source, { request_id: requestId, ...data });
+  const audit = (event: string, data: Record<string, unknown> = {}) => ledgerOrderEvent(orderId, req.broker_id, event, actor, source, data);
+  const snapshot = (status: string, filled: number, avg: number) => ({
+    status, filled_qty: filled, avg_price: avg, symbol: req.symbol, side: req.side.toLowerCase(), order_type: req.order_type.toLowerCase(),
+    quantity: req.quantity, price: req.price ?? null, stop_price: req.stop_price ?? null, tag: req.tag ?? null,
+  });
+  early('submitted', { request: { ...req }, live: req.broker_id !== 'paper', confirmed: confirmationId ? true : null });
+  const reject = (message: string, stage = 'live_guard'): never => { early('risk_rejected', { reason: message, stage }); throw new Error(message); };
+  const live = req.broker_id !== 'paper';
+  const blocked = live ? mockBlockReason(req.broker_id) : null;
+  if (blocked) reject(blocked, 'experimental_adapter');
+  if (live) {
+    if (!mockLive.armed) reject('Live trading is not armed. Arm it in the Live panel before sending live orders.');
+    if (req.quantity > mockLive.max_qty_per_order) reject(`Quantity ${req.quantity} exceeds the live per-order limit of ${mockLive.max_qty_per_order}`);
+    // Single use: a confirmation is spent whether or not it matches.
+    const issued = confirmationId ? mockConfirmations.get(confirmationId) : undefined;
+    if (confirmationId) mockConfirmations.delete(confirmationId);
+    const wanted = close ? mockCloseFingerprint(close) : mockFingerprint(req);
+    if (!issued || issued.order !== wanted || issued.expiresAt < Date.now()) reject('Order was not confirmed. Review and confirm it first.');
+  }
+  if (close) {
+    try { mockCheckClose(close); } catch (err) { reject((err as Error).message, 'reduce_only'); }
+  }
+  if (live) {
+    if (mockLive.orders_today >= mockLive.max_orders_per_day) reject(`Daily live order limit reached (${mockLive.max_orders_per_day})`);
+    if (close && mockLive.halted) reject('Risk check failed: Trading is halted by the risk engine.', 'risk');
+    mockLive.orders_today += 1;
+  }
+  early('risk_accepted', { valued_price: req.price ?? 150.2 });
+  audit('broker_ack', { request_id: requestId, broker_order_id: `${req.broker_id}-${orderId.slice(2, 8)}` });
+  if (isMarket) {
+    audit('fill', { ...snapshot('filled', req.quantity, 150.2), delta_qty: req.quantity });
+  } else {
+    audit('status', snapshot('open', 0, 0));
+  }
+  const sideName = req.side.toLowerCase() === 'sell' ? 'Sell' : 'Buy';
+  const order: OrderDto = { id: orderId, symbol: req.symbol, side: sideName, order_type: MOCK_ORDER_TYPE[req.order_type.toLowerCase()] ?? req.order_type, quantity: req.quantity, price: req.price, stop_price: req.stop_price, status: isMarket ? 'Filled' : 'Open', filled_qty: isMarket ? req.quantity : 0, avg_price: isMarket ? 150.2 : 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), broker_id: req.broker_id, source: 'mock' };
+  mockOrders.push(order);
+  if (req.product) mockOrderProducts.set(order.id, req.product.toUpperCase());
+  emitMockOrder(order);
+  if (!isMarket) return order.id;
+
+  // Netted as the desktop app reports positions: a positive quantity and a side; flat ones disappear.
+  const row = close ? { product: close.product, exchange: close.exchange } : mockRowOf(req);
+  const at = mockPositions.findIndex((x) => x.symbol === req.symbol && x.broker_id === req.broker_id && (x.product ?? null) === row.product);
+  const held = at >= 0 ? mockPositions[at] : null;
+  const signed = (held ? (held.side.toLowerCase() === 'sell' ? -held.quantity : held.quantity) : 0)
+    + (sideName === 'Buy' ? Number(req.quantity) : -Number(req.quantity));
+  const next: PositionDto = { symbol: req.symbol, broker_id: req.broker_id, quantity: Math.abs(signed), side: signed < 0 ? 'Sell' : 'Buy', avg_price: held?.avg_price ?? 150.2, pnl: held?.pnl ?? Math.random() * 100, pnl_pct: held?.pnl_pct ?? Math.random(), ...row };
+  if (signed === 0) { if (at >= 0) mockPositions.splice(at, 1); }
+  else if (at >= 0) mockPositions[at] = next;
+  else mockPositions.push(next);
+  return order.id;
+}
+
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (IS_TAURI) {
     const { invoke: tauriInvoke } = await import('@tauri-apps/api/core');
@@ -789,13 +912,7 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
     const blocked = mockBlockReason(req.broker_id);
     if (blocked) throw new Error(blocked);
     const live = req.broker_id !== 'paper';
-    const warnings: string[] = [];
-    if (live) {
-      if (!mockLive.armed) warnings.push('Live trading is not armed.');
-      if (req.quantity > mockLive.max_qty_per_order) warnings.push(`Quantity exceeds the live per-order limit of ${mockLive.max_qty_per_order}.`);
-      if (mockLive.orders_today >= mockLive.max_orders_per_day) warnings.push('Daily live order limit reached.');
-      if (mockLive.halted) warnings.push('Trading is halted by the risk engine.');
-    }
+    const warnings = mockWarnings(req.broker_id, req.quantity);
     const ref = req.price ?? req.stop_price ?? 150.2;
     let confirmation: string | null = null;
     if (live && warnings.length === 0) {
@@ -803,6 +920,20 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
       mockConfirmations.set(confirmation, { order: mockFingerprint(req), expiresAt: Date.now() + mockConfirmationTtlSecs * 1000 });
     }
     return { broker_id: req.broker_id, live, estimated_value: ref * req.quantity, confirmation_id: confirmation, expires_in_secs: confirmation ? mockConfirmationTtlSecs : 0, warnings } as any;
+  }
+  if (cmd === 'preview_close_position') {
+    const req = args?.request as ClosePositionRequestDto;
+    const blocked = mockBlockReason(req.broker_id);
+    if (blocked) throw new Error(blocked);
+    const books = mockCheckClose(req);
+    const live = req.broker_id !== 'paper';
+    const warnings = mockWarnings(req.broker_id, req.quantity);
+    let confirmation: string | null = null;
+    if (live && warnings.length === 0) {
+      confirmation = Math.random().toString(36).slice(2);
+      mockConfirmations.set(confirmation, { order: mockCloseFingerprint(req), expiresAt: Date.now() + mockConfirmationTtlSecs * 1000 });
+    }
+    return { broker_id: req.broker_id, live, estimated_value: 150.2 * req.quantity, confirmation_id: confirmation, expires_in_secs: confirmation ? mockConfirmationTtlSecs : 0, warnings, ...books } as any;
   }
   if (cmd === 'search_symbols') {
     const q = String(args?.query ?? '').trim().toUpperCase();
@@ -815,61 +946,9 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
     const sym = (args as any).symbol;
     return { symbol: sym, bid: 150, ask: 150.5, last: 150.2, open: 149, high: 151, low: 148, volume: 1000, change_pct: 0.5, vwap: 150, updated_at: new Date().toISOString() } as any;
   }
-  if (cmd === 'place_order') {
-    const req = (args?.request as NewOrderRequestDto);
-    // Audit trail: every state of the order is a new, hash-chained event.
-    const orderId = Math.random().toString();
-    const source = mockOrderSource(req.tag);
-    const actor = SOURCE_ACTOR[source.kind] ?? 'user';
-    // Same shapes as the Rust order stream: `submitted`, `risk_accepted` and `risk_rejected` come before the
-    // broker has an order id (empty order_id, tied to the order by data.request_id); fills carry delta_qty and
-    // avg_price; the live-guard refusals are recorded as a `submitted` and a `risk_rejected` too.
-    const requestId = Math.random().toString(36).slice(2);
-    const isMarket = req.order_type.toLowerCase() === 'market';
-    const early = (event: string, data: Record<string, unknown> = {}) => ledgerOrderEvent('', req.broker_id, event, actor, source, { request_id: requestId, ...data });
-    const audit = (event: string, data: Record<string, unknown> = {}) => ledgerOrderEvent(orderId, req.broker_id, event, actor, source, data);
-    const snapshot = (status: string, filled: number, avg: number) => ({
-      status, filled_qty: filled, avg_price: avg, symbol: req.symbol, side: req.side.toLowerCase(), order_type: req.order_type.toLowerCase(),
-      quantity: req.quantity, price: req.price ?? null, stop_price: req.stop_price ?? null, tag: req.tag ?? null,
-    });
-    early('submitted', { request: { ...req }, live: req.broker_id !== 'paper', confirmed: args?.confirmationId ? true : null });
-    if (req.broker_id !== 'paper') {
-      const confirmation = args?.confirmationId as string | undefined;
-      const reject = (message: string, stage = 'live_guard'): never => { early('risk_rejected', { reason: message, stage }); throw new Error(message); };
-      const blocked = mockBlockReason(req.broker_id);
-      if (blocked) reject(blocked, 'experimental_adapter');
-      if (!mockLive.armed) reject('Live trading is not armed. Arm it in the Live panel before sending live orders.');
-      if (req.quantity > mockLive.max_qty_per_order) reject(`Quantity ${req.quantity} exceeds the live per-order limit of ${mockLive.max_qty_per_order}`);
-      // Single use: a confirmation is spent whether or not it matches.
-      const issued = confirmation ? mockConfirmations.get(confirmation) : undefined;
-      if (confirmation) mockConfirmations.delete(confirmation);
-      if (!issued || issued.order !== mockFingerprint(req) || issued.expiresAt < Date.now()) reject('Order was not confirmed. Review and confirm it first.');
-      if (mockLive.orders_today >= mockLive.max_orders_per_day) reject(`Daily live order limit reached (${mockLive.max_orders_per_day})`);
-      mockLive.orders_today += 1;
-    }
-    early('risk_accepted', { valued_price: req.price ?? 150.2 });
-    audit('broker_ack', { request_id: requestId, broker_order_id: `${req.broker_id}-${orderId.slice(2, 8)}` });
-    if (isMarket) {
-      audit('fill', { ...snapshot('filled', req.quantity, 150.2), delta_qty: req.quantity });
-    } else {
-      audit('status', snapshot('open', 0, 0));
-    }
-    const sideName = req.side.toLowerCase() === 'sell' ? 'Sell' : 'Buy';
-    const order: OrderDto = { id: orderId, symbol: req.symbol, side: sideName, order_type: MOCK_ORDER_TYPE[req.order_type.toLowerCase()] ?? req.order_type, quantity: req.quantity, price: req.price, stop_price: req.stop_price, status: isMarket ? 'Filled' : 'Open', filled_qty: isMarket ? req.quantity : 0, avg_price: isMarket ? 150.2 : 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), broker_id: req.broker_id, source: 'mock' };
-    mockOrders.push(order);
-    emitMockOrder(order);
-    if (!isMarket) return order.id as any;
-
-    // Netted as the desktop app reports positions: a positive quantity and a side; flat ones disappear.
-    const at = mockPositions.findIndex((x) => x.symbol === req.symbol && x.broker_id === req.broker_id);
-    const held = at >= 0 ? mockPositions[at] : null;
-    const signed = (held ? (held.side.toLowerCase() === 'sell' ? -held.quantity : held.quantity) : 0)
-      + (sideName === 'Buy' ? Number(req.quantity) : -Number(req.quantity));
-    const next: PositionDto = { symbol: req.symbol, broker_id: req.broker_id, quantity: Math.abs(signed), side: signed < 0 ? 'Sell' : 'Buy', avg_price: held?.avg_price ?? 150.2, pnl: held?.pnl ?? Math.random() * 100, pnl_pct: held?.pnl_pct ?? Math.random() };
-    if (signed === 0) { if (at >= 0) mockPositions.splice(at, 1); }
-    else if (at >= 0) mockPositions[at] = next;
-    else mockPositions.push(next);
-    return order.id as any;
+  if (cmd === 'place_order' || cmd === 'close_position') {
+    const close = cmd === 'close_position' ? (args?.request as ClosePositionRequestDto) : null;
+    return mockSend(close ? mockCloseOrder(close) : (args?.request as NewOrderRequestDto), args?.confirmationId as string | undefined, close) as any;
   }
   if (cmd === 'get_positions') return [...mockPositions] as any;
   if (cmd === 'get_open_orders') return mockOrders.filter((order) => ['New', 'Pending', 'Open', 'PartiallyFilled'].includes(order.status)) as any;
@@ -1332,6 +1411,12 @@ export async function placeOrder(r: NewOrderRequestDto, confirmationId?: string 
   return invoke<string>('place_order', { request: r, confirmationId: confirmationId ?? null });
 }
 export async function previewOrder(r: NewOrderRequestDto): Promise<OrderPreviewDto> { return invoke<OrderPreviewDto>('preview_order', { request: r }); }
+/** Ask what closing all or part of a position would do. Live brokers answer with the confirmation `closePosition` needs. */
+export async function previewClosePosition(r: ClosePositionRequestDto): Promise<ClosePreviewDto> { return invoke<ClosePreviewDto>('preview_close_position', { request: r }); }
+/** Close with a market order that can only reduce the position named. */
+export async function closePosition(r: ClosePositionRequestDto, confirmationId?: string | null): Promise<string> {
+  return invoke<string>('close_position', { request: r, confirmationId: confirmationId ?? null });
+}
 export async function getHoldings(brokerId: string): Promise<PositionDto[]> { return invoke<PositionDto[]>('get_holdings', { brokerId }); }
 export async function cancelOrder(o: string, b: string): Promise<void> { return invoke<void>('cancel_order', { orderId: o, brokerId: b }); }
 export async function getPositions(): Promise<PositionDto[]> { return invoke<PositionDto[]>('get_positions'); }

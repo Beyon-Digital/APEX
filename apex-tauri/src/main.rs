@@ -113,6 +113,8 @@ fn main() {
             commands::ledger_cmds::ledger_verify,
             commands::ledger_cmds::ledger_status,
             orders::preview_order,
+            orders::preview_close_position,
+            orders::close_position,
             live::get_live_status,
             live::set_live_armed,
             live::kill_switch,

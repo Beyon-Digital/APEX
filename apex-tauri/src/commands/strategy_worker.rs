@@ -663,12 +663,8 @@ async fn run_inner(
         }
     }
 
-    // Do not share a position with another worker or an existing holding.
-    let existing = state
-        .otm
-        .position(broker_id, &symbol)
-        .map(|p| p.quantity)
-        .unwrap_or(0.0);
+    // Do not share a position with another worker or an existing holding, in any product.
+    let existing = !state.otm.positions_in(broker_id, &symbol).is_empty();
     let paper_existing = is_paper
         && state
             .paper
@@ -677,7 +673,7 @@ async fn run_inner(
             .map_err(|e| e.to_string())?
             .iter()
             .any(|p| p.symbol.0 == symbol && p.quantity != 0.0);
-    if existing != 0.0 || paper_existing {
+    if existing || paper_existing {
         return Err(format!(
             "Close the existing {broker_id} position in {symbol} before starting this strategy"
         ));
@@ -887,8 +883,8 @@ async fn run_inner(
         }
         // Whatever happened to it (it may have filled while we cancelled), the book is the truth.
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
-        if let Some(position) = state.otm.position(broker_id, &symbol) {
-            held = position.quantity > 0.0 && position.side == OrderSide::Buy;
+        if !state.otm.positions_in(broker_id, &symbol).is_empty() {
+            held = state.otm.signed_quantity(broker_id, &symbol) > 0.0;
         } else if matches!(tracked_status(state, &id), Some(OrderStatus::Filled)) {
             held = long;
         } else {

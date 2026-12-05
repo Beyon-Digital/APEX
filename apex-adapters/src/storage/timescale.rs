@@ -714,6 +714,8 @@ impl StoragePort for TimescaleAdapter {
                 pnl: row.get(5),
                 pnl_pct: row.get(6),
                 broker_id: row.get(1),
+                product: None,
+                exchange: None,
             });
         }
 

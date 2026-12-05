@@ -1,6 +1,10 @@
-import type { OrderDto } from './types';
+import type { OrderDto, PositionDto } from './types';
 
 export const orderKey = (order: Pick<OrderDto, 'broker_id' | 'id'>) => `${order.broker_id}:${order.id}`;
+
+/** A broker keeps one position for each symbol and product. */
+export const positionKey = (position: Pick<PositionDto, 'broker_id' | 'symbol' | 'product'>) =>
+  `${position.broker_id}:${position.symbol}${position.product ? `:${position.product}` : ''}`;
 
 /** Still able to trade, so it can be cancelled. */
 export const isWorking = (order: OrderDto) => ['New', 'Pending', 'Open', 'PartiallyFilled'].includes(order.status);

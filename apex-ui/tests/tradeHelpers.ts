@@ -39,6 +39,8 @@ export interface MockPosition {
   pnl: number;
   pnl_pct: number;
   broker_id: string;
+  product?: string | null;
+  exchange?: string | null;
 }
 
 export interface Fault { error?: string; delayMs?: number; times?: number }
@@ -57,6 +59,10 @@ export function order(patch: Partial<MockOrder> & { id: string }): MockOrder {
 export function position(patch: Partial<MockPosition> & { symbol: string }): MockPosition {
   return { quantity: 10, avg_price: 140, side: 'Buy', pnl: 102, pnl_pct: 7.29, broker_id: 'paper', ...patch };
 }
+
+/** A position at Zerodha, which always names its product and exchange. */
+export const held = (patch: Partial<MockPosition> = {}): MockPosition =>
+  position({ symbol: 'NHPC.NS', quantity: 5, broker_id: 'zerodha', product: 'MIS', exchange: 'NSE', ...patch });
 
 export const mock = <T = unknown>(page: Page, hook: string, ...args: unknown[]) => page.evaluate(
   ([name, list]) => (window as unknown as { __apexMock: Hooks }).__apexMock[name as string](...(list as unknown[])),

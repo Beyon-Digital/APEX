@@ -359,6 +359,8 @@ impl ExecutionPort for BinanceExecutionAdapter {
                     pnl: 0.0,
                     pnl_pct: 0.0,
                     broker_id: "binance".into(),
+                    product: None,
+                    exchange: None,
                 });
             }
         }

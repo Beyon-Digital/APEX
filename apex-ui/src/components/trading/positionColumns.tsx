@@ -27,7 +27,16 @@ function lastText(quote: QuoteDto | undefined, symbol: string): string {
 /** Positions' columns, the ones read most first: a narrow panel shows those without scrolling. */
 export function positionColumns(rows: PositionDto[], access: (brokerId: string) => BrokerAccess, quotes: Map<string, QuoteDto>): ColumnDef<PositionDto, any>[] {
   return [
-    { id: 'symbol', header: 'Symbol', size: 96, accessorFn: (p) => p.symbol, cell: (c) => <span className="font-medium">{c.row.original.symbol}</span> },
+    {
+      id: 'symbol', header: 'Symbol', size: fitWidth(rows.map((p) => (p.product ? `${p.symbol} ${p.product}` : p.symbol)), 96),
+      accessorFn: (p) => (p.product ? `${p.symbol} ${p.product}` : p.symbol),
+      cell: ({ row: { original: p } }) => (
+        <>
+          <span className="font-medium">{p.symbol}</span>
+          {p.product && <> <span className="text-text-2" data-testid="position-product">{p.product}</span></>}
+        </>
+      ),
+    },
     {
       id: 'quantity', header: 'Qty', size: fitWidth(rows.map((p) => formatQuantity(signed(p))), 56), meta: { align: 'right' }, accessorFn: signed,
       cell: (c) => formatQuantity(signed(c.row.original)),

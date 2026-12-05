@@ -121,6 +121,9 @@ pub struct PositionDto {
     pub pnl: f64,
     pub pnl_pct: f64,
     pub broker_id: String,
+    /// Margin product the position is held in, for brokers that have products.
+    pub product: Option<String>,
+    pub exchange: Option<String>,
 }
 
 impl From<&models::Position> for PositionDto {
@@ -133,6 +136,8 @@ impl From<&models::Position> for PositionDto {
             pnl: p.pnl,
             pnl_pct: p.pnl_pct,
             broker_id: p.broker_id.clone(),
+            product: p.product.clone(),
+            exchange: p.exchange.clone(),
         }
     }
 }
@@ -1005,11 +1010,16 @@ mod tests {
             side: models::OrderSide::Buy,
             pnl: 50.0,
             pnl_pct: 3.33,
-            broker_id: "paper".into(),
+            broker_id: "zerodha".into(),
+            product: Some("MIS".into()),
+            exchange: Some("NSE".into()),
         };
         let dto = PositionDto::from(&pos);
         assert_eq!(dto.symbol, "AAPL");
         assert!((dto.pnl - 50.0).abs() < 0.01);
+        let sent = serde_json::to_value(&dto).unwrap();
+        assert_eq!(sent["product"], "MIS");
+        assert_eq!(sent["exchange"], "NSE");
     }
 
     #[test]
@@ -1184,6 +1194,31 @@ pub struct OrderPreviewDto {
     pub confirmation_id: Option<String>,
     pub expires_in_secs: u64,
     pub warnings: Vec<String>,
+}
+
+/// A close of all or part of one position, as the interface asks for it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClosePositionRequestDto {
+    pub broker_id: String,
+    pub symbol: String,
+    #[serde(default)]
+    pub exchange: Option<String>,
+    #[serde(default)]
+    pub product: Option<String>,
+    /// Side of the position being closed, not of the order.
+    pub side: String,
+    pub quantity: f64,
+}
+
+/// What a close would do, against the broker's books as just read.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClosePreviewDto {
+    #[serde(flatten)]
+    pub order: OrderPreviewDto,
+    /// What the broker holds in the position.
+    pub held: f64,
+    /// How much of it orders already working could close.
+    pub working: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
