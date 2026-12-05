@@ -6,6 +6,40 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (first run)
+- A first-run checklist above the workspace: create the vault, stay on paper or connect a broker, add symbols, open Trade. Each step shows what the app reports, or "Not known" with the reason. It appears when no vault exists yet, never covers anything, starts as one line in a short window, and can be folded, dismissed, and reopened from Settings, General, or the command palette. Nothing in it arms live trading or sends an order.
+
+### Changed (Monitor)
+- Activity, order timelines, the integrity check and Health use the shared components, with a loading skeleton, an empty state and an error with Try again for each, and a keyboard path through entries and orders.
+- Health shows the risk engine's state and limits first, with the live order safeguards. It shows only what has been read: memory the app does not measure reads "Not reported", and running strategy sessions are counted from the sessions.
+- "Reset halt" in Health now asks first, as the status strip does. Both questions say that automations paused by the kill switch resume, and whether live trading is still armed.
+- An order whose outcome is unknown reads "Outcome unknown" instead of "Submitted", and is one timeline with the broker's order once found. Cancel and change failures show their reasons.
+- The order audit drawer and the vault dialog hold focus and close on Escape.
+- Design and the backend gaps: `docs/superpowers/specs/2026-12-06-phase2-monitor-design.md`.
+
+### Fixed (Monitor)
+- A failed halt reset in Health was silent.
+- Escape in a version opened from the order audit drawer closed the drawer too; it now closes only the version.
+- An integrity status that could not be read no longer shows empty head hashes, and a check that cannot run no longer leaves the previous result on screen.
+### Added (backtests)
+- Backtests run on the simulator (`apex-sim`). The result says it is a simulation and states what was assumed: how orders fill, fees, slippage, position size, short selling and annualisation. It lists warnings (refused orders, a signal on the last bar, a position still open, repaired bars, few returns) and a run fingerprint.
+- Short selling in a backtest, when "Positions" is set to long, short or flat (`allow_short` for the Copilot, shown on its approval card). Paper and live sessions still trade long or flat only.
+- The Copilot's backtest takes commission and slippage, and is given the assumptions and warnings with the figures.
+
+### Changed (backtests)
+- A signal fills at the open of the next bar, not at the close of the bar that gave it, so results differ from earlier ones. A signal on the last bar does nothing.
+- A position still open at the end is valued at the last close instead of being sold, so it counts as no trade and pays no exit cost.
+- An order the account cannot cover at the signal bar's close is refused and reported instead of dropped silently.
+- The Sharpe ratio is made from daily returns (weekly for weekly bars) and annualised by the market's days: 250 for NSE and BSE symbols, 365 for crypto, 252 otherwise. Sharpe ratio and annualised return read "Not defined" rather than 0 when they are not.
+- Equity points are stamped when a bar closes.
+- Rows with the same time are reduced to one, an open or close outside the high and low widens them, and a price that is not positive refuses the run.
+- Only the entered commission is charged. Taxes and exchange charges are not modelled, and the unverified Indian fee schedules in `apex-sim` are not used.
+- The full list with reasons: `docs/superpowers/specs/2026-12-06-phase8-wiring-design.md`.
+
+### Fixed (backtests)
+- Look-ahead: orders traded at the very price the decision was made from.
+- The Sharpe ratio was annualised with the square root of 252 whatever the timeframe of the bars.
+
 ### Security (Copilot and Python)
 - The Copilot runs no Python that you or it can edit without your approval of exactly that code, in every mode: notebook cells, strategy backtests and sessions, custom estimator training, scoring a custom-estimator model, and switching on or restoring anything that would make an automation run such a model. Ask mode refuses. Before, Agent mode ran notebook cells, backtests and paper sessions without asking.
 - The approval card shows the code in full. An approval is good once, expires after ten minutes and is bound to the code and the arguments: if either changes, nothing runs. Invisible characters are spelled out, and code that cannot be shown faithfully is not offered.

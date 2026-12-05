@@ -25,7 +25,7 @@ export const ACTOR_TONES: Record<string, string> = {
   user: 'border-bull/40 bg-bull/10 text-bull',
   copilot: 'border-accent/50 bg-surface-2 text-accent',
   automation: 'border-warning/40 bg-warning/10 text-warning',
-  system: 'border-[var(--border-color)] bg-surface-2 text-text-muted',
+  system: 'border-border bg-surface-2 text-text-muted',
   external: 'border-bear/50 bg-bear/10 text-bear',
 };
 
@@ -140,6 +140,8 @@ export const EVENT_LABEL: Record<string, string> = {
   submitted: 'Submitted', risk_accepted: 'Risk check passed', risk_rejected: 'Risk check rejected', broker_ack: 'Broker acknowledged',
   status: 'Status', fill: 'Fill', cancel_requested: 'Cancel requested', cancelled: 'Cancelled', modified: 'Modified', rejected: 'Rejected',
   kill_switch: 'Kill switch', live_armed: 'Live trading armed', live_disarmed: 'Live trading disarmed',
+  cancel_failed: 'Cancel failed', modify_failed: 'Change failed', outcome_unknown: 'Outcome unknown',
+  outcome_resolved: 'Found at the broker', risk_halt: 'Trading halted',
   automation_live_enabled: 'Live automation switched on',
 };
 
@@ -160,7 +162,7 @@ export function sourceTarget(src: OrderSourceDto | null | undefined): { kind: Ve
   return null;
 }
 
-export type OrderState = 'submitted' | 'open' | 'partially_filled' | 'filled' | 'cancelled' | 'rejected' | 'system';
+export type OrderState = 'submitted' | 'unknown' | 'open' | 'partially_filled' | 'filled' | 'cancelled' | 'rejected' | 'system';
 
 export interface OrderGroup {
   key: string;
@@ -181,7 +183,9 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : v === undefined
 export function stateOf(events: OrderEventDto[]): OrderState {
   let state: OrderState = 'submitted';
   for (const e of events) {
-    if (e.event === 'risk_rejected' || e.event === 'rejected') state = 'rejected';
+    if (e.event === 'outcome_unknown') state = 'unknown';
+    else if (e.event === 'outcome_resolved') state = 'submitted';
+    else if (e.event === 'risk_rejected' || e.event === 'rejected') state = 'rejected';
     else if (e.event === 'cancelled') state = 'cancelled';
     else if (e.event === 'status' || e.event === 'fill') {
       if (state === 'rejected' || state === 'cancelled') continue;
@@ -209,12 +213,16 @@ export function groupOrderEvents(events: OrderEventDto[]): OrderGroup[] {
   const orderKey = (e: OrderEventDto) => `${e.broker_id}\u0000${e.order_id}`;
   const requestId = (e: OrderEventDto) => (typeof e.data.request_id === 'string' && e.data.request_id ? e.data.request_id : '');
   const owner = new Map<string, string>();
+  // An order whose outcome was unknown is recorded under a stand-in id until it is found at the broker.
+  const resolved = new Map<string, string>();
   for (const e of sorted) {
     if (e.order_id && requestId(e)) owner.set(requestId(e), orderKey(e));
+    if (e.event === 'outcome_resolved' && typeof e.data.unknown_order_id === 'string') resolved.set(`${e.broker_id}\u0000${e.data.unknown_order_id}`, orderKey(e));
   }
   const map = new Map<string, OrderEventDto[]>();
   for (const e of sorted) {
-    const key = e.order_id ? orderKey(e) : requestId(e) ? (owner.get(requestId(e)) ?? `request\u0000${e.broker_id}\u0000${requestId(e)}`) : 'system';
+    const recorded = e.order_id ? orderKey(e) : requestId(e) ? (owner.get(requestId(e)) ?? `request\u0000${e.broker_id}\u0000${requestId(e)}`) : 'system';
+    const key = resolved.get(recorded) ?? recorded;
     const list = map.get(key) ?? [];
     list.push(e);
     map.set(key, list);
@@ -225,7 +233,7 @@ export function groupOrderEvents(events: OrderEventDto[]): OrderGroup[] {
     const submitted = list.find((e) => e.event === 'submitted');
     const req = (submitted?.data.request ?? {}) as Record<string, unknown>;
     groups.push({
-      key, orderId: system ? '' : (list.find((e) => e.order_id)?.order_id ?? ''), brokerId: system ? '' : list[0].broker_id, events: list,
+      key, orderId: system ? '' : ((list.find((e) => e.event === 'outcome_resolved') ?? list.find((e) => e.order_id))?.order_id ?? ''), brokerId: system ? '' : list[0].broker_id, events: list,
       source: submitted?.source ?? list.find((e) => e.source)?.source ?? null,
       state: system ? 'system' : stateOf(list),
       symbol: str(req.symbol), side: str(req.side), quantity: typeof req.quantity === 'number' ? req.quantity : null,
@@ -236,11 +244,17 @@ export function groupOrderEvents(events: OrderEventDto[]): OrderGroup[] {
 }
 
 export const STATE_LABEL: Record<OrderState, string> = {
-  submitted: 'submitted', open: 'open', partially_filled: 'partially filled', filled: 'filled', cancelled: 'cancelled', rejected: 'rejected', system: 'system',
+  submitted: 'submitted', unknown: 'outcome unknown', open: 'open', partially_filled: 'partially filled', filled: 'filled', cancelled: 'cancelled', rejected: 'rejected', system: 'system',
 };
-export const STATE_TONE: Record<OrderState, string> = {
-  submitted: 'text-text-secondary', open: 'text-warning', partially_filled: 'text-warning', filled: 'text-bull', cancelled: 'text-text-muted', rejected: 'text-bear', system: 'text-text-muted',
-};
+
+/** "quantity 5, price 101": what a change asked for. */
+function requestedChange(requested: unknown): string {
+  const r = (requested ?? {}) as Record<string, unknown>;
+  return [['quantity', r.quantity], ['price', r.price], ['stop price', r.stop_price]]
+    .filter(([, value]) => value !== null && value !== undefined)
+    .map(([name, value]) => `${name} ${str(value)}`)
+    .join(', ');
+}
 
 /** One short line of the facts that matter for an event. */
 export function eventFacts(e: OrderEventDto): string {
@@ -251,6 +265,10 @@ export function eventFacts(e: OrderEventDto): string {
       const parts = [str(r.side), str(r.quantity), str(r.symbol), str(r.order_type)].filter(Boolean);
       return `${parts.join(' ')}${d.live ? ' (LIVE)' : ' (paper)'}${d.confirmed === true || d.confirmation_present ? ', confirmed' : ''}`;
     }
+    case 'outcome_unknown': case 'cancel_failed': case 'risk_halt': return str(d.reason);
+    case 'modify_failed': return [requestedChange(d.requested), str(d.reason)].filter(Boolean).join(': ');
+    case 'modified': return requestedChange(d.requested);
+    case 'outcome_resolved': return str(d.broker_order_id) ? `broker order ${str(d.broker_order_id)}` : '';
     case 'risk_rejected': case 'rejected': return [str(d.reason), d.stage ? `(${str(d.stage)})` : ''].filter(Boolean).join(' ');
     case 'broker_ack': return str(d.broker_order_id) ? `broker order ${str(d.broker_order_id)}` : '';
     // delta_qty and avg_price are what this fill added and the average so far; quantity and price on a

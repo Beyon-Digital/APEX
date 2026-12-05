@@ -2,7 +2,7 @@ import type { QuoteDto, OrderDto, PositionDto, NewOrderRequestDto, RiskStatusDto
 import { mockApproveTools, mockPythonReply, mockPythonRuns } from './mockCopilot';
 import { handleMlMock, mockEstimatorSource, recordMockActivity } from './mockMl';
 import { handleRunMock, setMockSessions } from './mockRun';
-import { handleStrategyMock, mockStrategySource, writeStrategyAsCopilot } from './mockStrategy';
+import { handleStrategyMock, mockStrategySource, setMockBacktest, writeStrategyAsCopilot, type MockBacktestPatch } from './mockStrategy';
 import { isSecretKey, ledgerHead, ledgerOrderEvent, ledgerPut, ledgerTombstone, redactConfig, redactUserinfo, REDACTED, registerLedgerApplier } from './mockLedger';
 
 const IS_TAURI = typeof window !== 'undefined' && '__TAURI__' in window;
@@ -80,8 +80,9 @@ function mockOrderSource(tag: string | null | undefined): OrderSourceDto {
 const SOURCE_ACTOR: Record<string, string> = { manual: 'user', copilot: 'copilot', automation: 'automation', strategy: 'strategy', kill_switch: 'user' };
 const mockFeedPrefs = new Map<string, string>();
 let mockChatGpt: ChatGptStatusDto = { state: 'signed_out', email: null, plan_usage: false, message: null, use_for_copilot: false, model: null };
-// Browser mock: vault starts unlocked so web-mode specs are not gated.
-let mockVaultStatus: VaultStatusDto['status'] = 'unlocked';
+// Browser mock: vault starts unlocked so web-mode specs are not gated. A first-run spec asks for
+// another start with `window.__mockVaultStart`.
+let mockVaultStatus: VaultStatusDto['status'] = (import.meta.env.DEV && (globalThis as { __mockVaultStart?: VaultStatusDto['status'] }).__mockVaultStart) || 'unlocked';
 const mockAdapterConfigs = new Map<string, AdapterConfigDto>();
 const mockLive: LiveStatusDto = { armed: false, orders_today: 0, max_orders_per_day: 50, max_qty_per_order: 1000, halted: false };
 const mockConfirmations = new Map<string, { order: string; expiresAt: number }>();
@@ -1150,7 +1151,10 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
       memory_usage_mb: 128,
       active_subscriptions: 5,
       open_orders: mockOrders.length,
+      // The desktop app always sends 0 here.
       active_strategies: 0,
+      // Web-mode test hook: what a spec wants health to answer instead.
+      ...(globalThis as { __mockHealthPatch?: Partial<SystemHealthDto> }).__mockHealthPatch,
     } as any;
   }
   if (cmd === 'get_orders') {
@@ -1633,6 +1637,8 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
   hooks.rejectOrder = (symbol: string, reason: string) => outcome(symbol, 'Rejected', reason);
   hooks.fillOrder = (symbol: string) => outcome(symbol, 'Filled', null);
   hooks.writeStrategyAsCopilot = (name: string, content: string) => writeStrategyAsCopilot(name, content);
+  // Backtest specs: change what the sample backtest says.
+  hooks.setMockBacktest = (patch: MockBacktestPatch) => setMockBacktest(patch);
   // Shorting specs: replace the mock positions, and say whether a broker can hold short positions.
   // Place a paper order as a given source (automation / strategy / copilot / manual): the same path the order ticket uses.
   hooks.placeOrderAs = (tag: string | null, overrides: Partial<NewOrderRequestDto> = {}) =>

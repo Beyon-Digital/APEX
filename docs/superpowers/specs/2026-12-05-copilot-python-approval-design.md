@@ -45,7 +45,7 @@ The other approvals (live orders and the rest) are unchanged: they still have no
 | Path | Gate |
 | --- | --- |
 | `run_notebook_cell` | Approval. The card shows the joined cells that run; that script runs. |
-| `run_backtest` | Approval. The card shows the file; that source is sent to the worker, and nothing runs if the file or its ledger version differs. Not offered in Ask. |
+| `run_backtest` | Approval. The card shows the file; that source is sent to the worker, and nothing runs if the file or its ledger version differs. Short selling (`allow_short`) is an argument, so an approval covers it only as shown, and the card says so. Not offered in Ask. |
 | `start_strategy` (paper or live) | Approval, as for a backtest. The session runs the approved source. |
 | `stop_strategy`, `kill_switch` | Run `on_stop` of code a session loaded when it started: the approved source, or the owner's own run. |
 | `train_ml_model` `custom` | Approval of the estimator, every time. The trainer refuses other content. |

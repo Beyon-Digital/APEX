@@ -27,6 +27,8 @@ import { SettingsPage } from '../settings/SettingsPage';
 import { AREAS, areaOfTab } from './areas';
 import { withLayoutUndo } from '../../lib/layoutUndo';
 import { Sidebar } from './Sidebar';
+import { SetupChecklist } from '../onboarding/SetupChecklist';
+import { useSetupStore } from '../../stores/setupStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useMarketStore } from '../../stores/marketStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
@@ -82,6 +84,7 @@ export const Workspace: React.FC = () => {
     // Each area keeps its own layout; switching first, so the panel is added where it belongs.
     const area = areaOfTab(tab);
     if (area) store.showArea(area);
+    if (area === 'trade') useSetupStore.getState().noteTradeOpened();
     if (store.viewMode === 'tiles') ensureTile(tab);
   }, [ensureTile]);
 
@@ -286,7 +289,9 @@ export const Workspace: React.FC = () => {
           </>
         }
       />
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <SetupChecklist />
+      <div className="relative flex min-h-0 flex-1 flex-col">
       {/* Hidden rather than unmounted behind settings, so panels keep their size and state. */}
       <div className={`isolate flex min-h-0 flex-1 flex-col ${settingsOpen ? 'invisible' : ''}`}>
       {viewMode === 'tiles' && <TiledWorkspace renderPanel={renderPanel} selectedSymbol={selectedSymbol} />}
@@ -393,6 +398,7 @@ export const Workspace: React.FC = () => {
       )}
       </div>
       <SettingsPage />
+      </div>
       </div>
       </div>
     </div>

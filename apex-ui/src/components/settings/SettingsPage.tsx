@@ -12,6 +12,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { useLiveStore } from '../../stores/liveStore';
 import { useMarketStore } from '../../stores/marketStore';
 import { useBrokerStore } from '../../stores/brokerStore';
+import { useSetupStore } from '../../stores/setupStore';
 import { clearBrokerSession, getAppSettings, listBrokerConnections, saveAppSettings, setBrokerSession, subscribeSymbols, zerodhaLogin } from '../../lib/tauri';
 import { applyAppearance } from '../../lib/appearance';
 import type { AppSettingsDto, AppSettingsUpdateDto, BrokerConnectionDto, LlmProviderWriteDto } from '../../lib/types';
@@ -779,6 +780,10 @@ export const SettingsPage: React.FC = () => {
 
                 {settingsTab === 'general' && (
                   <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-text-2">First-run steps: vault, paper or broker, symbols, Trade.</p>
+                <Button size="compact" onClick={() => useSetupStore.getState().show()} data-testid="settings-show-setup">Show setup checklist</Button>
+              </div>
               {settingsDraft && (
                 <div data-testid="appearance-settings-section">
                   <h4 className="text-xs font-medium text-text-secondary mb-2">Appearance</h4>

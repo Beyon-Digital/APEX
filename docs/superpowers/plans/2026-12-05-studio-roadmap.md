@@ -20,10 +20,11 @@ Rules that hold throughout:
 | Phase 2: Trade blotter, positions, order ticket | merged | #27 |
 | Phase 2: Run area, watchlist, alerts | merged | #33 |
 | Phase 2: Build area, one page per strategy | merged | #35 |
-| Phase 2: ML job API, Research, Monitor, onboarding, Copilot streaming | not started | |
+| Phase 2: Monitor area and first-run checklist | merged; interface only | #38 |
+| Phase 2: ML job API, Research, Copilot streaming, the rest of Settings | not started | |
 | Safe position closing, by hand and from automations, strategies and the Copilot | merged | #29, #32 |
 | Backend confirmation before a live automation switches on | merged; rules already on at upgrade stay on | #34 |
-| Copilot asks before running Python | this change; an external ACP agent is not gated | |
+| Copilot asks before running Python | merged; an external ACP agent is not gated | #36 |
 | Phase P: bundled Python, resource layout, OS log folder | merged | #19 |
 | Phase P: ML pack, signing, notarisation, updater, macOS and Windows CI | not started; signing and updater need the owner | |
 | Phase 3: `apex-model`, `apex-journal`, `apex-oms` | merged | #20, #24 |
@@ -37,7 +38,8 @@ Rules that hold throughout:
 | Phase 7: capture, replay, catalog, import, retention | merged | #31 |
 | Phase 7: live capture wiring, DuckDB, removing old storage | not started | |
 | Phase 8: simulator core | merged; Indian fee figures unverified | #30 |
-| Phase 8: wiring into the app and Python, replacing the old backtester | not started | |
+| Phase 8: app backtests on the simulator, replacing the old backtester (Python `on_bar`; long, flat and, by choice, short) | merged; numbers differ from the old ones | #37 |
+| Phase 8: paper trading on the simulated venue, Python tick access, sweeps and walk-forward in the app, choosing fee schedules | not started | |
 | Phase 9: ecosystem services, colocated gateway | later, needs the owner | |
 
 ## Known gaps worth fixing next

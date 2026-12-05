@@ -497,14 +497,17 @@ fn tool_schemas() -> Value {
                 "content": {"type": "string"},
                 "overwrite": {"type": "boolean", "default": false} },
             "required": ["path", "content"] })),
-        ("run_backtest", "Backtest a strategy file on a symbol; returns metrics and equity summary. It runs the file's Python, so the user reads the code and approves every run. It can import only apex_sdk and installed packages, not other files in the app folder", json!({
+        ("run_backtest", "Backtest a strategy file on a symbol in the simulator; returns metrics, an equity summary and, under `simulation`, the assumptions and warnings: report those with the figures. A signal on a bar's close fills at the next bar's open. It runs the file's Python, so the user reads the code and approves every run. It can import only apex_sdk and installed packages, not other files in the app folder", json!({
             "type": "object", "properties": {
                 "path": {"type": "string"},
                 "symbol": {"type": "string"},
                 "timeframe": {"type": "string", "default": "d1"},
                 "from": {"type": "string"}, "to": {"type": "string"},
                 "quantity": {"type": "number", "default": 10},
-                "initial_capital": {"type": "number", "default": 100000} },
+                "initial_capital": {"type": "number", "default": 100000},
+                "commission_bps": {"type": "number", "default": 3},
+                "slippage_bps": {"type": "number", "default": 2},
+                "allow_short": {"type": "boolean", "default": false, "description": "let the strategy's short signals sell short; without it they fail the backtest"} },
             "required": ["path", "symbol"] })),
         ("export_bars_csv", "Export historical bars (time, open, high, low, close, volume only) to a CSV under data/exports and return its path relative to the app folder and its sha256. The file name carries the first 12 hex characters of the sha256; an export is never overwritten (the same bars reuse the same read-only file, different bars make a new file). The file has no label or feature columns, so it cannot be trained on directly: use build_dataset for training", json!({
             "type": "object", "properties": {
@@ -813,6 +816,7 @@ pub(super) async fn run_backtest(
         commission_bps: args.get("commission_bps").and_then(|v| v.as_f64()),
         slippage_bps: args.get("slippage_bps").and_then(|v| v.as_f64()),
         quantity: args.get("quantity").and_then(|v| v.as_f64()),
+        allow_short: args.get("allow_short").and_then(|v| v.as_bool()),
     };
     let r = strategy::run_backtest_with(req, state, runtime_paths, Some(source)).await?;
     Ok(json!({
@@ -822,6 +826,7 @@ pub(super) async fn run_backtest(
         "trades": r.trades.len(),
         "equity_final": r.equity_curve.last().map(|p| p.equity),
         "notes": r.notes,
+        "simulation": r.simulation,
     }))
 }
 

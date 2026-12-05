@@ -6,6 +6,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { useArmStore } from '../../stores/armStore';
 import { useLiveStore } from '../../stores/liveStore';
 import { useMarketStore } from '../../stores/marketStore';
+import { useSetupStore } from '../../stores/setupStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { disarmLive, stopEverything } from '../../lib/liveActions';
 import { matchSymbol } from '../../lib/resolveSymbol';
@@ -137,6 +138,7 @@ export const CommandPalette: React.FC = () => {
       { id: 'sidebar', label: sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar', keywords: 'hide show navigation', hint: 'Ctrl+B', run: () => ui().setSidebarCollapsed(!sidebarCollapsed) },
       { id: 'save-layout', label: 'Save layout', keywords: 'workspace', run: () => ui().openDialog('save-layout') },
       { id: 'load-layout', label: 'Load layout', keywords: 'workspace open', run: () => ui().openDialog('load-layout') },
+      { id: 'setup', label: 'Show setup checklist', keywords: 'first run onboarding getting started vault', run: () => useSetupStore.getState().show() },
     ],
   };
 

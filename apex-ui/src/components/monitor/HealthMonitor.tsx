@@ -1,182 +1,116 @@
-import React, { useEffect, useCallback } from 'react';
+import React from 'react';
+import { RefreshCw } from 'lucide-react';
+import { usePolled } from '../../hooks/usePolled';
+import { timeZoneLabel } from '../../lib/format';
+import { isActiveSession } from '../../lib/runs';
+import { getSystemHealth, listStrategySessionDetails } from '../../lib/tauri';
+import type { AdapterHealthDto } from '../../lib/types';
 import { useHealthStore } from '../../stores/healthStore';
-import { getRiskStatus, getSystemHealth, resetHalt } from '../../lib/tauri';
-import { useRiskStore } from '../../stores/riskStore';
-import { PnlValue } from '../common/PnlValue';
+import { useUiStore } from '../../stores/uiStore';
+import { StatusLabel, type Tone } from '../app/StatusLabel';
+import { EmptyState, ErrorNotice, Skeleton } from '../app/states';
+import { Button } from '../ui/button';
+import { Fact } from './Fact';
+import { RiskSection } from './RiskSection';
 
 const HEALTH_POLL_MS = 5000;
 
-const STATUS_COLORS: Record<string, string> = {
-  healthy: 'text-bull',
-  degraded: 'text-warning',
-  unhealthy: 'text-bear',
-};
+const TONES: Record<AdapterHealthDto['status'], Tone> = { healthy: 'ok', degraded: 'attention', unhealthy: 'bad' };
+const ROLES: Record<string, string> = { market_data: 'Market data', execution: 'Execution' };
 
-const STATUS_DOTS: Record<string, string> = {
-  healthy: 'bg-bull',
-  degraded: 'bg-warning',
-  unhealthy: 'bg-bear',
-};
+async function readHealth() {
+  const health = await getSystemHealth();
+  if (!Array.isArray(health?.adapters)) throw new Error('The app did not report system health.');
+  return health;
+}
 
+async function readSessions() {
+  const sessions = await listStrategySessionDetails();
+  if (!Array.isArray(sessions)) throw new Error('The app did not list strategy sessions.');
+  return sessions;
+}
+
+const formatUptime = (secs: number): string => `${Math.floor(secs / 3600)}h ${Math.floor((secs % 3600) / 60)}m ${secs % 60}s`;
+
+const clock = (at: number) => `${new Date(at).toLocaleTimeString()} ${timeZoneLabel(new Date(at))}`;
+
+const Adapters: React.FC<{ adapters: AdapterHealthDto[] }> = ({ adapters }) => (
+  <div data-testid="health-adapters">
+    {adapters.length === 0 ? (
+      <EmptyState
+        message="No adapter reports its health."
+        actionLabel="Open accounts"
+        onAction={() => useUiStore.getState().openSettings('accounts')}
+        testId="health-no-adapters"
+        actionTestId="health-adapters-action"
+        className="px-0"
+      />
+    ) : (
+      <ul>
+        {adapters.map((adapter) => (
+          <li key={`${adapter.adapter_type}:${adapter.adapter_id}`} className="border-b border-border py-2 text-sm" data-testid={`adapter-${adapter.adapter_id}`} data-status={adapter.status}>
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <span className="min-w-0 break-all font-medium">{adapter.adapter_id}</span>
+              <span className="mr-auto text-xs text-text-3">{ROLES[adapter.adapter_type] ?? adapter.adapter_type}</span>
+              <StatusLabel tone={TONES[adapter.status] ?? 'attention'} className="inline-block first-letter:capitalize">{adapter.status}</StatusLabel>
+            </div>
+            {adapter.message && <p className="break-words text-xs text-text-2">{adapter.message}</p>}
+          </li>
+        ))}
+      </ul>
+    )}
+  </div>
+);
+
+/** Whether trading is allowed, what limits it, and whether the app and its adapters are well. */
 export const HealthMonitor: React.FC = React.memo(() => {
   const health = useHealthStore((s) => s.health);
-  const setHealth = useHealthStore((s) => s.setHealth);
-  const riskStatus = useRiskStore((s) => s.status);
-  const setRiskStatus = useRiskStore((s) => s.setStatus);
-
-  const poll = useCallback(async () => {
-    try {
-      const [h, risk] = await Promise.all([
-        getSystemHealth(),
-        getRiskStatus().catch(() => null),
-      ]);
-      if (h) setHealth(h);
-      if (risk) setRiskStatus(risk);
-    } catch {
-      /* backend not available */
-    }
-  }, [setHealth, setRiskStatus]);
-
-  const handleResetHalt = useCallback(async () => {
-    try {
-      await resetHalt();
-      const refreshed = await getRiskStatus();
-      setRiskStatus(refreshed);
-    } catch {
-      /* backend not available */
-    }
-  }, [setRiskStatus]);
-
-  useEffect(() => {
-    poll();
-    const id = setInterval(poll, HEALTH_POLL_MS);
-    return () => clearInterval(id);
-  }, [poll]);
-
-  const formatUptime = (secs: number): string => {
-    const h = Math.floor(secs / 3600);
-    const m = Math.floor((secs % 3600) / 60);
-    const s = secs % 60;
-    return `${h}h ${m}m ${s}s`;
-  };
+  const read = usePolled(readHealth, HEALTH_POLL_MS, useHealthStore.getState().setHealth);
+  const sessions = usePolled(readSessions, HEALTH_POLL_MS);
+  const running = sessions.data && !sessions.error ? String(sessions.data.filter(isActiveSession).length) : sessions.error ? 'Not known' : 'Reading';
 
   return (
-    <div className="h-full flex flex-col" data-testid="health-monitor">
-      <div className="px-3 py-2 border-b border-[var(--border-color)] bg-surface-1">
-        <h3 className="text-sm font-medium text-text-primary">System Health</h3>
+    <div className="flex h-full min-h-0 flex-col text-text" data-testid="health-monitor">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+        <h2 className="mr-auto text-sm font-semibold">Health</h2>
+        {read.readAt !== null && <span className="text-xs tabular-nums text-text-3">Read {clock(read.readAt)}</span>}
+        <Button variant="ghost" size="icon" aria-label="Read health again" title="Read health again" onClick={() => void read.refresh()}>
+          <RefreshCw size={16} strokeWidth={1.5} aria-hidden="true" />
+        </Button>
       </div>
+      <div className="min-h-0 flex-1 overflow-y-auto" role="region" aria-label="System health" tabIndex={0}>
+        <div className="flex max-w-reading flex-col gap-8 p-4">
+          <RiskSection />
 
-      <div className="flex-1 overflow-auto p-3 space-y-4" role="region" aria-label="System health" tabIndex={0}>
-        {/* System overview */}
-        <div className="grid grid-cols-2 gap-3" data-testid="health-overview">
-          <MetricCard
-            label="Uptime"
-            value={health ? formatUptime(health.uptime_secs) : '--'}
-            testId="health-uptime"
-          />
-          <MetricCard
-            label="Memory"
-            value={health ? `${health.memory_usage_mb} MB` : '--'}
-            testId="health-memory"
-          />
-          <MetricCard
-            label="Subscriptions"
-            value={health ? String(health.active_subscriptions) : '--'}
-            testId="health-subscriptions"
-          />
-          <MetricCard
-            label="Open Orders"
-            value={health ? String(health.open_orders) : '--'}
-            testId="health-open-orders"
-          />
-          <MetricCard
-            label="Active Strategies"
-            value={health ? String(health.active_strategies) : '--'}
-            testId="health-active-strategies"
-          />
-        </div>
-
-        <div className="rounded border border-[var(--border-color)] bg-surface-0 p-3" data-testid="health-risk-panel">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h4 className="text-xs font-medium text-text-secondary">Risk Guardrails</h4>
-              <p className="mt-1 text-xs text-text-muted">
-                Monitor the live daily-loss circuit breaker and reset it explicitly when you are ready.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleResetHalt()}
-              disabled={!riskStatus.is_halted}
-              className="rounded border border-[var(--border-color)] bg-surface-1 px-3 py-2 text-xs hover:bg-surface-2 disabled:opacity-50"
-              data-testid="health-reset-halt"
-            >
-              Reset Halt
-            </button>
-          </div>
-
-          <div className="mt-3 grid grid-cols-3 gap-3">
-            <div className="rounded border border-[var(--border-color)] bg-surface-1 p-3">
-              <div className="text-xs text-text-muted">Session P&L</div>
-              <div className="mt-1 text-sm font-mono text-text-primary">
-                <PnlValue value={riskStatus.session_pnl} className="text-sm" />
-              </div>
-            </div>
-
-            <MetricCard
-              label="Max Daily Loss"
-              value={new Intl.NumberFormat('en-IN', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              }).format(riskStatus.max_daily_loss)}
-              testId="health-risk-max-loss"
-            />
-
-            <div className="rounded border border-[var(--border-color)] bg-surface-1 p-3">
-              <div className="text-xs text-text-muted">Trading State</div>
-              <div className={`mt-1 text-sm font-medium ${riskStatus.is_halted ? 'text-bear' : 'text-bull'}`}>
-                {riskStatus.is_halted ? 'Halted' : 'Active'}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Adapter list */}
-        <div>
-          <h4 className="text-xs font-medium text-text-secondary mb-2">Adapter Status</h4>
-          <div className="space-y-1" data-testid="health-adapters">
-            {health && health.adapters.length > 0 ? (
-              health.adapters.map((adapter) => (
-                <div
-                  key={adapter.adapter_id}
-                  className="flex items-center justify-between p-2 bg-surface-0 border border-[var(--border-color)] rounded"
-                  data-testid={`adapter-${adapter.adapter_id}`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`w-2 h-2 rounded-full ${STATUS_DOTS[adapter.status] ?? 'bg-text-muted'}`}
-                    />
-                    <span className="text-xs font-mono text-text-primary">
-                      {adapter.adapter_id}
-                    </span>
-                    <span className="text-xs text-text-muted">
-                      ({adapter.adapter_type})
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className={`text-xs ${STATUS_COLORS[adapter.status] ?? 'text-text-muted'}`}>
-                      {adapter.status}
-                    </span>
-                    <span className="text-xs text-text-muted">{adapter.message}</span>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <p className="text-xs text-text-muted" data-testid="health-no-adapters">
-                No adapter data available.
-              </p>
+          <section aria-labelledby="system-title">
+            <h3 id="system-title" className="text-sm font-semibold">System</h3>
+            {read.error && (
+              <ErrorNotice onRetry={() => void read.refresh()} testId="health-error" retryTestId="health-retry" className="px-0">
+                {health ? `These figures may be out of date: ${read.error}` : `Could not read system health: ${read.error}`}
+              </ErrorNotice>
             )}
-          </div>
+            {!health && !read.error && <Skeleton label="Reading system health" lines={5} testId="health-loading" className="px-0" />}
+            {health && (
+              <dl data-testid="health-overview">
+                <Fact label="Uptime" testId="health-uptime">{formatUptime(health.uptime_secs)}</Fact>
+                {/* The app sends 0 where it cannot measure: a running process never uses none. */}
+                <Fact label="Memory" testId="health-memory" hint={health.memory_usage_mb > 0 ? undefined : 'APEX measures its own memory on Linux only.'}>
+                  {health.memory_usage_mb > 0 ? `${health.memory_usage_mb} MB` : 'Not reported'}
+                </Fact>
+                <Fact label="Subscriptions" testId="health-subscriptions">{health.active_subscriptions}</Fact>
+                <Fact label="Open orders" testId="health-open-orders">{health.open_orders}</Fact>
+                {/* Health always sends 0 strategies, so they are counted from the sessions themselves. */}
+                <Fact label="Strategy sessions running" testId="health-active-strategies" hint={sessions.error ? `Could not list sessions: ${sessions.error}` : undefined}>{running}</Fact>
+              </dl>
+            )}
+          </section>
+
+          <section aria-labelledby="adapters-title">
+            <h3 id="adapters-title" className="text-sm font-semibold">Adapters</h3>
+            {health ? <Adapters adapters={health.adapters} />
+              : read.error ? <p className="mt-2 text-sm text-text-2">Adapter health is not known.</p>
+                : <Skeleton label="Reading adapter health" lines={3} className="px-0" />}
+          </section>
         </div>
       </div>
     </div>
@@ -184,21 +118,3 @@ export const HealthMonitor: React.FC = React.memo(() => {
 });
 
 HealthMonitor.displayName = 'HealthMonitor';
-
-/* ---------- Metric card ---------- */
-
-interface MetricCardProps {
-  label: string;
-  value: string;
-  testId: string;
-}
-
-const MetricCard: React.FC<MetricCardProps> = ({ label, value, testId }) => (
-  <div
-    className="p-2 bg-surface-0 border border-[var(--border-color)] rounded"
-    data-testid={testId}
-  >
-    <div className="text-xs text-text-muted">{label}</div>
-    <div className="text-sm font-mono text-text-primary">{value}</div>
-  </div>
-);
