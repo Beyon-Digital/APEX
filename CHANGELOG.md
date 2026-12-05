@@ -17,6 +17,15 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 - A close is refused while working orders on the same position cover the quantity asked for, until they are cancelled or the close is made smaller.
 - Cover and bracket order (CO, BO) positions have to be exited in Kite.
 - Design: `docs/superpowers/specs/2026-12-05-safe-close-design.md`.
+### Added (simulation and backtest v2, first increment, not yet used by the app)
+- `apex-sim` crate: an event-driven simulator in which a strategy sees only what has been delivered to it, over the same order manager, risk gate, order state and position book as live trading (`apex-oms`), against a simulated venue. It reaches no broker or market.
+- Fill models: next bar (an order decided on a close fills no earlier than the next open), trades and quotes, and a level 2 queue position model over `apex-md` books. Configurable data, order and report latency with seeded jitter.
+- Shorts, futures and perpetuals with contract multipliers, margin, funding and forced liquidation; portfolios of several instruments in one currency, each marked at its own price.
+- Versioned, dated fee schedules as data, with Indian NSE equity and F&O charges that are **marked unverified**: they were written from recollection and have not been checked against any source. A run that uses them warns.
+- Returns annualised from the stated interval and trading calendar; parameter sweeps; walk-forward that fits on one window and tests on the next.
+- The same inputs, seed and strategy give the same journal hash.
+- The app's existing backtester is unchanged.
+- Design: `docs/superpowers/specs/2026-12-05-phase8-simulation-design.md`.
 
 ### Added (plugin SDK, host and catalog, first increment, not yet used by the app)
 - `apex-plugin-api` crate: the plugin manifest (`plugin.toml`) with kinds, capabilities, network and credential permissions and limits; a semantically versioned host API; user grants, so an update cannot widen its own access; and the WebAssembly Interface Types contract for a market data plugin.

@@ -299,6 +299,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "apex-sim"
+version = "0.1.0"
+dependencies = [
+ "apex-journal",
+ "apex-md",
+ "apex-model",
+ "apex-oms",
+ "apex-refdata",
+ "async-trait",
+ "chrono",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "apex-tauri"
 version = "0.1.0"
 dependencies = [
