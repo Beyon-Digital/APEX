@@ -6,12 +6,14 @@
 
 #![forbid(unsafe_code)]
 
+pub mod badge;
 pub mod grant;
 pub mod limits;
 pub mod manifest;
 pub mod network;
 pub mod version;
 
+pub use badge::Badge;
 pub use grant::Grant;
 pub use limits::Limits;
 pub use manifest::{

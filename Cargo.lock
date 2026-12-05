@@ -208,6 +208,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "apex-plugin"
+version = "0.1.0"
+dependencies = [
+ "apex-plugin-api",
+ "hex",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 1.0.69",
+ "wit-component",
+]
+
+[[package]]
 name = "apex-plugin-api"
 version = "0.1.0"
 dependencies = [
