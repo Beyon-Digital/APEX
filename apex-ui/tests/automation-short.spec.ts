@@ -47,6 +47,12 @@ test.describe('position state helper', () => {
     expect(positionState(rule, [pos({ broker_id: 'zerodha' })], 'paper')).toBe('flat');
     expect(positionState({ ...rule, broker_id: 'zerodha' }, [], 'paper')).toBeNull();
   });
+  test('products of one symbol are added up', () => {
+    const delivery = pos({ product: 'CNC', quantity: 10 });
+    expect(positionState(rule, [delivery, pos({ product: 'MIS', quantity: 4, side: 'Sell' })], 'paper')).toBe('long');
+    expect(positionState(rule, [delivery, pos({ product: 'MIS', quantity: 14, side: 'Sell' })], 'paper')).toBe('short');
+    expect(positionState(rule, [delivery, pos({ product: 'MIS', quantity: 10, side: 'Sell' })], 'paper')).toBe('flat');
+  });
   test('the activity panel labels the shorting action', () => {
     expect(actionLabel('automation.short')).toBe('Changed automation shorting');
   });

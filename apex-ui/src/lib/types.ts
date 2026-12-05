@@ -48,6 +48,27 @@ export interface PositionDto {
   pnl: number;
   pnl_pct: number;
   broker_id: string;
+  /** Margin product the position is held in, for brokers that have products. */
+  product?: string | null;
+  exchange?: string | null;
+}
+
+/** A close of all or part of one position. It names the position: `side` is the side held. */
+export interface ClosePositionRequestDto {
+  broker_id: string;
+  symbol: string;
+  exchange: string | null;
+  product: string | null;
+  side: string;
+  quantity: number;
+}
+
+/** What a close would do, against the broker's books as just read. */
+export interface ClosePreviewDto extends OrderPreviewDto {
+  /** What the broker holds in the position. */
+  held: number;
+  /** How much of it orders already working could close. */
+  working: number;
 }
 
 export interface AlertDto {

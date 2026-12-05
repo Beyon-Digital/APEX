@@ -26,11 +26,12 @@ export const PositionsPanel: React.FC = () => {
   const actions = (position: PositionDto): RowAction[] => {
     const broker = access(position.broker_id);
     // A missing session token does not disable the button: the dialog says what to do about it.
+    const product = position.product ?? '';
     return [{
       id: 'close',
-      label: `Close ${position.symbol} position`,
+      label: `Close ${[position.symbol, product].filter(Boolean).join(' ')} position`,
       icon: <LogOut size={16} strokeWidth={1.5} aria-hidden="true" />,
-      testId: `position-close-${position.broker_id}-${position.symbol}`,
+      testId: ['position-close', position.broker_id, position.symbol, product].filter(Boolean).join('-'),
       disabled: Boolean(broker.blocked),
       reason: broker.blocked ?? sessionBlock(broker) ?? undefined,
       onSelect: () => setClosing(position),

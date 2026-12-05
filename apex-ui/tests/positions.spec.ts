@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { arm, calls, connectZerodha, fault, faultAtStart, logCommands, mock, open, order, position, violations } from './tradeHelpers';
+import { arm, calls, connectZerodha, fault, faultAtStart, held, logCommands, mock, open, order, position, violations } from './tradeHelpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -59,6 +59,18 @@ test.describe('Positions rows', () => {
     await expect(nhpc.getByTestId('position-broker')).toHaveText('Zerodha Kite');
   });
 
+  test('two products of one symbol are two rows, each naming its product', async ({ page }) => {
+    await withPositions(page, [held({ product: 'CNC', quantity: 4 }), held({ product: 'MIS', quantity: 7, side: 'Sell' })]);
+    const delivery = row(page, 'NHPC.NS:CNC', 'zerodha');
+    const intraday = row(page, 'NHPC.NS:MIS', 'zerodha');
+    await expect(delivery).toContainText('CNC');
+    await expect(delivery).toContainText('Long');
+    await expect(intraday).toContainText('MIS');
+    await expect(intraday).toContainText('Short');
+    await expect(page.getByTestId('position-close-zerodha-NHPC.NS-CNC')).toHaveAttribute('aria-label', 'Close NHPC.NS CNC position');
+    await expect(page.getByTestId('position-close-zerodha-NHPC.NS-MIS')).toBeVisible();
+  });
+
   test('the same symbol at two brokers stays two positions', async ({ page }) => {
     await withPositions(page, [position({ symbol: 'AAPL' }), position({ symbol: 'AAPL', broker_id: 'zerodha', quantity: 2 })]);
     await expect(row(page, 'AAPL')).toBeVisible();
@@ -98,6 +110,12 @@ for (const width of [1024, 1180, 1280, 1440, 1700]) {
 }
 
 test.describe('Closing a position', () => {
+  type CloseCall = { request: Record<string, unknown>; confirmationId: string | null };
+  const closes = (page: Page) => calls<CloseCall>(page, 'close_position');
+  const previews = (page: Page) => calls<{ request: Record<string, unknown> }>(page, 'preview_close_position');
+  const ordinary = async (page: Page) => [...await calls(page, 'preview_order'), ...await calls(page, 'place_order')];
+  const send = (page: Page) => dialog(page).getByTestId('confirm-accept');
+
   test('previews a market sell, asks, then sends exactly what was previewed', async ({ page }) => {
     await logCommands(page);
     await withPositions(page, [position({ symbol: 'AAPL', quantity: 10 })]);
@@ -105,15 +123,18 @@ test.describe('Closing a position', () => {
     await expect(dialog(page)).toHaveAttribute('data-mode', 'paper');
     await expect(dialog(page)).toContainText('Sell 10 AAPL at market');
     await expect(dialog(page)).toContainText('1,502.00 USD');
-    expect(await calls(page, 'place_order')).toHaveLength(0);
+    expect(await closes(page)).toHaveLength(0);
     await expect(dialog(page).getByTestId('confirm-cancel')).toBeFocused();
-    await dialog(page).getByTestId('confirm-accept').click();
+    await send(page).click();
     await expect(dialog(page)).toHaveCount(0);
-    const [previewed] = await calls<{ request: unknown }>(page, 'preview_order');
-    const [placed] = await calls<{ request: Record<string, unknown> }>(page, 'place_order');
-    expect(placed.request).toEqual(previewed.request);
-    expect(placed.request).toMatchObject({ symbol: 'AAPL', side: 'sell', order_type: 'market', quantity: 10, broker_id: 'paper', price: null });
+    const [previewed] = await previews(page);
+    const [sent] = await closes(page);
+    expect(sent.request).toEqual(previewed.request);
+    // The request names the position, not an order: its side is the side held.
+    expect(sent.request).toEqual({ broker_id: 'paper', symbol: 'AAPL', exchange: null, product: null, side: 'Buy', quantity: 10 });
+    expect(await ordinary(page)).toHaveLength(0);
     await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Close order sent' })).toBeVisible();
+    await expect(panel(page).getByTestId('grid-empty')).toBeVisible({ timeout: 8000 });
   });
 
   test('a short is bought back, and the quantity can be lowered but not raised', async ({ page }) => {
@@ -124,43 +145,60 @@ test.describe('Closing a position', () => {
     const quantity = dialog(page).getByLabel('Quantity to close');
     await quantity.fill('11');
     await expect(dialog(page)).toContainText('The position is 10');
-    await expect(dialog(page).getByTestId('confirm-accept')).toBeDisabled();
+    await expect(send(page)).toBeDisabled();
     await quantity.fill('4');
-    await expect(dialog(page).getByTestId('confirm-accept')).toHaveText('Preview');
+    await expect(send(page)).toHaveText('Preview');
     await quantity.press('Enter');
     await expect(dialog(page)).toContainText('Buy 4 AAPL at market');
-    expect(await calls(page, 'place_order')).toHaveLength(0);
-    await dialog(page).getByTestId('confirm-accept').click();
+    expect(await closes(page)).toHaveLength(0);
+    await send(page).click();
     await expect(dialog(page)).toHaveCount(0);
-    const [placed] = await calls<{ request: Record<string, unknown> }>(page, 'place_order');
-    expect(placed.request).toMatchObject({ side: 'buy', quantity: 4 });
+    const [sent] = await closes(page);
+    expect(sent.request).toMatchObject({ side: 'Sell', quantity: 4 });
+    await expect(row(page, 'AAPL')).toContainText('-6', { timeout: 8000 });
   });
 
-  test('a live close needs the product chosen and live trading armed, and carries the confirmation', async ({ page }) => {
+  test('a live close takes the product from the position, needs arming and carries the confirmation', async ({ page }) => {
     await logCommands(page);
     await open(page);
     await connectZerodha(page);
-    await mock(page, 'setMockPositions', [position({ symbol: 'NHPC.NS', quantity: 5, broker_id: 'zerodha' })]);
-    await page.getByTestId('position-close-zerodha-NHPC.NS').click({ timeout: 8000 });
+    await mock(page, 'setMockPositions', [held({ product: 'CNC', quantity: 3 }), held()]);
+    await page.getByTestId('position-close-zerodha-NHPC.NS-MIS').click({ timeout: 8000 });
     await expect(dialog(page)).toHaveAttribute('data-mode', 'live');
     await expect(dialog(page).getByRole('heading')).toContainText('Close live position');
-    const product = dialog(page).getByLabel('Product');
-    await expect(product).toHaveValue('');
-    await expect(dialog(page)).toContainText('the wrong choice opens a new position');
-    await expect(dialog(page).getByTestId('confirm-accept')).toBeDisabled();
-    await product.selectOption('MIS');
-    await dialog(page).getByTestId('confirm-accept').click(); // Preview
+    // There is nothing to guess: the only input is the quantity.
+    await expect(dialog(page).getByRole('combobox')).toHaveCount(0);
+    await expect(dialog(page)).toContainText('MIS (intraday)');
     await expect(dialog(page)).toContainText('Live trading is not armed.');
-    await expect(dialog(page).getByTestId('confirm-accept')).toHaveText('Preview again');
+    await expect(send(page)).toHaveText('Preview again');
     await dialog(page).getByTestId('preview-arm').click();
     await page.getByRole('alertdialog').filter({ hasText: 'Arm live trading?' }).getByTestId('confirm-accept').click();
-    await dialog(page).getByTestId('confirm-accept').click(); // Preview again
-    await expect(dialog(page).getByTestId('confirm-accept')).toHaveText('Send live close order');
-    await dialog(page).getByTestId('confirm-accept').click();
+    await send(page).click(); // Preview again
+    await expect(send(page)).toHaveText('Send live close order');
+    await send(page).click();
     await expect(dialog(page)).toHaveCount(0);
-    const [placed] = await calls<{ request: Record<string, unknown>; confirmationId: string }>(page, 'place_order');
-    expect(placed.request).toMatchObject({ product: 'MIS', broker_id: 'zerodha', side: 'sell', quantity: 5 });
-    expect(placed.confirmationId).toBeTruthy();
+    const [sent] = await closes(page);
+    expect(sent.request).toEqual({ broker_id: 'zerodha', symbol: 'NHPC.NS', exchange: 'NSE', product: 'MIS', side: 'Buy', quantity: 5 });
+    expect(sent.confirmationId).toBeTruthy();
+    expect(await ordinary(page)).toHaveLength(0);
+    // The other product is untouched.
+    await expect(panel(page).getByTestId('position-row')).toHaveCount(1, { timeout: 8000 });
+    await expect(row(page, 'NHPC.NS:CNC', 'zerodha')).toContainText('3');
+  });
+
+  test('the broker is the authority: a position that shrank before sending is not oversold', async ({ page }) => {
+    await open(page);
+    await connectZerodha(page);
+    await arm(page);
+    await mock(page, 'setMockPositions', [held({ quantity: 10 })]);
+    await page.getByTestId('position-close-zerodha-NHPC.NS-MIS').click({ timeout: 8000 });
+    await expect(send(page)).toHaveText('Send live close order');
+    // The panel stops hearing about positions, so only the backend can notice.
+    await fault(page, 'get_positions', { error: 'broker unreachable' });
+    await mock(page, 'setMockPositions', [held({ quantity: 4 })]);
+    await send(page).click();
+    await expect(dialog(page).getByRole('alert')).toContainText('is 4, so 10 cannot be closed');
+    await expect(send(page)).toHaveText('Preview again');
   });
 
   test('a confirmation that expires cannot be sent', async ({ page }) => {
@@ -168,24 +206,22 @@ test.describe('Closing a position', () => {
     await connectZerodha(page);
     await arm(page);
     await mock(page, 'setMockConfirmationTtl', 2);
-    await mock(page, 'setMockPositions', [position({ symbol: 'NHPC.NS', quantity: 5, broker_id: 'zerodha' })]);
-    await page.getByTestId('position-close-zerodha-NHPC.NS').click({ timeout: 8000 });
-    await dialog(page).getByLabel('Product').selectOption('CNC');
-    await dialog(page).getByTestId('confirm-accept').click();
+    await mock(page, 'setMockPositions', [held()]);
+    await page.getByTestId('position-close-zerodha-NHPC.NS-MIS').click({ timeout: 8000 });
     await expect(dialog(page)).toContainText(/Confirmation expires in \d+s/);
     await expect(dialog(page)).toContainText('The confirmation expired', { timeout: 6000 });
-    await expect(dialog(page).getByTestId('confirm-accept')).toHaveText('Preview again');
+    await expect(send(page)).toHaveText('Preview again');
   });
 
   test('a change in the position voids the preview', async ({ page }) => {
     await withPositions(page, [position({ symbol: 'AAPL', quantity: 10 })]);
     await page.getByTestId('position-close-paper-AAPL').click();
-    await expect(dialog(page).getByTestId('confirm-accept')).toHaveText('Send paper close order');
+    await expect(send(page)).toHaveText('Send paper close order');
     await mock(page, 'setMockPositions', [position({ symbol: 'AAPL', quantity: 6 })]);
     await expect(dialog(page)).toContainText('The position changed', { timeout: 8000 });
     await expect(dialog(page)).toContainText('now 6');
-    await expect(dialog(page).getByTestId('confirm-accept')).toHaveText('Preview again');
-    await dialog(page).getByTestId('confirm-accept').click();
+    await expect(send(page)).toHaveText('Preview again');
+    await send(page).click();
     await expect(dialog(page)).toContainText('Sell 6 AAPL at market');
   });
 
@@ -194,29 +230,49 @@ test.describe('Closing a position', () => {
     await page.getByTestId('position-close-paper-AAPL').click();
     await mock(page, 'setMockPositions', []);
     await expect(dialog(page)).toContainText('This position is no longer open', { timeout: 8000 });
-    await expect(dialog(page).getByTestId('confirm-accept')).toBeDisabled();
+    await expect(send(page)).toBeDisabled();
   });
 
-  test('working orders on the symbol are pointed out', async ({ page }) => {
+  test('working orders that would close the position are taken off what can be closed', async ({ page }) => {
+    await logCommands(page);
     await open(page);
-    await mock(page, 'setMockOrders', [order({ id: 'a1', symbol: 'AAPL', side: 'Sell' })]);
+    await mock(page, 'setMockOrders', [order({ id: 'a1', symbol: 'AAPL', side: 'Sell', quantity: 4 })]);
     await mock(page, 'setMockPositions', [position({ symbol: 'AAPL' })]);
     await page.getByTestId('position-close-paper-AAPL').click({ timeout: 8000 });
     await expect(dialog(page)).toContainText('1 order on AAPL is still working and is not cancelled');
+    await expect(dialog(page).getByRole('alert')).toContainText('working orders already cover 4');
+    await expect(send(page)).toHaveText('Preview again');
+    await dialog(page).getByLabel('Quantity to close').fill('6');
+    await send(page).click(); // Preview
+    await expect(dialog(page)).toContainText('Sell 6 AAPL at market');
+    await expect(dialog(page)).toContainText('Working orders already cover 4 of the 10.');
+    await send(page).click();
+    await expect(dialog(page)).toHaveCount(0);
+    expect((await closes(page))[0].request).toMatchObject({ quantity: 6 });
+  });
+
+  test('a Zerodha position without a product is not guessed at', async ({ page }) => {
+    await open(page);
+    await connectZerodha(page);
+    await arm(page);
+    await mock(page, 'setMockPositions', [held({ product: null })]);
+    await page.getByTestId('position-close-zerodha-NHPC.NS').click({ timeout: 8000 });
+    await expect(dialog(page).getByRole('alert')).toContainText('did not name the product');
+    await expect(send(page)).toHaveText('Preview again');
   });
 
   test('preview and send failures are shown with a way to try again', async ({ page }) => {
     await withPositions(page, [position({ symbol: 'AAPL' })]);
-    await fault(page, 'preview_order', { error: 'no quote service', times: 1 });
+    await fault(page, 'preview_close_position', { error: 'no quote service', times: 1 });
     await page.getByTestId('position-close-paper-AAPL').click();
     await expect(dialog(page).getByRole('alert')).toContainText('no quote service');
-    await dialog(page).getByTestId('confirm-accept').click(); // Preview again
-    await expect(dialog(page).getByTestId('confirm-accept')).toHaveText('Send paper close order');
-    await fault(page, 'place_order', { error: 'insufficient margin', times: 1 });
-    await dialog(page).getByTestId('confirm-accept').click();
+    await send(page).click(); // Preview again
+    await expect(send(page)).toHaveText('Send paper close order');
+    await fault(page, 'close_position', { error: 'insufficient margin', times: 1 });
+    await send(page).click();
     await expect(dialog(page).getByRole('alert')).toContainText('insufficient margin');
     // The preview was used up: it has to be asked for again before anything else is sent.
-    await expect(dialog(page).getByTestId('confirm-accept')).toHaveText('Preview again');
+    await expect(send(page)).toHaveText('Preview again');
   });
 
   test('a broker that takes no live orders cannot be sent a close', async ({ page }) => {
@@ -235,7 +291,7 @@ test.describe('Closing a position', () => {
     await page.getByTestId('position-close-zerodha-NHPC.NS').click({ timeout: 8000 });
     await expect(dialog(page)).toContainText('needs a session token');
     await expect(dialog(page).getByTestId('confirm-accept')).toBeDisabled();
-    expect(await calls(page, 'preview_order')).toHaveLength(0);
+    expect(await calls(page, 'preview_close_position')).toHaveLength(0);
   });
 
   for (const scheme of ['light', 'dark'] as const) {
@@ -243,14 +299,11 @@ test.describe('Closing a position', () => {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
       await open(page);
       await connectZerodha(page);
-      await mock(page, 'setMockPositions', [position({ symbol: 'AAPL' }), position({ symbol: 'NHPC.NS', side: 'Sell', broker_id: 'zerodha', pnl: -20 })]);
+      await mock(page, 'setMockPositions', [position({ symbol: 'AAPL' }), held({ side: 'Sell', pnl: -20 })]);
       await expect(panel(page).getByTestId('position-row')).toHaveCount(2, { timeout: 8000 });
       await row(page, 'AAPL').focus();
       expect(await violations(page)).toEqual([]);
-      await page.getByTestId('position-close-zerodha-NHPC.NS').click();
-      expect(await violations(page)).toEqual([]);
-      await dialog(page).getByLabel('Product').selectOption('MIS');
-      await dialog(page).getByTestId('confirm-accept').click();
+      await page.getByTestId('position-close-zerodha-NHPC.NS-MIS').click();
       await expect(dialog(page)).toContainText('Live trading is not armed.');
       expect(await violations(page)).toEqual([]);
     });
@@ -268,6 +321,6 @@ test.describe('Closing a position', () => {
     await page.keyboard.press('Enter');
     await expect(dialog(page)).toHaveCount(0);
     await expect(row(page, 'MSFT')).toBeFocused();
-    expect(await calls(page, 'place_order')).toHaveLength(0);
+    expect(await calls(page, 'close_position')).toHaveLength(0);
   });
 });
