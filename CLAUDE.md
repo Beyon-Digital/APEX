@@ -1,0 +1,4 @@
+- Do not use brokers other than Zerodha and paper trading to place orders.
+- Run Rust tests with `cargo test --workspace --locked`, as CI does.
+- Install UI dependencies with `bun install --frozen-lockfile`, as CI does.
+- Write `CHANGELOG.md` entries in Keep a Changelog format.

@@ -1,0 +1,23 @@
+{
+  "historical_bars": 183,
+  "results": [
+    {
+      "strategy": "audit_sma_crossover.py",
+      "closed_trades": 3,
+      "independent_final_equity": 98041.52674742782,
+      "matches_native_ui": true
+    },
+    {
+      "strategy": "audit_rsi_reversion.py",
+      "closed_trades": 2,
+      "independent_final_equity": 101037.53211620585,
+      "matches_native_ui": true
+    },
+    {
+      "strategy": "audit_rolling_breakout.py",
+      "closed_trades": 2,
+      "independent_final_equity": 106416.74541577976,
+      "matches_native_ui": true
+    }
+  ]
+}

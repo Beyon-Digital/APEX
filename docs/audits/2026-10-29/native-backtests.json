@@ -1,0 +1,44 @@
+{
+  "commit": "93d801ad2f405b02faee4c33c52f8ce2dd3feb98",
+  "mode": "native Tauri; authored Python callbacks",
+  "symbol": "BTC-USD",
+  "timeframe": "1d",
+  "from": "2026-04-29",
+  "to": "2026-10-29",
+  "bars": 183,
+  "initial_capital": 100000,
+  "currency": "USD",
+  "quantity": 1,
+  "commission_bps": 3,
+  "slippage_bps": 2,
+  "results": [
+    {
+      "strategy": "audit_sma_crossover.py",
+      "closed_trades": 3,
+      "total_return_pct": -1.96,
+      "final_equity": 98041.53,
+      "win_rate_pct": 33.33,
+      "sharpe": -0.15,
+      "max_drawdown_pct": 9.29
+    },
+    {
+      "strategy": "audit_rsi_reversion.py",
+      "closed_trades": 2,
+      "total_return_pct": 1.04,
+      "final_equity": 101037.53,
+      "win_rate_pct": 50,
+      "sharpe": 0.17,
+      "max_drawdown_pct": 15.17
+    },
+    {
+      "strategy": "audit_rolling_breakout.py",
+      "closed_trades": 2,
+      "total_return_pct": 6.42,
+      "final_equity": 106416.75,
+      "win_rate_pct": 50,
+      "sharpe": 0.71,
+      "max_drawdown_pct": 8.48
+    }
+  ],
+  "provenance": "Values read from native Strategy IDE results; rounded by UI. Separate authored-replay.json records a direct Python smoke using the Yahoo range=6mo endpoint (184 bars), not these date-bounded native runs."
+}
