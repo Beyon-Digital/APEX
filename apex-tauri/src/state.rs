@@ -36,6 +36,7 @@ use apex_core::ports::storage::StoragePort;
 
 use crate::order_audit::{record_risk_halt, AuditContext, OrderSource};
 use crate::quote_batches::{forward_quote_batches, QUOTE_BATCH_INTERVAL};
+use crate::shadow::{Shadow, ShadowOptions, ShadowSink};
 use apex_core::ports::audit::OrderAuditEvent;
 use apex_core::ports::execution::OutcomeUnknown;
 
@@ -100,6 +101,9 @@ pub struct AppState {
     /// Strategy files the copilot wrote and the user approved: path -> content hash.
     /// A backtest of one of these runs without a second approval.
     pub copilot_trusted_files: std::sync::Mutex<HashMap<String, String>>,
+    /// The audit journal and order manager run in shadow mode: fed with the order events, with
+    /// no say over them.
+    pub shadow: Arc<Shadow>,
     market_data_feed: String,
     pub started_at: Instant,
 }
@@ -262,8 +266,14 @@ impl AppState {
         let config = AppConfig::load(&runtime_paths)?;
         let resolved_data_dir = config.resolved_data_dir(&runtime_paths)?;
         open_audit_ledger(&runtime_paths, &resolved_data_dir);
+        // The journal lives under the runtime data directory, as the ledger does. It is opened on
+        // the shadow's own thread; whether or not it opens, APEX starts and trades the same.
+        let shadow = Shadow::start(ShadowOptions::new(runtime_paths.data_dir().to_path_buf()));
         let storage = build_storage_or_fallback(&runtime_paths, &config).await?;
-        let startup_sink = crate::order_audit::LedgerOrderSink::global();
+        let startup_sink = ShadowSink::new(
+            crate::order_audit::LedgerOrderSink::global(),
+            shadow.clone(),
+        );
         let cancelled =
             cancel_orphaned_paper_orders_audited(storage.storage.as_ref(), Some(&startup_sink))
                 .await?;
@@ -295,17 +305,31 @@ impl AppState {
                 runtime_paths.data_dir().join("risk_state.json"),
             )),
         ));
-        risk.set_halt_listener(Arc::new(|reason: &str| {
-            record_risk_halt(&crate::order_audit::LedgerOrderSink::global(), reason)
+        let halt_sink = ShadowSink::new(
+            crate::order_audit::LedgerOrderSink::global(),
+            shadow.clone(),
+        );
+        risk.set_halt_listener(Arc::new(move |reason: &str| {
+            record_risk_halt(&halt_sink, reason)
         }));
+        shadow.risk_state(
+            risk.is_halted(),
+            risk.halt_reason(),
+            risk.session_pnl(),
+            risk.config().max_daily_loss,
+        );
 
         let mut aggregator_inner = MarketDataAggregator::new(bus.clone());
         aggregator_inner.set_storage(storage.storage.clone());
         aggregator_inner.set_persist_ticks(config.storage.persists_ticks_on(storage.backend));
         let otm_inner = OrderTradeManager::new(risk.clone(), bus.clone());
         // Every order state becomes an event in the hash-chained "orders" stream of the audit
-        // ledger. A live order is refused when its first event cannot be written.
-        otm_inner.set_audit_sink(Arc::new(crate::order_audit::LedgerOrderSink::global()));
+        // ledger. A live order is refused when its first event cannot be written. The shadow
+        // journal gets a copy of each event and has no part in that answer.
+        otm_inner.set_audit_sink(Arc::new(ShadowSink::new(
+            crate::order_audit::LedgerOrderSink::global(),
+            shadow.clone(),
+        )));
         let mut brokers = HashMap::new();
 
         let yahoo_adapter = Arc::new(YahooFinanceAdapter::new());
@@ -337,6 +361,7 @@ impl AppState {
         otm_inner.set_quote_cache(aggregator_inner.quote_cache());
         let aggregator = Arc::new(aggregator_inner);
         let otm = Arc::new(otm_inner);
+        shadow.watch_orders(&otm);
         // Pick up fills/cancels on live orders even without a broker push stream.
         OrderTradeManager::start_live_order_sync(otm.clone(), std::time::Duration::from_secs(3));
 
@@ -492,6 +517,7 @@ impl AppState {
             chatgpt: crate::chatgpt_auth::Runtime::default(),
             broker_change_lock: tokio::sync::Mutex::new(()),
             copilot_trusted_files: std::sync::Mutex::new(HashMap::new()),
+            shadow,
             market_data_feed,
             started_at: Instant::now(),
         })
@@ -1081,6 +1107,8 @@ impl AppState {
     /// Subscribes to message bus topics and forwards events via Tauri app handle.
     pub fn start_event_push(&self, app_handle: tauri::AppHandle) {
         use tauri::Emitter;
+
+        self.shadow.set_app_handle(app_handle.clone());
 
         // Every forwarder survives falling behind the bus: the UI gets the newest state, and for
         // orders and positions the current snapshot is sent again.

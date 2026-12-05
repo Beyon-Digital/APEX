@@ -9,6 +9,7 @@ mod ledger;
 mod live_guard;
 mod order_audit;
 mod quote_batches;
+mod shadow;
 mod state;
 mod tracing_setup;
 mod validation;
@@ -206,6 +207,7 @@ fn main() {
             adapters::test_adapter_connection,
             health::get_system_health,
             activity::list_activity,
+            commands::journal::get_journal_status,
             settings::get_app_settings,
             settings::save_app_settings,
             notebook::list_notebooks,
@@ -214,6 +216,21 @@ fn main() {
             notebook::save_notebook,
             notebook::run_notebook_cell,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running APEX Terminal");
+        .build(tauri::generate_context!())
+        .expect("error while running APEX Terminal")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                close_journal(app);
+            }
+        });
+}
+
+/// Let the shadow journal write what is queued and sign it, without holding the exit up for long.
+/// A journal that is not closed is checked and signed at the next start.
+fn close_journal(app: &tauri::AppHandle) {
+    if let Some(state) = app.try_state::<state::AppState>() {
+        if !state.shadow.shutdown(std::time::Duration::from_secs(2)) {
+            tracing::warn!("the audit journal did not finish writing before exit");
+        }
+    }
 }

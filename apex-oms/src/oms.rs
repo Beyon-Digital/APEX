@@ -728,6 +728,31 @@ impl Oms {
             .unwrap_or_default()
     }
 
+    /// Every instrument the account holds a position in.
+    pub fn positions(&self, venue: &str) -> BTreeMap<String, Position> {
+        self.lock()
+            .state
+            .accounts
+            .get(venue)
+            .into_iter()
+            .flat_map(|account| &account.positions)
+            .filter(|(_, position)| !position.quantity.is_zero())
+            .map(|(instrument, position)| (instrument.clone(), *position))
+            .collect()
+    }
+
+    /// The order a venue knows under `venue_order_id`, working or finished.
+    pub fn order_by_venue_id(
+        &self,
+        venue: &str,
+        venue_order_id: &VenueOrderId,
+    ) -> Option<OrderRecord> {
+        self.lock()
+            .state
+            .named_order(venue, None, Some(venue_order_id))
+            .cloned()
+    }
+
     /// Net money moved on the account by fills, fees and recorded adjustments.
     pub fn cash(&self, venue: &str) -> Notional {
         self.lock()
@@ -1121,6 +1146,18 @@ impl Oms {
         };
         self.durable(commit).await?;
         Ok(breaks)
+    }
+
+    /// What [`reconcile`](Self::reconcile) would report for `snapshot`, without recording it.
+    pub fn compare(
+        &self,
+        venue: &str,
+        snapshot: &BrokerSnapshot,
+        cash_tolerance: Notional,
+    ) -> Result<Vec<Break>, OmsError> {
+        usable_name("a venue", venue)?;
+        reconcile::compare(&self.lock().state, venue, snapshot, cash_tolerance)
+            .ok_or_else(|| OmsError::Invalid("a snapshot figure is out of range".into()))
     }
 
     /// Why the manager stopped taking orders, if a journal failure stopped it.
