@@ -78,7 +78,7 @@ const RiskState: React.FC = () => {
     <div className="flex min-w-0 items-center gap-2">
       <span className={cn('flex min-w-0 items-center gap-1', risk.is_halted ? 'font-medium text-danger' : 'text-text-2')} data-testid="risk-state" role="status">
         {risk.is_halted ? <CircleAlert size={16} strokeWidth={1.5} aria-hidden="true" /> : <CircleCheck size={16} strokeWidth={1.5} aria-hidden="true" />}
-        <span className="max-w-[18rem] truncate" title={risk.halt_reason ?? undefined}>
+        <span className="max-w-xs truncate" title={risk.halt_reason ?? undefined}>
           {!risk.is_halted ? 'Risk OK' : !risk.halt_reason ? 'Halted' : risk.halt_reason.startsWith('Halted') ? risk.halt_reason : `Halted: ${risk.halt_reason}`}
         </span>
       </span>

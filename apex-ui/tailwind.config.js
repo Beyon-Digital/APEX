@@ -51,6 +51,11 @@ export default {
     borderRadius: { none: '0', sm: '8px', DEFAULT: '8px', md: '8px', lg: '12px', xl: '12px', full: '9999px' },
     extend: {
       letterSpacing: { heading: '-0.01em' },
+      width: { sidebar: '260px' },
+      /** Where the command palette sits. */
+      inset: { palette: '12vh' },
+      /** Popovers and the palette sit above panels; a confirmation sits above them. */
+      zIndex: { overlay: '90', confirm: '100' },
       /** The reading column from the design spec. */
       maxWidth: { reading: '720px' },
       borderColor: { DEFAULT: 'var(--border)' },

@@ -68,7 +68,7 @@ export const ProviderKeyField: React.FC<Props> = ({ providerId, stored: storedIn
           <button type="button" disabled={busy || !unlocked || value.trim() === ''}
             onClick={() => void run({ secrets: { api_key: value }, clear: [] }, 'Key saved.', true)}
             data-testid={testId('save')}
-            className="shrink-0 border border-accent bg-accent/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-40">
+            className="shrink-0 border border-accent bg-surface-2 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-40">
             Save key
           </button>
           {stored && (

@@ -93,7 +93,7 @@ export const VaultGate: React.FC = () => {
             Continue with paper trading only
           </button>
           <button type="submit" disabled={!canSubmit} data-testid="vault-submit"
-            className="border border-accent bg-accent/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-40">
+            className="border border-accent bg-surface-2 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-40">
             {busy ? 'Working…' : creating ? 'Create vault' : 'Unlock'}
           </button>
         </div>

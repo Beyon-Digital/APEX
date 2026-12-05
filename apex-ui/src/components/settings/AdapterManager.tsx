@@ -184,7 +184,7 @@ const AdapterCard: React.FC<CardProps> = ({ schema, config, connection, vaultUnl
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => void save()} disabled={busy || !dirty || !vaultUnlocked} data-testid={`adapter-save-${id}`}
-          className="border border-accent bg-accent/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-40">
+          className="border border-accent bg-surface-2 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-40">
           Save
         </button>
         <button type="button" onClick={() => void test()} disabled={busy || !hasAnySecret} data-testid={`adapter-test-${id}`}
@@ -267,7 +267,7 @@ const ZerodhaLogin: React.FC<{ ready: boolean; connection?: BrokerConnectionDto;
               aria-label="Zerodha request token" data-testid="zerodha-request-token" spellCheck={false}
               className="min-w-0 flex-1 border border-[var(--border-color)] bg-surface-1 px-2 py-1 font-mono text-xs focus:border-accent focus:outline-none" />
             <button type="button" onClick={() => void connect()} disabled={busy || !requestToken.trim()} data-testid="zerodha-connect"
-              className="border border-accent bg-accent/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:opacity-40">
+              className="border border-accent bg-surface-2 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-accent hover:underline disabled:opacity-40">
               Connect
             </button>
           </div>

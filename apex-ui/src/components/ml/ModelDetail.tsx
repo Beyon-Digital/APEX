@@ -40,7 +40,7 @@ export interface ModelDetailProps {
 }
 
 export const SourceBadge: React.FC<{ source: ModelDetailDto['source']; testId?: string }> = ({ source, testId = 'model-source' }) => {
-  const tone = source === 'copilot' ? 'border-accent/50 text-accent bg-accent/10' : source === 'user' ? 'border-bull/40 text-bull bg-bull/10' : 'border-[var(--border-color)] text-text-muted bg-surface-2';
+  const tone = source === 'copilot' ? 'border-accent/50 text-accent bg-surface-2' : source === 'user' ? 'border-bull/40 text-bull bg-bull/10' : 'border-[var(--border-color)] text-text-muted bg-surface-2';
   return <span className={`inline-block border px-1.5 py-px font-mono text-[10px] uppercase ${tone}`} data-testid={testId} data-source={source}>{SOURCE_LABEL[source]}</span>;
 };
 
@@ -67,7 +67,7 @@ const Section: React.FC<{
 
 const inputCls = 'w-full border border-[var(--border-color)] bg-surface-0 px-2 py-1 text-xs text-text-primary focus:border-accent focus:outline-none';
 const btnCls = 'border border-[var(--border-color)] bg-surface-2 px-2 py-1 text-[11px] font-mono text-text-secondary hover:text-text-primary disabled:opacity-50';
-const accentBtn = 'border border-accent/50 bg-accent/15 px-2 py-1 text-[11px] font-mono text-accent hover:bg-accent/25 disabled:opacity-50';
+const accentBtn = 'border border-accent/50 bg-surface-2 px-2 py-1 text-[11px] font-mono text-accent hover:underline disabled:opacity-50';
 
 const Card: React.FC<{ name: string; label: string; value: string; sub?: string; tone?: 'good' | 'bad' | 'neutral'; extra?: React.ReactNode }> = ({ name, label, value, sub, tone = 'neutral', extra }) => (
   <div className="border border-[var(--border-color)] bg-surface-0 px-2 py-1.5" data-testid={`model-metric-${name}`}>
@@ -592,7 +592,7 @@ export const ModelDetail: React.FC<ModelDetailProps> = ({ detail, onSave, onRetr
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
           <SourceBadge source={detail.source} />
           <span className="font-mono" data-testid="model-algorithm">{algorithmName}</span>
-          {recipeModel && <span className="border border-accent/40 bg-accent/10 px-1.5 py-px font-mono text-[10px] uppercase text-accent" data-testid="model-recipe-badge">recipe</span>}
+          {recipeModel && <span className="border border-accent/40 bg-surface-2 px-1.5 py-px font-mono text-[10px] uppercase text-accent" data-testid="model-recipe-badge">recipe</span>}
           <span title={exactTime(detail.created_at)} data-testid="model-created">{relativeTime(detail.created_at)}</span>
         </div>
         {retrainError && <div className="text-[11px] text-bear" data-testid="model-retrain-error">Could not check the saved recipes: {retrainError}</div>}

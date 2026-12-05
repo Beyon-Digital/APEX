@@ -62,7 +62,7 @@ test.describe('Tiled workspace', () => {
   });
 
   test('every tile is a labelled group with collapse, maximize and close buttons', async ({ page }) => {
-    for (const [id, title] of [['watchlist', 'Watchlist'], ['chart', 'Chart'], ['orders', 'Order Ticket']]) {
+    for (const [id, title] of [['watchlist', 'Watchlist'], ['chart', 'Chart'], ['orders', 'Order ticket']]) {
       await expect(page.getByRole('group', { name: title, exact: true })).toBeVisible();
       await expect(page.getByTestId(`tile-collapse-${id}`)).toHaveAttribute('aria-expanded', 'true');
       await expect(page.getByTestId(`tile-maximize-${id}`)).toBeVisible();

@@ -25,7 +25,7 @@ const ModeSwitch: React.FC = () => {
             aria-pressed={mode === m.id}
             title={m.description}
             className={`border-r border-[var(--border-color)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide last:border-r-0 ${
-              mode === m.id ? 'bg-accent/20 text-accent' : 'text-text-muted hover:bg-surface-3'
+              mode === m.id ? 'bg-surface-2 text-accent' : 'text-text-muted hover:bg-surface-3'
             }`}
             data-testid={`copilot-mode-${m.id}`}
           >

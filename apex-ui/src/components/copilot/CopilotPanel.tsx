@@ -384,7 +384,7 @@ export const CopilotPanel: React.FC = () => {
           type="submit"
           disabled={busy || !input.trim()}
           title={busy ? 'Wait for the current reply' : 'Send (Enter)'}
-          className="h-8 shrink-0 border border-accent bg-accent/20 px-3 text-xs font-medium text-accent hover:bg-accent/30 disabled:opacity-40"
+          className="h-8 shrink-0 border border-accent bg-surface-2 px-3 text-xs font-medium text-accent hover:underline disabled:opacity-40"
           data-testid="copilot-send"
         >
           {busy ? 'Working…' : 'Send'}

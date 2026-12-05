@@ -5,10 +5,13 @@ import {
   COLLAPSED_H,
   PANEL_DEFS,
   PRESETS,
+  nextTileId,
   normalizeTiles,
   panelMin,
+  panelType,
   placeTile,
   type PanelId,
+  type TileId,
   type TileItem,
 } from '../components/workspace/panels';
 import type { AreaId } from '../components/workspace/areas';
@@ -44,19 +47,27 @@ interface WorkspaceState {
   setLastTab: (tab: CenterTab) => void;
   /** Put an area's layout back as it was. */
   restoreTiles: (area: AreaId, tiles: TileItem[]) => void;
+  /** The symbol chosen in the watchlist or by command. `null` until one is. Never persisted. */
+  selectedSymbol: string | null;
+  setSelectedSymbol: (symbol: string) => void;
   /** Panel the user just asked for (tab click / command); the grid highlights it. */
-  highlightedTile: PanelId | null;
+  highlightedTile: TileId | null;
   /** Tile currently filling the whole workspace. Never persisted: a reload restores the grid. */
-  maximizedTile: PanelId | null;
+  maximizedTile: TileId | null;
   setViewMode: (mode: 'tiles' | 'focus') => void;
   setTiles: (tiles: TileItem[]) => void;
   applyPreset: (name: string) => void;
+  /** Go to a panel, adding it if none of its instances is open. */
   ensureTile: (id: PanelId) => void;
-  removeTile: (id: PanelId) => void;
-  setHighlightedTile: (id: PanelId | null) => void;
+  /** Open one more of a panel. Second and later instances are kept on `symbol`. */
+  addInstance: (type: PanelId, symbol: string) => void;
+  /** Keep a tile on a symbol, or `undefined` to let it follow the selection. */
+  setTileSymbol: (id: TileId, symbol: string | undefined) => void;
+  removeTile: (id: TileId) => void;
+  setHighlightedTile: (id: TileId | null) => void;
   /** Collapse a tile to its header, remembering its height; expanding restores that height. */
-  setTileCollapsed: (id: PanelId, collapsed: boolean) => void;
-  setMaximizedTile: (id: PanelId | null) => void;
+  setTileCollapsed: (id: TileId, collapsed: boolean) => void;
+  setMaximizedTile: (id: TileId | null) => void;
   /** Focus mode: the Copilot docks as a side panel next to the focused panel. */
   copilotSideOpen: boolean;
   copilotSideWidth: number;
@@ -74,8 +85,8 @@ interface WorkspaceState {
   setCommandTab: (tab: string | null) => void;
 }
 
-function expandTile(tiles: TileItem[], id: PanelId): TileItem[] {
-  const fallback = PANEL_DEFS.find((p) => p.id === id)?.h ?? 10;
+function expandTile(tiles: TileItem[], id: TileId): TileItem[] {
+  const fallback = PANEL_DEFS.find((p) => p.id === panelType(id))?.h ?? 10;
   return tiles.map((t) => {
     if (t.i !== id) return t;
     const { collapsed: _c, prevH, ...rest } = t;
@@ -95,6 +106,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       area: 'trade',
       parked: {},
       lastTab: 'chart',
+      selectedSymbol: null,
+      setSelectedSymbol: (selectedSymbol) => set({ selectedSymbol }),
       highlightedTile: null,
       maximizedTile: null,
       copilotSideOpen: false,
@@ -127,14 +140,28 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
       ensureTile: (id) => {
         set((state) => {
-          const maximizedTile = state.maximizedTile === id ? id : null;
-          const existing = state.tiles.find((t) => t.i === id);
-          if (!existing) return { tiles: [...state.tiles, placeTile(state.tiles, id)], highlightedTile: id, maximizedTile };
+          const existing = state.tiles.find((t) => t.i === id) ?? state.tiles.find((t) => panelType(t.i) === id);
+          if (!existing) return { tiles: [...state.tiles, placeTile(state.tiles, id)], highlightedTile: id, maximizedTile: null };
+          const maximizedTile = state.maximizedTile === existing.i ? existing.i : null;
           // Asking for a collapsed panel opens it.
-          const tiles = existing.collapsed ? expandTile(state.tiles, id) : state.tiles;
-          return { tiles, highlightedTile: id, maximizedTile };
+          const tiles = existing.collapsed ? expandTile(state.tiles, existing.i) : state.tiles;
+          return { tiles, highlightedTile: existing.i, maximizedTile };
         });
       },
+      addInstance: (type, symbol) =>
+        set((state) => {
+          const id = nextTileId(state.tiles, type);
+          const added = placeTile(state.tiles, id);
+          return { tiles: [...state.tiles, id === type ? added : { ...added, symbol }], highlightedTile: id, maximizedTile: null };
+        }),
+      setTileSymbol: (id, symbol) =>
+        set((state) => ({
+          tiles: state.tiles.map((t) => {
+            if (t.i !== id) return t;
+            const { symbol: _previous, ...rest } = t;
+            return symbol ? { ...rest, symbol } : rest;
+          }),
+        })),
       removeTile: (id) =>
         set((state) => ({
           tiles: state.tiles.filter((t) => t.i !== id),

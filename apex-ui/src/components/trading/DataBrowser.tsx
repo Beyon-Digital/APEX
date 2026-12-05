@@ -151,7 +151,7 @@ export const DataBrowser: React.FC<DataBrowserProps> = ({ defaultSymbol }) => {
           )}
         </div>
 
-        <div className="flex-1 overflow-auto rounded border border-[var(--border-color)] bg-surface-0">
+        <div className="flex-1 overflow-auto rounded border border-[var(--border-color)] bg-surface-0" role="region" aria-label="Stored bars" tabIndex={0}>
           <table className="w-full min-w-[720px]">
             <thead>
               <tr className="border-b border-[var(--border-color)] text-left text-xs text-text-muted">

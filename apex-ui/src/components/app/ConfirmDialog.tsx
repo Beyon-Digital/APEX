@@ -21,8 +21,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
 }) => (
   <AlertDialog.Root open={open} onOpenChange={onOpenChange}>
     <AlertDialog.Portal>
-      <AlertDialog.Overlay className="fixed inset-0 z-[100] bg-scrim/40" />
-      <AlertDialog.Content className="fixed left-1/2 top-1/2 z-[100] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-surface p-6 shadow-overlay">
+      <AlertDialog.Overlay className="fixed inset-0 z-confirm bg-scrim/40" />
+      <AlertDialog.Content className="fixed left-1/2 top-1/2 z-confirm w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-surface p-6 shadow-overlay">
         <AlertDialog.Title className="text-xl font-semibold text-text">{title}</AlertDialog.Title>
         <AlertDialog.Description asChild>
           <div className="mt-3 text-sm text-text-2">{description}</div>

@@ -15,7 +15,7 @@ const Params: React.FC<{ views: RecipeParamView[]; testId: string }> = ({ views,
       : views.map((v) => (
         <span
           key={v.key} data-changed={v.changed}
-          className={`border px-1 font-mono text-[10px] ${v.changed ? 'border-accent/40 bg-accent/10 text-accent' : 'border-[var(--border-color)] bg-surface-2 text-text-muted'}`}
+          className={`border px-1 font-mono text-[10px] ${v.changed ? 'border-accent/40 bg-surface-2 text-accent' : 'border-[var(--border-color)] bg-surface-2 text-text-muted'}`}
           title={v.changed ? 'Different from the default' : 'Same as the default'}
         >
           {v.text}

@@ -4,7 +4,7 @@ export type ActivityRowActor = ActivityActor | 'external';
 export const ACTOR_LABEL: Record<ActivityRowActor, string> = { user: 'You', copilot: 'Copilot', automation: 'Automation', system: 'System', external: 'Outside APEX' };
 export const ACTOR_TONE: Record<ActivityRowActor, string> = {
   user: 'border-bull/40 bg-bull/10 text-bull',
-  copilot: 'border-accent/50 bg-accent/10 text-accent',
+  copilot: 'border-accent/50 bg-surface-2 text-accent',
   automation: 'border-warning/40 bg-warning/10 text-warning',
   system: 'border-[var(--border-color)] bg-surface-2 text-text-muted',
   external: 'border-bear/50 bg-bear/10 text-bear',

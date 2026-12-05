@@ -786,7 +786,7 @@ const StrategyIDEInner: React.FC<StrategyIDEProps> = ({
                   <span className="min-w-0 truncate">{file.name}{activeSessions.includes(file.path) ? ' · running' : ''}</span>
                   {touched[touchedKey('strategy', file.path)] !== undefined && (
                     <span
-                      className="shrink-0 border border-accent/60 bg-accent/10 px-1 text-[9px] font-semibold uppercase tracking-wider text-accent"
+                      className="shrink-0 border border-accent/60 bg-surface-2 px-1 text-[9px] font-semibold uppercase tracking-wider text-accent"
                       title="Created or changed by the Copilot"
                       data-testid={`copilot-badge-${file.name}`}
                     >
@@ -858,7 +858,7 @@ const StrategyIDEInner: React.FC<StrategyIDEProps> = ({
             onClick={() => void handleBacktest()}
             disabled={isBacktesting || isLoadingFiles || !activeFile || !!backtestValidation}
             data-testid="run-backtest"
-            className="px-3 py-1 text-xs font-mono rounded bg-accent/20 text-accent hover:bg-accent/30 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="px-3 py-1 text-xs font-mono rounded bg-surface-2 text-accent hover:underline disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {isBacktesting ? 'Running…' : 'Run Backtest'}
           </button>
