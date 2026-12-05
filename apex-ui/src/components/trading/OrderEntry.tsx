@@ -114,7 +114,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
   const armLive = useArmStore((s) => s.ask);
 
   return (
-    <form onSubmit={handleSubmit} className="flex h-full min-h-0 flex-col overflow-y-auto p-3" data-testid="order-entry-panel">
+    <form onSubmit={handleSubmit} className="flex h-full min-h-0 flex-col overflow-y-auto px-3 pt-3" data-testid="order-entry-panel">
       <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-text-primary">Place an order</h2>
@@ -197,6 +197,8 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
         </div>
       ) : null}
 
+      {/* Stays in view however short the ticket is, with the answer to the last attempt. */}
+      <div className="sticky bottom-0 flex shrink-0 flex-col bg-surface-1 pb-3">
       {status.type === 'success' && <div role="status" className="mt-3 break-all text-xs text-bull" data-testid="order-confirmation">{status.message}</div>}
       {status.type === 'error' && <div role="alert" className="mt-3 break-words text-xs text-bear" data-testid="order-error-message">{status.message}</div>}
 
@@ -204,6 +206,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
         className={`mt-3 shrink-0 rounded py-2 text-sm font-semibold ${side === 'BUY' ? 'bg-bull text-on-bull hover:brightness-110' : 'bg-bear text-on-bear hover:brightness-110'} transition-colors disabled:cursor-not-allowed disabled:opacity-50`}>
         {status.type === 'submitting' ? 'Submitting…' : `${side === 'BUY' ? 'Buy' : 'Sell'} ${symbol.trim() || '…'}`}
       </button>
+      </div>
       {confirming && createPortal(
         <div className="fixed inset-0 z-[90] flex items-center justify-center overflow-auto bg-scrim/70 p-4" role="dialog" aria-modal="true" aria-label="Confirm live order" data-testid="order-confirm-dialog">
           <div className="w-[380px] max-w-[92vw] border border-bear bg-surface-1 p-4">

@@ -134,17 +134,27 @@ export function resizeTileByKey(t: TileItem, key: ResizeKey, startEdge: boolean)
 
 const tile = (i: PanelId, x: number, y: number, w: number, h: number): TileItem => ({ i, x, y, w, h });
 
+/** Below this window width two grid columns are too narrow for the watchlist's table. */
+const SNUG_BELOW_PX = 1600;
+
+/** The Trade layout; in a narrower window the watchlist takes a column from the chart. */
+function tradingTiles(): TileItem[] {
+  const list = typeof window !== 'undefined' && window.innerWidth < SNUG_BELOW_PX ? 3 : 2;
+  return [
+    tile('watchlist', 0, 0, list, 14),
+    tile('chart', list, 0, 9 - list, 14),
+    tile('orders', 9, 0, 3, 14),
+    tile('positions', 0, 14, 4, 10),
+    tile('blotter', 4, 14, 5, 10),
+    tile('alerts', 9, 14, 3, 10),
+  ];
+}
+
 export const PRESETS: Record<string, { label: string; tiles: TileItem[] }> = {
   trading: {
     label: 'Trading',
-    tiles: [
-      tile('watchlist', 0, 0, 2, 14),
-      tile('chart', 2, 0, 7, 14),
-      tile('orders', 9, 0, 3, 14),
-      tile('positions', 0, 14, 4, 10),
-      tile('blotter', 4, 14, 5, 10),
-      tile('alerts', 9, 14, 3, 10),
-    ],
+    // Read when the layout is applied, to suit the window as it is then.
+    get tiles() { return tradingTiles(); },
   },
   research: {
     label: 'Research',
@@ -177,7 +187,7 @@ export const PRESETS: Record<string, { label: string; tiles: TileItem[] }> = {
 
 /** What each area shows until you arrange it yourself. The Copilot follows you, so none lists it. */
 export const AREA_DEFAULTS: Record<AreaId, TileItem[]> = {
-  trade: PRESETS.trading.tiles,
+  get trade() { return tradingTiles(); },
   research: PRESETS.research.tiles,
   build: [tile('strategy', 0, 0, 12, 16), tile('backtest', 0, 16, 12, 14)],
   run: [tile('automations', 0, 0, 7, 14), tile('positions', 7, 0, 5, 14), tile('blotter', 0, 14, 12, 10)],

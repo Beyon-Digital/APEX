@@ -120,7 +120,7 @@ export const ScannerPanel: React.FC = () => {
           {rows.map((row) => {
             const spec = CRITERIA.find((c) => c.kind === row.kind) ?? CRITERIA[0];
             return (
-              <div key={row.rowId} className="flex items-center gap-2" data-testid="scanner-criterion">
+              <div key={row.rowId} className="flex flex-wrap items-center gap-2" data-testid="scanner-criterion">
                 <select
                   value={row.kind}
                   onChange={(e) => updateRow(row.rowId, { kind: e.target.value })}

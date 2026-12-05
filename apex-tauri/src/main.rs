@@ -20,6 +20,7 @@ use commands::{
     notebook, orderbook, orders, quant, risk, scanner, settings,
 };
 use tauri::Manager;
+use tauri_plugin_window_state::StateFlags;
 
 /// Turn a startup failure into a returned error. A panic inside the macOS launch callback
 /// cannot unwind, so it shows up as an unexplained "abort" crash; returning an error lets
@@ -36,7 +37,19 @@ fn main() {
 
     tracing::info!("APEX Terminal starting...");
 
+    // The window reopens at the size and place it was left. Whether it is shown or framed
+    // stays with the configuration.
+    let window_state = tauri_plugin_window_state::Builder::default()
+        .with_state_flags(
+            StateFlags::SIZE
+                | StateFlags::POSITION
+                | StateFlags::MAXIMIZED
+                | StateFlags::FULLSCREEN,
+        )
+        .build();
+
     tauri::Builder::default()
+        .plugin(window_state)
         .setup(|app| {
             let app_handle = app.handle().clone();
             let runtime_paths = match commands::python_runtime::RuntimePaths::resolve(&app_handle) {

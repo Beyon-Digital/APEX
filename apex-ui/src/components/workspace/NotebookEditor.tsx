@@ -207,7 +207,7 @@ export const NotebookEditor: React.FC = () => {
 
   return (
     <div className="h-full flex" data-testid="notebook-editor">
-      <aside className="w-64 border-r border-[var(--border-color)] bg-surface-1 p-3 flex flex-col gap-3">
+      <aside className="w-2/5 max-w-64 shrink-0 overflow-y-auto border-r border-[var(--border-color)] bg-surface-1 p-3 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-medium text-text-primary">Research Notebooks</h3>
@@ -243,7 +243,7 @@ export const NotebookEditor: React.FC = () => {
         <DeletedObjects kind="notebook" onRestored={() => void refreshNotebookList()} />
       </aside>
 
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="min-w-0 flex-1 flex flex-col overflow-hidden">
         <div className="border-b border-[var(--border-color)] bg-surface-1 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-medium text-text-primary">{activeNotebook?.title ?? 'Loading notebook…'}</h3>
@@ -254,7 +254,7 @@ export const NotebookEditor: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => handleAddCell('markdown')}

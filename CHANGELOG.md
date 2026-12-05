@@ -6,6 +6,17 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (window and settings)
+- The desktop window reopens at the size and position it was left in, including maximized and full screen.
+
+### Changed (window and settings)
+- The window can be made as small as 1024×700 (previously 1440×900) and first opens at 1280×800.
+- Settings is a page that takes the place of the workspace, with the sidebar still usable. Unsaved edits are kept while you look elsewhere, and "Discard changes" puts the saved values back.
+- In windows narrower than 1600 pixels, the default Trade layout gives the watchlist a third column.
+
+### Fixed (window and settings)
+- At small sizes the chart timeframes, watchlist header, scanner criteria and notebook toolbar are no longer cut off, and the order button and the answer to the last order attempt stay in view.
+
 ### Added (algo trading, copilot, ChatGPT sign-in, UX)
 - **Sign in with ChatGPT**: the Copilot can run on a ChatGPT Plus/Pro/Go plan allowance using OpenAI's documented open-source flow (OAuth + PKCE with dynamic client registration, loopback callback, verified ID token, rotating refresh tokens kept encrypted in the vault). Plan-backed requests use the Responses endpoint with the documented constraints and map OpenAI's usage-limit errors to plain messages.
 - **Strategies can trade live**: sessions take a broker, size and duration; live runs need the config opt-in, a connected account and armed live trading, and every order passes the live guard. Indicators are warmed up on history, logs stream as they happen, and session state (position, bars, orders, errors) is visible. Positions are tracked per broker.
