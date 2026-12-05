@@ -1,5 +1,5 @@
 [workspace]
-members = ["apex-core", "apex-adapters", "apex-bench", "apex-model", "apex-journal", "apex-md", "apex-oms", "apex-refdata", "apex-tauri"]
+members = ["apex-core", "apex-adapters", "apex-bench", "apex-model", "apex-journal", "apex-md", "apex-oms", "apex-refdata", "apex-tauri", "apex-plugin-api"]
 resolver = "2"
 
 [workspace.dependencies]

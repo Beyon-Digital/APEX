@@ -1,0 +1,14 @@
+[package]
+name = "apex-plugin-api"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+semver = { version = "1", features = ["serde"] }
+serde = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+url = "2"
+
+[dev-dependencies]
+serde_json = { workspace = true }
