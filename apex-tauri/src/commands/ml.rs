@@ -1206,7 +1206,7 @@ pub(crate) async fn train_core_with(
     // The user's own training of their own estimator may import files of the work folder. Any
     // other run imports only shipped Python and installed packages besides what was approved.
     if request.algorithm != "custom" || request.approved_estimator_sha256.is_some() {
-        command.arg(python_runtime::NO_WORK_FOLDER_IMPORTS);
+        python_runtime::import_only_shipped(&mut command, runtime_paths);
     }
     command
         .current_dir(runtime_paths.work_root())
@@ -1427,10 +1427,10 @@ async fn run_predictor(
     python_runtime::apply_python_env(&mut command, runtime_paths, &python)?;
     // Scoring imports only shipped Python, installed packages and the model's own estimator copy:
     // never a file of the work folder, which can have changed since the model was trained.
+    python_runtime::import_only_shipped(&mut command, runtime_paths);
     command
         .current_dir(runtime_paths.work_root())
         .env("PYTHONIOENCODING", "utf-8")
-        .arg(python_runtime::NO_WORK_FOLDER_IMPORTS)
         .arg("-m")
         .arg("ml.predict")
         .args(args);

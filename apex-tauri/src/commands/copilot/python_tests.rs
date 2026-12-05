@@ -483,29 +483,31 @@ async fn switching_on_or_restoring_what_the_scheduler_would_run_asks_with_the_co
     assert!(!state.automations.get(&id).unwrap().enabled);
 
     // Restoring the switched-on version would switch it on again.
+    use crate::ledger::Kind;
     let ledger = crate::commands::versioned_files::ledger().unwrap();
-    let on = ledger
-        .history(crate::ledger::Kind::Automation, &id)
+    let version = ledger
+        .history(Kind::Automation, &id)
         .iter()
         .find(|r| {
             ledger
-                .content(crate::ledger::Kind::Automation, &id, r.version)
+                .content(Kind::Automation, &id, r.version)
                 .ok()
                 .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
                 .is_some_and(|v| v["enabled"] == true)
         })
-        .map(|r| r.version);
-    if let Some(version) = on {
-        let (out, _, pending) = run(
-            &state,
-            &paths,
-            ChatMode::Agent,
-            "ledger_restore",
-            json!({"kind": " automation ", "id": id, "version": version}),
-        )
-        .await;
-        assert!(out.is_none() && pending[0].code.len() == 1, "{out:?}");
-    }
+        .map(|r| r.version)
+        .expect("the ledger holds the rule switched on");
+    // The kind is read as the restore reads it, spaces and all.
+    let (out, _, pending) = run(
+        &state,
+        &paths,
+        ChatMode::Agent,
+        "ledger_restore",
+        json!({"kind": " automation ", "id": id, "version": version}),
+    )
+    .await;
+    assert!(out.is_none() && pending[0].code.len() == 1, "{out:?}");
+    assert!(!state.automations.get(&id).unwrap().enabled);
 }
 
 #[tokio::test]
@@ -521,12 +523,13 @@ async fn restoring_a_custom_model_an_automation_waits_for_asks_with_the_code() {
         copilot_python::plan("ledger_restore", &restore, &state, &paths).is_none(),
         "nothing would run it yet"
     );
+    // The rule names the model in another case, which still reaches its files on macOS.
     let (out, _, _) = run(
         &state,
         &paths,
         ChatMode::Agent,
         "create_automation",
-        json!({"name": "waiting", "symbol": "SPY", "model_id": id}),
+        json!({"name": "waiting", "symbol": "SPY", "model_id": id.to_uppercase()}),
     )
     .await;
     assert!(out.unwrap()["enabled"] == true, "a rule on a missing model");

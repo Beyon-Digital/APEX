@@ -116,6 +116,7 @@ pub fn plan(
                      runs the Python the model was trained with, without asking again."
                 )
             })
+            .map(|run| run.map(later))
         }
         "set_automation_enabled" => {
             if args.get("enabled").and_then(Value::as_bool) != Some(true) {
@@ -208,6 +209,12 @@ fn model_run(
     }
 }
 
+/// The same approval for a call after which the scheduler runs the code.
+fn later(mut run: CodeRun) -> CodeRun {
+    run.pinned = Pinned::Scheduled;
+    run
+}
+
 fn from_model(summary: String, model: ml::ModelCode, bound: &[&str]) -> Result<CodeRun, String> {
     let source = decode(&model.estimator, &model.label)?;
     let mut parts = vec![
@@ -243,12 +250,13 @@ fn scheduled(
          the model was trained with, without asking again.",
         rule.name, rule.model_id, rule.interval_secs, rule.symbol
     );
-    Some(
-        from_model(summary, model, &[&rule.definition()]).map(|mut run| {
-            run.pinned = Pinned::Scheduled;
-            run
-        }),
-    )
+    Some(from_model(summary, model, &[&rule.definition()]).map(later))
+}
+
+/// Whether `rule` would load the files of `model_id`. Case is ignored, as macOS and Windows
+/// ignore it in the file names.
+fn names_model(rule: &AutomationRule, model_id: &str) -> bool {
+    rule.model_id.eq_ignore_ascii_case(model_id)
 }
 
 /// Restores that leave the scheduler with a model's Python to run.
@@ -281,7 +289,7 @@ fn restore_run(
                 .automations
                 .list()
                 .into_iter()
-                .filter(|rule| rule.enabled && rule.model_id == id)
+                .filter(|rule| rule.enabled && names_model(rule, id))
                 .collect();
             if users.is_empty() {
                 return None;
@@ -300,10 +308,7 @@ fn restore_run(
                  again: {}.",
                 names.join(", ")
             );
-            Some(from_model(summary, model, &bound).map(|mut run| {
-                run.pinned = Pinned::Scheduled;
-                run
-            }))
+            Some(from_model(summary, model, &bound).map(later))
         }
         _ => None,
     }
@@ -625,7 +630,7 @@ pub fn after_custom_training(mut out: Value, state: &AppState) -> Value {
         .automations
         .list()
         .into_iter()
-        .filter(|rule| rule.enabled && rule.model_id == model_id)
+        .filter(|rule| rule.enabled && names_model(rule, &model_id))
         .collect();
     let mut off = Vec::new();
     for rule in waiting {

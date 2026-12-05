@@ -184,7 +184,6 @@ pub async fn exec_extra(
     name: &str,
     args: &Value,
     state: &AppState,
-    runtime_paths: &RuntimePaths,
 ) -> Option<Result<Value, String>> {
     Some(match name {
         "get_system_status" => Ok(system_status(state)),

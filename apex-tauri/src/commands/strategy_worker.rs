@@ -36,7 +36,7 @@ impl Worker {
         let mut command = Command::new(&python);
         python_runtime::apply_python_env(&mut command, paths, &python)?;
         if approved.is_some() {
-            command.arg(python_runtime::NO_WORK_FOLDER_IMPORTS);
+            python_runtime::import_only_shipped(&mut command, paths);
         }
         let mut child = command
             .current_dir(paths.work_root())

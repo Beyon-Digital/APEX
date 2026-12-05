@@ -38,7 +38,7 @@ def marking(tmp_path: Path, source: Path) -> tuple[str, Path]:
 def test_a_strategy_runs_the_source_it_is_given_not_the_file(tmp_path):
     path = tmp_path / "s.py"
     path.write_text(STRATEGY.format(word="from the file"))
-    request = {"op": "init", "path": str(path), "source": "﻿" + STRATEGY.format(word="approved")}
+    request = {"op": "init", "path": str(path), "source": "\ufeff" + STRATEGY.format(word="approved")}
     assert Worker().request(request)["logs"] == ["approved"]
 
 

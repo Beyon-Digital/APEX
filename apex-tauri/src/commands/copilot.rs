@@ -962,7 +962,7 @@ pub(super) async fn exec_tool(
     models: &ModelRegistry,
     runtime_paths: &python_runtime::RuntimePaths,
 ) -> Result<Value, String> {
-    if let Some(result) = copilot_tools::exec_extra(name, args, state, runtime_paths).await {
+    if let Some(result) = copilot_tools::exec_extra(name, args, state).await {
         return result;
     }
     if let Some(result) =

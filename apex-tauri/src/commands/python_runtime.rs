@@ -211,10 +211,20 @@ pub fn repo_root() -> Result<PathBuf, String> {
         .ok_or_else(|| "Unable to determine repository root".to_string())
 }
 
-/// Keeps the current folder (the work folder) off Python's import path, so a file the user or the
-/// Copilot can write there is not imported, by its own name or in place of a shipped module. An
-/// interpreter too old to know the flag (before 3.11) refuses to start rather than ignore it.
-pub const NO_WORK_FOLDER_IMPORTS: &str = "-P";
+/// Keep the current folder (the work folder) off Python's import path, so a file the user or the
+/// Copilot can write there is not imported, by its own name or in place of a shipped module. Call
+/// after [`apply_python_env`] and before `-m` or `-c`. An interpreter too old to know `-P` (before
+/// 3.11) refuses to start rather than ignore it.
+pub fn import_only_shipped(command: &mut Command, runtime_paths: &RuntimePaths) {
+    command.arg("-P");
+    // A relative (or empty) PYTHONPATH entry would put the current folder straight back.
+    let inherited = std::env::var_os("PYTHONPATH").unwrap_or_default();
+    let paths = std::iter::once(runtime_paths.python_root().to_path_buf())
+        .chain(std::env::split_paths(&inherited).filter(|p| p.is_absolute()));
+    if let Ok(joined) = std::env::join_paths(paths) {
+        command.env("PYTHONPATH", joined);
+    }
+}
 
 /// Give a Python process the project's sources. The interpreter shipped with the app is also kept
 /// apart from the user's own Python settings (an AppImage launcher, for one, sets `PYTHONHOME`),

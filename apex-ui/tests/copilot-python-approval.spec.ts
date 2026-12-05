@@ -96,7 +96,7 @@ test.describe('Python the Copilot asks to run', () => {
 
   test('invisible characters are spelled out on the card', async ({ page }) => {
     await openCopilot(page);
-    await hooks(page).write('x = 1  # ‮hidden\n');
+    await hooks(page).write('x = 1  # \u202ehidden\n');
     await say(page, RUN);
     await expect(page.getByTestId('copilot-approval-code')).toContainText('⟨U+202E⟩');
   });

@@ -15,7 +15,7 @@ use super::{
 };
 use crate::dto::{
     BuildDatasetRequestDto, DatasetInfoDto, MLTrainingResultDto, ModelDetailDto, NotebookCellDto,
-    NotebookDocumentDto, NotebookRunRequestDto, RecipeDto, RecipeModelDto,
+    NotebookDocumentDto, RecipeDto, RecipeModelDto,
 };
 use crate::state::AppState;
 use serde_json::{json, Value};
@@ -899,7 +899,8 @@ async fn write_notebook(args: &Value, state: &AppState) -> Result<Value, String>
         .unwrap_or("Research Notebook")
         .to_string();
     // The Copilot writes nowhere through a link.
-    notebook::refuse_links(&runtime_paths(state)?, &path)?;
+    let paths = runtime_paths(state)?;
+    notebook::refuse_links(&paths, &path)?;
     let saved = notebook::save_notebook(
         NotebookDocumentDto {
             title,
