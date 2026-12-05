@@ -1,0 +1,17 @@
+[package]
+name = "apex-md"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Only for the bridge to today's `Tick`; apex-core must not depend on this crate while it is here.
+apex-core = { path = "../apex-core" }
+apex-model = { path = "../apex-model" }
+apex-refdata = { path = "../apex-refdata" }
+chrono = { workspace = true }
+# The bounded lock-free queue behind the single-producer single-consumer rings.
+crossbeam = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
