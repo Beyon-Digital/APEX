@@ -19,12 +19,13 @@ use tauri::{AppHandle, Manager, State};
 use apex_core::application::automation::{
     with_actor, AutomationEngine, AutomationRule, RuleChange, RuleVersionHook,
 };
-use apex_core::domain::models::{NewOrderRequest, OrderSide, OrderType, Symbol};
+use apex_core::application::holding::{Holding, OwnOrder};
+use apex_core::domain::models::{NewOrderRequest, OrderId, OrderSide, OrderType, Symbol};
 
 use crate::commands::signal_policy::{self, Plan};
 use crate::commands::{ml::ModelRegistry, python_runtime::RuntimePaths};
 use crate::ledger::{Kind, Ledger};
-use crate::state::AppState;
+use crate::state::{AppState, SendFailure, Standing};
 use crate::validation;
 
 #[derive(Debug, Deserialize)]
@@ -521,37 +522,95 @@ async fn run_rule_inner(
         None => return format!("no-op: unrecognized signal {}", signal.signal),
     };
 
+    let why = format!("signal={} prob={prob:.2}", signal.signal);
+    act_on_target(rule, desired, &why, state, attempt).await
+}
+
+/// What a rule does about the position its model wants: at most one order. It opens with an
+/// ordinary order and closes only what it opened, with a reduce-only close.
+async fn act_on_target(
+    rule: &AutomationRule,
+    desired: signal_policy::Target,
+    why: &str,
+    state: &AppState,
+    attempt: &mut Option<OrderAttempt>,
+) -> String {
+    let broker_id = rule.broker_id.as_str();
     // An order from an earlier run may still be working (market closed, partial fill).
     // Sending another would stack them all up to fill together later.
-    let order_working = state.otm.open_orders().iter().any(|o| {
-        o.broker_id == rule.broker_id
-            && o.symbol.0 == rule.symbol
-            && matches!(
-                o.status,
-                apex_core::domain::models::OrderStatus::Pending
-                    | apex_core::domain::models::OrderStatus::Open
-                    | apex_core::domain::models::OrderStatus::PartiallyFilled
-            )
-    });
+    if state.otm.has_working_order(broker_id, &rule.symbol) {
+        return format!("no-op: an earlier {} order is still working", rule.symbol);
+    }
 
-    // Position state machine on the signed position (long > 0, short < 0): at most one order,
-    // and never one that reverses through zero. Closing a short is a BUY (a cover).
-    let held = match current_signed_position(&state.otm, &rule.broker_id, &rule.symbol).await {
-        Ok(held) => held,
-        Err(message) => return message,
+    // What the rule opened, as the broker stands now.
+    let key = format!("automation:{}", rule.id);
+    let mut holding = state
+        .automations
+        .get(&rule.id)
+        .and_then(|stored| stored.holding);
+    // A restored rule may trade something else now: the old record is not about that.
+    if holding.as_ref().is_some_and(|h| {
+        h.broker_id != broker_id
+            || !state
+                .otm
+                .same_instrument(broker_id, &h.symbol, &rule.symbol)
+    }) {
+        state.automations.set_holding(&rule.id, None);
+        holding = None;
+    }
+    let mut own = None;
+    if let Some(mut held) = holding {
+        match state.check_holding(&key, &mut held).await {
+            Standing::Open { owned, on_record } => {
+                state.automations.set_holding(&rule.id, Some(held.clone()));
+                own = Some((held, owned, on_record));
+            }
+            Standing::Spent => state.automations.set_holding(&rule.id, None),
+            Standing::Void(reason) => {
+                tracing::info!(rule = %rule.id, %reason, "forgetting what the rule opened");
+                state.automations.set_holding(&rule.id, None);
+            }
+            Standing::Gone(reason) => {
+                state.automations.set_holding(&rule.id, None);
+                return format!("no-op: {reason}");
+            }
+            Standing::Blocked(reason) => {
+                state.automations.set_holding(&rule.id, Some(held));
+                return format!("blocked: {reason}");
+            }
+        }
+    }
+
+    // Position state machine on the signed position (long > 0, short < 0): what the rule opened,
+    // or with nothing on record what the account holds. At most one order, and never one that
+    // reverses through zero. Closing a short is a BUY (a cover).
+    let held = match &own {
+        Some((holding, owned, _)) if holding.side == OrderSide::Buy => *owned,
+        Some((_, owned, _)) => -*owned,
+        None => match current_signed_position(&state.otm, broker_id, &rule.symbol).await {
+            Ok(held) => held,
+            Err(message) => return message,
+        },
     };
     let (intent, quantity) = match plan_rule_order(
         rule,
         desired,
         held,
-        order_working,
+        false,
         state.automations_cfg.allow_live_shorting,
     ) {
         Plan::NoOp(message) | Plan::Blocked(message) => return message,
         Plan::Order { intent, quantity } => (intent, quantity),
     };
-    if intent == signal_policy::Intent::Short && rule.broker_id != "paper" {
-        match delivery_holdings(&state.otm, &rule.broker_id, &rule.symbol).await {
+    let closing = matches!(
+        intent,
+        signal_policy::Intent::Sell | signal_policy::Intent::Cover
+    );
+    if closing && own.is_none() {
+        return not_the_rules_message(&rule.symbol, broker_id, held);
+    }
+    if intent == signal_policy::Intent::Short && broker_id != "paper" {
+        match delivery_holdings(&state.otm, broker_id, &rule.symbol).await {
             Ok(delivery) => {
                 if let Some(message) = short_over_holdings_message(&rule.symbol, delivery) {
                     return message;
@@ -566,58 +625,130 @@ async fn run_rule_inner(
         return format!("blocked: daily order cap reached ({cap})");
     }
 
-    if rule.broker_id == "paper" {
+    if broker_id == "paper" {
         // Paper market orders fill against the latest quote.
         if let Err(e) = state.ensure_quote(&rule.symbol).await {
             return format!("order rejected: {e}");
         }
     }
 
-    let order = rule_order_request(rule, intent, quantity);
-
     // The rule's current ledger version and hash, and its model, travel with the order.
     let source = crate::order_audit::automation_source(None, &rule.id, &rule.model_id);
-    match state
-        .guarded_submit_with(
+    let sent = match own {
+        Some((mut holding, _, on_record)) => {
+            // Written down before it goes: were APEX to stop before the answer, the rule must
+            // not ask for the same quantity again.
+            let mut sending = holding.clone();
+            sending.exits.push(OwnOrder::filled("being sent", quantity));
+            state.automations.set_holding(&rule.id, Some(sending));
+            let sent = state
+                .close_holding(
+                    &mut holding,
+                    &rule.symbol,
+                    quantity,
+                    on_record,
+                    source,
+                    &key,
+                )
+                .await;
+            let keep = (!holding.spent()).then_some(holding);
+            state.automations.set_holding(&rule.id, keep);
+            sent
+        }
+        None => open_for_rule(rule, intent, quantity, source, state).await,
+    };
+    // An order that may be at the broker counts against the rule's day like any other.
+    if !matches!(sent, Err(SendFailure::NotSent(_))) {
+        state.automations.record_order(&rule.id);
+    }
+    match sent {
+        Ok(id) => {
+            *attempt = Some(OrderAttempt {
+                ok: true,
+                summary: format!(
+                    "{side_label} {quantity} {} {broker_id} via {} (order {})",
+                    rule.symbol, rule.name, id.0
+                ),
+                details: None,
+            });
+            format!(
+                "placed {side_label} {quantity} {} @ mkt (order {}) — {why}",
+                rule.symbol, id.0
+            )
+        }
+        Err(failure) => {
+            let error = failure.into_message();
+            *attempt = Some(OrderAttempt {
+                ok: false,
+                summary: format!(
+                    "Order rejected: {side_label} {quantity} {} {broker_id} via {}",
+                    rule.symbol, rule.name
+                ),
+                details: Some(error.clone()),
+            });
+            format!("order rejected: {error}")
+        }
+    }
+}
+
+/// Why a rule leaves a position alone that its state machine would otherwise close.
+fn not_the_rules_message(symbol: &str, broker_id: &str, held: f64) -> String {
+    let side = if held > 0.0 { "long" } else { "short" };
+    format!(
+        "blocked: {broker_id} is {side} {} {symbol}, which this rule did not open (or cannot show \
+         that it opened), so it will not close it; no order was sent. Close it yourself in \
+         Positions or in the broker's app",
+        held.abs()
+    )
+}
+
+/// Send a rule's opening order and record the position it opens.
+async fn open_for_rule(
+    rule: &AutomationRule,
+    intent: signal_policy::Intent,
+    quantity: f64,
+    source: crate::order_audit::OrderSource,
+    state: &AppState,
+) -> Result<OrderId, SendFailure> {
+    let order = rule_order_request(rule, intent, quantity);
+    let row = state
+        .otm
+        .position_row(&rule.broker_id, &order)
+        .map_err(|e| SendFailure::NotSent(e.to_string()))?;
+    let sent = state
+        .send_order(
             order,
             &rule.broker_id,
             crate::state::LiveAuth::Unattended,
             Some(source),
         )
-        .await
-    {
-        Ok(id) => {
-            state.automations.record_order(&rule.id);
-            *attempt = Some(OrderAttempt {
-                ok: true,
-                summary: format!(
-                    "{side_label} {quantity} {} {} via {} (order {})",
-                    rule.symbol, rule.broker_id, rule.name, id.0
-                ),
-                details: None,
-            });
-            format!(
-                "placed {side} {qty} {sym} @ mkt (order {oid}) — signal={sig} prob={prob:.2}",
-                side = side_label,
-                qty = quantity,
-                sym = rule.symbol,
-                oid = id.0,
-                sig = signal.signal,
-                prob = prob,
-            )
-        }
-        Err(e) => {
-            *attempt = Some(OrderAttempt {
-                ok: false,
-                summary: format!(
-                    "Order rejected: {side_label} {quantity} {} {} via {}",
-                    rule.symbol, rule.broker_id, rule.name
-                ),
-                details: Some(e.to_string()),
-            });
-            format!("order rejected: {e}")
-        }
+        .await;
+    let placed = match &sent {
+        Ok(id) => Some(id),
+        Err(SendFailure::MaybeSent { order_id, .. }) => order_id.as_ref(),
+        Err(SendFailure::NotSent(_)) => None,
+    };
+    // An order whose outcome is unknown has no id to read its fill by, so the rule claims nothing
+    // of it.
+    if let Some(id) = placed {
+        let mut holding = Holding::new(
+            &rule.broker_id,
+            &rule.symbol,
+            row,
+            intent.side(),
+            &state.run_id,
+            &id.0,
+            quantity,
+        );
+        // Stored before the fill is read, so that it is not lost if reading takes long.
+        state
+            .automations
+            .set_holding(&rule.id, Some(holding.clone()));
+        state.read_fills(&mut holding).await;
+        let keep = (!holding.spent()).then_some(holding);
+        state.automations.set_holding(&rule.id, keep);
     }
+    sent
 }
 
 /// Background scheduler — every 10s, run all due enabled rules.
@@ -881,6 +1012,9 @@ pub fn restore_automation(
         }
     }
 }
+
+#[cfg(test)]
+mod owned_tests;
 
 #[cfg(test)]
 mod tests {

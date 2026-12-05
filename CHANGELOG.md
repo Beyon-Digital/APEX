@@ -6,6 +6,22 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Fixed (automated exits can only reduce)
+- Automations, strategy sessions (exit signals and stop) and the Copilot closed with ordinary orders in the broker's default product, sized from the net figure. On Zerodha that could leave the real position open and open a new one in another product. Every such exit is now the reduce-only close of one position row, in that row's product and exchange, with arming, the quantity and daily caps, an automation's own daily cap, the live shorting switch, the risk checks and the audit trail as before. An exit of unknown outcome keeps its place in the daily budgets and is not sent again.
+- A strategy session no longer sells its full quantity when less of it filled, when the position was already closed in Kite, or after an exit of unknown outcome.
+- A partly filled strategy entry that is then cancelled is now exited by the session.
+
+### Changed (automated exits can only reduce)
+- An automation rule or strategy session closes only what its own orders filled. A position opened by hand, in another product, before this change, or by an order whose outcome was never known is left alone, and the rule or session says why. So is a row that holds less than rules and sessions have on record in it.
+- Positions that rules opened before this version have no record: close them in Positions or in Kite.
+- A paper rule's record ends when APEX restarts. A live record in any product but NRML ends with the trading day (IST).
+- A working order on the closing side now blocks that much of an automated exit.
+- The Copilot's `place_order` refuses a live order when the broker holds a position in the symbol on the other side, or its positions cannot be read. This includes resting limit and stop exits, which can be placed from the order ticket.
+- Design: `docs/superpowers/specs/2026-12-05-automated-closes-design.md`.
+
+### Added (automated exits can only reduce)
+- Copilot tool `close_position`: closes all or part of one named position row with the reduce-only close, with the same approval rules as `place_order`.
+
 ### Fixed (closing positions safely)
 - Zerodha positions held in different products (CNC, MIS, NRML) are no longer added into one position. Each is listed with its own product, exchange, quantity, average price and P&L; the merged row showed the first product's average price, and a long and a short that cancelled out showed nothing at all.
 - A position is closed with the new `close_position` command, which can only reduce it: it reads the broker's orders and positions again as it sends, never sends more than is held less what working orders could already close, never turns a position round or opens one, and uses the position's own product and exchange. A live close keeps arming, a single-use confirmation bound to that exact close, the quantity and daily caps, the risk checks and the audit trail.

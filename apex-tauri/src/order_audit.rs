@@ -918,7 +918,7 @@ mod tests {
         let (state, ledger, dir) = audited_state("trail-pinned").await;
         let mut market = order(OrderType::Market, 1.0, None);
         market.tag = Some("strategy:strategies/pinned_mom.py".into());
-        crate::commands::strategy_worker::submit_and_wait(&state, "paper", market, &pinned(3))
+        crate::commands::strategy_worker::submit_and_wait(&state, "paper", market, &pinned(3), 20)
             .await
             .unwrap();
         let submitted = trail(&ledger)
