@@ -9,7 +9,7 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use apex_core::domain::models::*;
-use apex_core::ports::execution::ExecutionPort;
+use apex_core::ports::execution::{ExecutionPort, ListedOrder};
 use apex_core::ports::market_data::AdapterHealth;
 
 /// Default slippage in basis points
@@ -409,6 +409,8 @@ fn net_fill(
         pnl: 0.0,
         pnl_pct: 0.0,
         broker_id: "paper".into(),
+        product: None,
+        exchange: None,
     };
     let (opened_long, opened_short) = match side {
         OrderSide::Buy => (quantity, 0.0),
@@ -615,6 +617,27 @@ impl ExecutionPort for PaperTradingAdapter {
             .values()
             .map(|p| self.marked_position(p))
             .collect())
+    }
+
+    async fn orders_with_product(&self) -> Result<Vec<ListedOrder>> {
+        let state = self.state.read().await;
+        Ok(state
+            .orders
+            .values()
+            .cloned()
+            .map(|order| ListedOrder {
+                order,
+                product: None,
+            })
+            .collect())
+    }
+
+    /// The paper account has one position per symbol and no products.
+    fn close_params(&self, position: &Position) -> Result<Option<BrokerOrderParams>> {
+        if position.product.is_some() || position.exchange.is_some() {
+            return Err(anyhow!("Paper positions have no product or exchange"));
+        }
+        Ok(None)
     }
 
     async fn get_account_balance(&self) -> Result<AccountBalance> {
@@ -1407,5 +1430,52 @@ mod tests {
             DEFAULT_SHORT_MARGIN_PCT
         );
         assert_eq!(PaperTradingAdapter::new().short_margin_pct(), 0.5);
+    }
+
+    #[tokio::test]
+    async fn paper_positions_close_with_a_plain_order() {
+        let adapter = PaperTradingAdapter::new();
+        let held = Position {
+            symbol: Symbol("AAPL".into()),
+            quantity: 1.0,
+            avg_price: 100.0,
+            side: OrderSide::Buy,
+            pnl: 0.0,
+            pnl_pct: 0.0,
+            broker_id: "paper".into(),
+            product: None,
+            exchange: None,
+        };
+        assert!(adapter.close_params(&held).unwrap().is_none());
+        let mut elsewhere = held;
+        elsewhere.product = Some("MIS".into());
+        assert!(adapter.close_params(&elsewhere).is_err());
+    }
+
+    #[tokio::test]
+    async fn paper_lists_its_orders_working_and_finished() {
+        let adapter = PaperTradingAdapter::new();
+        let resting = NewOrderRequest {
+            symbol: Symbol("AAPL".into()),
+            side: OrderSide::Sell,
+            order_type: OrderType::Limit,
+            quantity: 2.0,
+            price: Some(500.0),
+            stop_price: None,
+            tag: None,
+            broker_params: None,
+        };
+        let working = adapter.place_order(&resting).await.unwrap();
+        let cancelled = adapter.place_order(&resting).await.unwrap();
+        adapter.cancel_order(&cancelled).await.unwrap();
+        let listed = adapter.orders_with_product().await.unwrap();
+        let status = |id: &OrderId| {
+            listed
+                .iter()
+                .find(|l| l.order.id == *id)
+                .map(|l| (l.order.status.clone(), l.product.clone()))
+        };
+        assert_eq!(status(&working), Some((OrderStatus::Open, None)));
+        assert_eq!(status(&cancelled), Some((OrderStatus::Cancelled, None)));
     }
 }

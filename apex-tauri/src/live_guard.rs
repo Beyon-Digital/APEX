@@ -3,16 +3,17 @@
 //! * Live trading must be armed explicitly; it disarms on restart.
 //! * Manual live orders need a confirmation id from `preview_order`, bound to
 //!   the exact order, so the confirm dialog cannot be bypassed from the UI.
+//!   A close needs one from `preview_close_position`, bound to the exact close.
 //! * Per-order quantity and per-day order-count caps apply to manual,
 //!   automated and AI-placed live orders alike.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
-use apex_core::domain::models::{NewOrderRequest, OrderSide, OrderType};
+use apex_core::domain::models::{NewOrderRequest, OrderSide, OrderType, PositionClose};
 use chrono::{NaiveDate, Utc};
 
 use crate::config::LiveConfig;
@@ -26,6 +27,7 @@ struct DayCounter {
 
 pub struct LiveTradingGuard {
     armed: AtomicBool,
+    disarms: AtomicU64,
     limits: LiveConfig,
     counter: Mutex<DayCounter>,
     confirmations: Mutex<HashMap<String, (String, Instant)>>,
@@ -55,6 +57,7 @@ impl LiveTradingGuard {
     pub fn new(limits: LiveConfig) -> Self {
         Self {
             armed: AtomicBool::new(false),
+            disarms: AtomicU64::new(0),
             limits,
             counter: Mutex::new(DayCounter {
                 date: Utc::now().date_naive(),
@@ -71,6 +74,7 @@ impl LiveTradingGuard {
     pub fn set_armed(&self, armed: bool) {
         self.armed.store(armed, Ordering::SeqCst);
         if !armed {
+            self.disarms.fetch_add(1, Ordering::SeqCst);
             self.confirmations
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -177,17 +181,43 @@ impl LiveTradingGuard {
         )
     }
 
+    /// Identifies exactly the close the user confirmed. No order's fingerprint can equal it:
+    /// those start with a broker id.
+    fn close_fingerprint(broker_id: &str, close: &PositionClose) -> String {
+        let side = match close.side {
+            OrderSide::Buy => "long",
+            OrderSide::Sell => "short",
+        };
+        format!(
+            "close-position|{broker_id}|{}|{}|{}|{side}|{}",
+            close.symbol.0,
+            close.exchange.as_deref().unwrap_or(""),
+            close.product.as_deref().unwrap_or(""),
+            close.quantity
+        )
+    }
+
     pub fn issue_confirmation(&self, broker_id: &str, order: &NewOrderRequest) -> (String, u64) {
+        self.issue(Self::fingerprint(broker_id, order))
+    }
+
+    /// A confirmation bound to exactly this close.
+    pub fn issue_close_confirmation(
+        &self,
+        broker_id: &str,
+        close: &PositionClose,
+    ) -> (String, u64) {
+        self.issue(Self::close_fingerprint(broker_id, close))
+    }
+
+    fn issue(&self, fingerprint: String) -> (String, u64) {
         let id = uuid::Uuid::new_v4().to_string();
         let mut confirmations = self
             .confirmations
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         confirmations.retain(|_, (_, at)| at.elapsed() < CONFIRMATION_TTL);
-        confirmations.insert(
-            id.clone(),
-            (Self::fingerprint(broker_id, order), Instant::now()),
-        );
+        confirmations.insert(id.clone(), (fingerprint, Instant::now()));
         (id, CONFIRMATION_TTL.as_secs())
     }
 
@@ -198,6 +228,20 @@ impl LiveTradingGuard {
         broker_id: &str,
         order: &NewOrderRequest,
     ) -> Result<(), String> {
+        self.consume(id, &Self::fingerprint(broker_id, order))
+    }
+
+    /// [`consume_confirmation`](Self::consume_confirmation) for a close.
+    pub fn consume_close_confirmation(
+        &self,
+        id: &str,
+        broker_id: &str,
+        close: &PositionClose,
+    ) -> Result<(), String> {
+        self.consume(id, &Self::close_fingerprint(broker_id, close))
+    }
+
+    fn consume(&self, id: &str, wanted: &str) -> Result<(), String> {
         let entry = self
             .confirmations
             .lock()
@@ -208,11 +252,17 @@ impl LiveTradingGuard {
             Some((_, at)) if at.elapsed() >= CONFIRMATION_TTL => {
                 Err("Order confirmation expired. Review and confirm again.".to_string())
             }
-            Some((fingerprint, _)) if fingerprint != Self::fingerprint(broker_id, order) => {
+            Some((fingerprint, _)) if fingerprint != wanted => {
                 Err("Order changed after it was confirmed. Review and confirm again.".to_string())
             }
             Some(_) => Ok(()),
         }
+    }
+
+    /// How often live trading has been disarmed. A change between two readings means every
+    /// confirmation from before it is void, whether or not trading is armed again.
+    pub fn disarms(&self) -> u64 {
+        self.disarms.load(Ordering::SeqCst)
     }
 }
 
@@ -293,6 +343,79 @@ mod tests {
         assert!(g.consume_confirmation(&id, "zerodha", &order(1.0)).is_err());
         assert!(g
             .consume_confirmation("bogus", "zerodha", &order(1.0))
+            .is_err());
+    }
+
+    fn close(quantity: f64) -> PositionClose {
+        PositionClose {
+            symbol: Symbol("RELIANCE.NS".into()),
+            exchange: Some("NSE".into()),
+            product: Some("MIS".into()),
+            side: OrderSide::Buy,
+            quantity,
+        }
+    }
+
+    #[test]
+    fn a_close_confirmation_is_single_use_and_bound_to_every_part_of_the_close() {
+        let g = guard(5, 10.0);
+        let wanted = close(4.0);
+        let changes: [fn(&mut PositionClose); 5] = [
+            |c| c.quantity = 5.0,
+            |c| c.product = Some("CNC".into()),
+            |c| c.exchange = Some("BSE".into()),
+            |c| c.symbol = Symbol("TCS.NS".into()),
+            |c| c.side = OrderSide::Sell,
+        ];
+        for change in changes {
+            let mut other = wanted.clone();
+            change(&mut other);
+            let (id, ttl) = g.issue_close_confirmation("zerodha", &wanted);
+            assert!(ttl > 0);
+            assert!(g
+                .consume_close_confirmation(&id, "zerodha", &other)
+                .is_err());
+            assert!(
+                g.consume_close_confirmation(&id, "zerodha", &wanted)
+                    .is_err(),
+                "spent by the failed attempt"
+            );
+        }
+        let (id, _) = g.issue_close_confirmation("zerodha", &wanted);
+        assert!(g.consume_close_confirmation(&id, "paper", &wanted).is_err());
+        let (id, _) = g.issue_close_confirmation("zerodha", &wanted);
+        assert!(g
+            .consume_close_confirmation(&id, "zerodha", &wanted)
+            .is_ok());
+        assert!(g
+            .consume_close_confirmation(&id, "zerodha", &wanted)
+            .is_err());
+    }
+
+    #[test]
+    fn an_order_confirmation_and_a_close_confirmation_are_not_interchangeable() {
+        let g = guard(5, 10.0);
+        let wanted = close(4.0);
+        let sent = wanted.order(None);
+        let (id, _) = g.issue_confirmation("zerodha", &sent);
+        assert!(g
+            .consume_close_confirmation(&id, "zerodha", &wanted)
+            .is_err());
+        let (id, _) = g.issue_close_confirmation("zerodha", &wanted);
+        assert!(g.consume_confirmation(&id, "zerodha", &sent).is_err());
+    }
+
+    #[test]
+    fn every_disarm_is_counted_and_drops_close_confirmations() {
+        let g = guard(5, 10.0);
+        g.set_armed(true);
+        let before = g.disarms();
+        let (id, _) = g.issue_close_confirmation("zerodha", &close(1.0));
+        g.set_armed(false);
+        g.set_armed(true);
+        assert!(g.disarms() > before);
+        assert!(g
+            .consume_close_confirmation(&id, "zerodha", &close(1.0))
             .is_err());
     }
 

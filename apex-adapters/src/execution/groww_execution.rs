@@ -449,6 +449,8 @@ impl ExecutionPort for GrowwExecutionAdapter {
                 pnl: groww_pos.pnl,
                 pnl_pct,
                 broker_id: "groww".to_string(),
+                product: None,
+                exchange: None,
             });
         }
 

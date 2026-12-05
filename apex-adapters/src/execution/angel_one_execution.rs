@@ -542,6 +542,8 @@ impl ExecutionPort for AngelOneExecutionAdapter {
                 pnl,
                 pnl_pct,
                 broker_id: "angel_one".to_string(),
+                product: None,
+                exchange: None,
             });
         }
 

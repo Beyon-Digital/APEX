@@ -791,9 +791,13 @@ pub fn system_prompt(
         .take(20)
         .map(|p| {
             format!(
-                "{} {} {:.0} @ {:.2} pnl={:+.2} ({})",
+                "{} {}{} {:.0} @ {:.2} pnl={:+.2} ({})",
                 p.broker_id,
                 p.symbol.0,
+                p.product
+                    .as_deref()
+                    .map(|product| format!(" {product}"))
+                    .unwrap_or_default(),
                 p.quantity,
                 p.avg_price,
                 p.pnl,

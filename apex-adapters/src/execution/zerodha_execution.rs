@@ -2,7 +2,7 @@ use anyhow::{anyhow, Result};
 use apex_core::{
     domain::models::*,
     ports::{
-        execution::{ExecutionPort, OutcomeUnknown},
+        execution::{ExecutionPort, ListedOrder, OutcomeUnknown},
         market_data::AdapterHealth,
     },
 };
@@ -157,21 +157,32 @@ impl ZerodhaExecutionAdapter {
         if quantity == 0.0 {
             return None;
         }
-        let average = v
-            .get("average_price")
-            .and_then(|x| x.as_f64())
-            .unwrap_or(0.0);
-        let pnl = v.get("pnl").and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let number = |key: &str| v.get(key).and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let text = |key: &str| {
+            v.get(key)
+                .and_then(|x| x.as_str())
+                .filter(|text| !text.is_empty())
+                .map(str::to_string)
+        };
+        let average = number("average_price");
+        let pnl = number("pnl");
         let abs_qty = quantity.abs();
+        // Units per unit of quantity: 1 for equities, the lot value for commodities.
+        let multiplier = Some(number("multiplier"))
+            .filter(|m| *m > 0.0)
+            .unwrap_or(1.0);
         let pnl_pct = if average > 0.0 {
-            pnl / (average * abs_qty) * 100.0
+            pnl / (average * abs_qty * multiplier) * 100.0
         } else {
             0.0
         };
-        let exchange = v.get("exchange").and_then(|x| x.as_str()).unwrap_or("");
-        let symbol = v.get("tradingsymbol").and_then(|x| x.as_str())?;
+        let exchange = text("exchange");
+        let symbol = text("tradingsymbol")?;
         Some(Position {
-            symbol: Symbol(to_apex_symbol(exchange, symbol)),
+            symbol: Symbol(to_apex_symbol(
+                exchange.as_deref().unwrap_or_default(),
+                &symbol,
+            )),
             quantity: abs_qty,
             avg_price: average,
             side: if quantity > 0.0 {
@@ -182,69 +193,31 @@ impl ZerodhaExecutionAdapter {
             pnl,
             pnl_pct,
             broker_id: broker.to_string(),
+            product: text("product"),
+            exchange,
         })
     }
 }
 
-/// One position per symbol. Kite reports a separate `net` row for each product (CNC, MIS,
-/// NRML), but APEX tracks a single position per broker and symbol, so rows that share a symbol
-/// would overwrite each other. Their signed quantities are added, so a long in one product and
-/// a short in another net out to the exposure the account really has. A symbol that nets to
-/// zero is dropped.
-fn merge_products(rows: Vec<Position>) -> Vec<Position> {
-    let mut order: Vec<Symbol> = Vec::new();
-    let mut merged: std::collections::HashMap<String, (f64, f64, f64, Position)> =
-        std::collections::HashMap::new();
-    for row in rows {
-        let signed = if row.side == OrderSide::Buy {
-            row.quantity
-        } else {
-            -row.quantity
-        };
-        match merged.get_mut(&row.symbol.0) {
-            Some((net, cost, pnl, _)) => {
-                *net += signed;
-                *cost += row.avg_price * row.quantity;
-                *pnl += row.pnl;
-            }
-            None => {
-                order.push(row.symbol.clone());
-                merged.insert(
-                    row.symbol.0.clone(),
-                    (signed, row.avg_price * row.quantity, row.pnl, row),
-                );
-            }
+/// Kite reports one `net` row for each instrument and product, and each is a position of its own.
+/// A reply that repeats one is refused: keeping either row would misstate what is held.
+fn one_row_per_product(rows: Vec<Position>) -> Result<Vec<Position>> {
+    let mut seen = std::collections::HashSet::new();
+    for row in &rows {
+        if !seen.insert((row.symbol.0.clone(), row.product.clone())) {
+            return Err(anyhow!(
+                "Zerodha listed {} twice for product {}",
+                row.symbol.0,
+                row.product.as_deref().unwrap_or("(none)")
+            ));
         }
     }
-    order
-        .into_iter()
-        .filter_map(|symbol| {
-            let (net, cost, pnl, mut position) = merged.remove(&symbol.0)?;
-            if net.abs() < 1e-9 {
-                return None;
-            }
-            let gross: f64 = if position.avg_price > 0.0 {
-                cost / position.avg_price
-            } else {
-                0.0
-            };
-            let _ = gross;
-            position.quantity = net.abs();
-            position.side = if net > 0.0 {
-                OrderSide::Buy
-            } else {
-                OrderSide::Sell
-            };
-            position.pnl = pnl;
-            position.pnl_pct = if position.avg_price > 0.0 {
-                pnl / (position.avg_price * position.quantity) * 100.0
-            } else {
-                0.0
-            };
-            Some(position)
-        })
-        .collect()
+    Ok(rows)
 }
+
+/// Products whose positions a plain order on the other side closes. Cover and bracket orders
+/// (CO, BO) are exited through their own orders.
+const CLOSABLE_PRODUCTS: &[&str] = &["CNC", "MIS", "NRML", "MTF"];
 
 #[async_trait]
 impl ExecutionPort for ZerodhaExecutionAdapter {
@@ -368,16 +341,16 @@ impl ExecutionPort for ZerodhaExecutionAdapter {
             .session
             .get("/portfolio/positions", &[], Bucket::General)
             .await?;
-        let positions: Vec<Position> = data
+        // A reply without the list is not a flat account.
+        let net = data
             .get("net")
             .and_then(|n| n.as_array())
-            .map(|net| {
-                net.iter()
-                    .filter_map(|p| Self::position_from_json(p, "zerodha"))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let positions = merge_products(positions);
+            .ok_or_else(|| anyhow!("Kite did not list net positions"))?;
+        let positions = one_row_per_product(
+            net.iter()
+                .filter_map(|p| Self::position_from_json(p, "zerodha"))
+                .collect(),
+        )?;
         debug!("Fetched {} positions from Zerodha", positions.len());
         Ok(positions)
     }
@@ -400,6 +373,53 @@ impl ExecutionPort for ZerodhaExecutionAdapter {
                     .collect()
             })
             .unwrap_or_default())
+    }
+
+    async fn orders_with_product(&self) -> Result<Vec<ListedOrder>> {
+        self.require_auth()?;
+        let data = self.session.get("/orders", &[], Bucket::General).await?;
+        data.as_array()
+            .ok_or_else(|| anyhow!("Kite did not list orders"))?
+            .iter()
+            .map(|row| {
+                let order = order_from_json(row)
+                    .ok_or_else(|| anyhow!("Kite listed an order without an id"))?;
+                let product = row
+                    .get("product")
+                    .and_then(|p| p.as_str())
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_string);
+                Ok(ListedOrder { order, product })
+            })
+            .collect()
+    }
+
+    fn close_params(&self, position: &Position) -> Result<Option<BrokerOrderParams>> {
+        let symbol = &position.symbol.0;
+        let product = position.product.as_deref().ok_or_else(|| {
+            anyhow!("Zerodha did not name the product of {symbol}; close it in Kite")
+        })?;
+        if !CLOSABLE_PRODUCTS.contains(&product) {
+            return Err(anyhow!(
+                "{symbol} is held as {product}, which a plain order cannot close; exit it in Kite"
+            ));
+        }
+        let exchange = position
+            .exchange
+            .as_deref()
+            .filter(|exchange| *exchange == parse_symbol(symbol).exchange)
+            .ok_or_else(|| {
+                anyhow!("APEX cannot tell which exchange {symbol} trades on; close it in Kite")
+            })?;
+        Ok(Some(BrokerOrderParams {
+            product: Some(product.to_string()),
+            exchange: Some(exchange.to_string()),
+            ..Default::default()
+        }))
+    }
+
+    fn same_instrument(&self, a: &str, b: &str) -> bool {
+        parse_symbol(a) == parse_symbol(b)
     }
 
     fn reports_realized_pnl(&self) -> bool {
@@ -969,5 +989,195 @@ mod tests {
             .mount(&server)
             .await;
         assert!(adapter(&server).realized_pnl().await.is_err());
+    }
+
+    fn net(rows: serde_json::Value) -> ResponseTemplate {
+        ResponseTemplate::new(200)
+            .set_body_json(json!({"status": "success", "data": {"net": rows}}))
+    }
+
+    async fn kite_holding(rows: serde_json::Value) -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/portfolio/positions"))
+            .respond_with(net(rows))
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn row(positions: &[Position], symbol: &str, product: &str) -> Position {
+        positions
+            .iter()
+            .find(|p| p.symbol.0 == symbol && p.product.as_deref() == Some(product))
+            .unwrap_or_else(|| panic!("no {product} row of {symbol} in {positions:?}"))
+            .clone()
+    }
+
+    #[tokio::test]
+    async fn each_product_is_its_own_position_with_its_own_price_and_pnl() {
+        let server = kite_holding(json!([
+            {"exchange": "NSE", "tradingsymbol": "INFY", "product": "CNC", "quantity": 10,
+             "average_price": 1400.0, "pnl": 200.0},
+            {"exchange": "NSE", "tradingsymbol": "INFY", "product": "MIS", "quantity": 5,
+             "average_price": 1600.0, "pnl": -40.0},
+            {"exchange": "MCX", "tradingsymbol": "CRUDEOIL26DECFUT", "product": "NRML",
+             "quantity": -2, "average_price": 6000.0, "multiplier": 100, "pnl": 1200.0},
+            {"exchange": "NSE", "tradingsymbol": "TCS", "product": "CNC", "quantity": 0,
+             "average_price": 0.0, "pnl": 15.0}
+        ]))
+        .await;
+        let positions = adapter(&server).get_positions().await.unwrap();
+        assert_eq!(positions.len(), 3, "{positions:?}");
+
+        let delivery = row(&positions, "INFY.NS", "CNC");
+        assert_eq!(
+            (delivery.quantity, delivery.avg_price, delivery.pnl),
+            (10.0, 1400.0, 200.0)
+        );
+        assert_eq!(delivery.exchange.as_deref(), Some("NSE"));
+        assert!((delivery.pnl_pct - 200.0 / 14_000.0 * 100.0).abs() < 1e-9);
+
+        let intraday = row(&positions, "INFY.NS", "MIS");
+        assert_eq!(
+            (intraday.quantity, intraday.avg_price, intraday.pnl),
+            (5.0, 1600.0, -40.0)
+        );
+        assert!((intraday.pnl_pct - -40.0 / 8_000.0 * 100.0).abs() < 1e-9);
+
+        let crude = row(&positions, "MCX:CRUDEOIL26DECFUT", "NRML");
+        assert_eq!((crude.side.clone(), crude.quantity), (OrderSide::Sell, 2.0));
+        assert_eq!(crude.exchange.as_deref(), Some("MCX"));
+        // A lot is a hundred units: 1,200 on 12,00,000 of crude.
+        assert!((crude.pnl_pct - 0.1).abs() < 1e-9, "{}", crude.pnl_pct);
+    }
+
+    #[tokio::test]
+    async fn a_long_and_a_short_in_two_products_are_both_reported() {
+        let server = kite_holding(json!([
+            {"exchange": "NSE", "tradingsymbol": "INFY", "product": "CNC", "quantity": 10,
+             "average_price": 1400.0, "pnl": 0.0},
+            {"exchange": "NSE", "tradingsymbol": "INFY", "product": "MIS", "quantity": -10,
+             "average_price": 1500.0, "pnl": 0.0}
+        ]))
+        .await;
+        let positions = adapter(&server).get_positions().await.unwrap();
+        assert_eq!(row(&positions, "INFY.NS", "CNC").side, OrderSide::Buy);
+        assert_eq!(row(&positions, "INFY.NS", "MIS").side, OrderSide::Sell);
+    }
+
+    #[tokio::test]
+    async fn two_rows_for_one_product_are_an_error_not_a_silent_overwrite() {
+        let twice = json!({"exchange": "NSE", "tradingsymbol": "INFY", "product": "MIS",
+                           "quantity": 1, "average_price": 1.0, "pnl": 0.0});
+        let server = kite_holding(json!([twice.clone(), twice])).await;
+        let error = adapter(&server).get_positions().await.unwrap_err();
+        assert!(error.to_string().contains("twice"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_position_list_that_cannot_be_read_is_an_error_not_flat() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/portfolio/positions"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"status": "success", "data": {}})),
+            )
+            .mount(&server)
+            .await;
+        assert!(adapter(&server).get_positions().await.is_err());
+    }
+
+    fn held(exchange: Option<&str>, product: Option<&str>, symbol: &str) -> Position {
+        Position {
+            symbol: Symbol(symbol.into()),
+            quantity: 1.0,
+            avg_price: 1.0,
+            side: OrderSide::Buy,
+            pnl: 0.0,
+            pnl_pct: 0.0,
+            broker_id: "zerodha".into(),
+            product: product.map(Into::into),
+            exchange: exchange.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn a_position_is_closed_with_its_own_product_and_exchange() {
+        let zerodha = ZerodhaExecutionAdapter::new("key".into(), None).unwrap();
+        for (symbol, exchange, product) in [
+            ("INFY.NS", "NSE", "CNC"),
+            ("INFY.BO", "BSE", "MIS"),
+            ("NFO:NIFTY26DECFUT", "NFO", "NRML"),
+            ("INFY.NS", "NSE", "MTF"),
+        ] {
+            let params = zerodha
+                .close_params(&held(Some(exchange), Some(product), symbol))
+                .unwrap()
+                .expect("Zerodha orders name a product");
+            assert_eq!(params.product.as_deref(), Some(product));
+            assert_eq!(params.exchange.as_deref(), Some(exchange));
+            assert_eq!((params.variety, params.validity), (None, None));
+        }
+    }
+
+    #[test]
+    fn a_position_that_cannot_be_named_exactly_is_not_closed() {
+        let zerodha = ZerodhaExecutionAdapter::new("key".into(), None).unwrap();
+        for (position, why) in [
+            (held(Some("NSE"), None, "INFY.NS"), "product"),
+            (held(None, Some("CNC"), "INFY.NS"), "exchange"),
+            (held(Some("NSE"), Some("CO"), "INFY.NS"), "in Kite"),
+            (held(Some("NSE"), Some("BO"), "INFY.NS"), "in Kite"),
+            (held(Some("NFO"), Some("NRML"), "INFY.NS"), "exchange"),
+        ] {
+            let error = zerodha.close_params(&position).unwrap_err().to_string();
+            assert!(error.contains(why), "{position:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn spellings_of_one_instrument_are_the_same() {
+        let zerodha = ZerodhaExecutionAdapter::new("key".into(), None).unwrap();
+        for other in ["RELIANCE", "reliance.ns", "NSE:RELIANCE"] {
+            assert!(zerodha.same_instrument("RELIANCE.NS", other), "{other}");
+        }
+        for other in ["RELIANCE.BO", "TCS.NS", "NFO:RELIANCE"] {
+            assert!(!zerodha.same_instrument("RELIANCE.NS", other), "{other}");
+        }
+    }
+
+    #[tokio::test]
+    async fn listed_orders_carry_their_product_working_or_not() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/orders"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"status":"success","data":[
+                {"order_id":"1","status":"OPEN","exchange":"NSE","tradingsymbol":"INFY","product":"MIS",
+                 "transaction_type":"SELL","order_type":"LIMIT","quantity":5,"filled_quantity":2,"price":1500.0},
+                {"order_id":"2","status":"COMPLETE","exchange":"NSE","tradingsymbol":"INFY","product":"CNC",
+                 "transaction_type":"SELL","order_type":"MARKET","quantity":1,"filled_quantity":1}]})))
+            .mount(&server)
+            .await;
+        let listed = adapter(&server).orders_with_product().await.unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].product.as_deref(), Some("MIS"));
+        assert_eq!(listed[0].order.symbol.0, "INFY.NS");
+        assert_eq!(listed[0].order.filled_qty, 2.0);
+        assert_eq!(listed[1].order.status, OrderStatus::Filled);
+    }
+
+    #[tokio::test]
+    async fn an_order_list_that_cannot_be_read_is_an_error_not_an_empty_list() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/orders"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"status": "success", "data": null})),
+            )
+            .mount(&server)
+            .await;
+        assert!(adapter(&server).orders_with_product().await.is_err());
     }
 }
