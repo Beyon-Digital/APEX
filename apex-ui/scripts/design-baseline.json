@@ -244,15 +244,6 @@
     "arbitrary": 11,
     "rawControl": 4
   },
-  "src/components/trading/FeedPicker.tsx": {
-    "arbitrary": 13,
-    "uppercase": 2,
-    "rawControl": 3
-  },
-  "src/components/trading/Watchlist.tsx": {
-    "arbitrary": 8,
-    "rawControl": 3
-  },
   "src/components/workspace/CommandBar.tsx": {
     "arbitrary": 4,
     "rawControl": 3

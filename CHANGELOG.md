@@ -6,6 +6,15 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (watchlist)
+- More than one named watchlist: create, rename, switch and delete. A saved single watchlist becomes the list "Watchlist".
+- Removing a symbol or a list can be undone, with the Undo button or Ctrl/Cmd+Z; a pinned data feed comes back too.
+- Columns can be chosen: last, change, bid, ask, spread, volume, open, high, low, VWAP, update time and data source.
+
+### Changed (watchlist)
+- The watchlist is on the shared grid: arrows move between rows, Enter chooses, Delete removes. It shows quotes as loading until the first read, and says when quotes cannot be read.
+- Symbols on any list stay subscribed, so switching lists stops no feed.
+
 ### Added (run area)
 - A Running section lists every strategy session and automation in one grid: paper or live, broker, state, the position and P&L the account holds in its symbol, the last action, and its logs.
 - Sessions can be stopped and automations switched on and off from the grid. Stopping a live session, or one holding a position, asks first and says what order it will send and when it will be refused.

@@ -1,15 +1,14 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState } from 'react';
 import { setSymbolProvider } from '../../lib/tauri';
 import type { SymbolFeedDto } from '../../lib/types';
 import { useMarketStore } from '../../stores/marketStore';
 import { feedShortName } from '../../lib/feeds';
+import { cn } from '../../lib/cn';
+import { useRowTabIndex } from '../app/rowTabIndex';
+import { Button } from '../ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '../ui/dropdown-menu';
 
-const QUALITY_STYLE: Record<string, string> = {
-  live: 'border-bull text-bull',
-  exchange: 'border-bull text-bull',
-  delayed: 'border-warning text-warning',
-};
+const AUTOMATIC = 'auto';
 
 interface FeedPickerProps {
   symbol: string;
@@ -24,46 +23,8 @@ interface FeedPickerProps {
 export const FeedPicker: React.FC<FeedPickerProps> = ({ symbol, feed, onChanged }) => {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
   const setPref = useMarketStore((s) => s.setProviderPref);
-
-  // The menu is portalled and fixed-positioned: tiles are CSS-transformed and
-  // clip overflow, which would otherwise cut it off.
-  useLayoutEffect(() => {
-    if (!open || !buttonRef.current) return;
-    const rect = buttonRef.current.getBoundingClientRect();
-    setPos({ top: rect.bottom + 2, left: Math.max(8, Math.min(rect.left, window.innerWidth - 268)) });
-  }, [open]);
-
-  // Move focus into the menu so it is usable from the keyboard.
-  useEffect(() => {
-    if (!open || !pos) return;
-    const first = document.querySelector<HTMLButtonElement>('[data-feed-menu] button:not([disabled])');
-    first?.focus();
-  }, [open, pos]);
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
-      if (event instanceof KeyboardEvent) buttonRef.current?.focus();
-      if (event instanceof MouseEvent) {
-        const target = event.target as Node;
-        if ((target as HTMLElement).closest?.('[data-feed-menu]')) return;
-        // Clicking the badge again is the toggle's own job; closing here would let the
-        // same click reopen it.
-        if (buttonRef.current?.contains(target)) return;
-      }
-      setOpen(false);
-    };
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', close);
-    return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', close);
-    };
-  }, [open]);
+  const tabIndex = useRowTabIndex();
 
   const choose = async (adapterId: string | null) => {
     setError(null);
@@ -82,60 +43,56 @@ export const FeedPicker: React.FC<FeedPickerProps> = ({ symbol, feed, onChanged 
   const activeOption = feed?.options.find((o) => o.adapter_id === active);
 
   return (
-    <>
-      <button
-        ref={buttonRef}
-        type="button"
-        onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}
-        title={active ? `Data from ${activeOption?.name ?? active}${pinned ? ' (pinned)' : ' (automatic)'}. Click to change.` : 'Choose a data feed'}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        data-testid={`feed-badge-${symbol}`}
-        className={`border px-1 font-mono text-[9px] leading-4 ${pinned ? 'border-accent text-accent' : 'border-[var(--border-color)] text-text-muted'} hover:text-text-primary`}
-      >
-        {feedShortName(active)}
-      </button>
-      {open && pos && createPortal(
-        <div
-          data-feed-menu
-          role="menu"
-          className="fixed z-[80] w-64 border border-[var(--border-color)] bg-surface-1 p-2 text-xs shadow-lg"
-          style={{ top: pos.top, left: pos.left }}
-          data-testid="feed-menu"
+    // Not modal: a modal menu hides the rest of the page from assistive technology while it stays focusable.
+    <DropdownMenu modal={false} open={open} onOpenChange={(next) => { setOpen(next); if (!next) setError(null); }}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          tabIndex={tabIndex}
+          title={active ? `Data from ${activeOption?.name ?? active}${pinned ? ' (pinned)' : ' (automatic)'}. Click to change.` : 'Choose a data feed'}
+          // The visible letters lead the name, so asking for them by voice finds the button.
+          aria-label={`${feedShortName(active)}, data source for ${symbol}: ${activeOption?.name ?? 'not known'}${pinned ? ', pinned' : ''}`}
+          data-testid={`feed-badge-${symbol}`}
+          className={cn('h-5 rounded px-0.5 text-xs font-normal', pinned && 'border border-accent text-accent')}
         >
-          <div className="mb-1 font-semibold uppercase tracking-wider text-text-secondary">Data for {symbol}</div>
-          <button type="button" role="menuitemradio" aria-checked={!pinned} onClick={() => void choose(null)} data-testid="feed-auto"
-            className={`mb-1 flex w-full items-center justify-between border px-2 py-1 text-left ${!pinned ? 'border-accent text-accent' : 'border-[var(--border-color)] text-text-secondary'} hover:bg-surface-3`}>
-            <span>Automatic</span><span className="text-[10px] text-text-muted">best available</span>
-          </button>
+          {feedShortName(active)}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64" data-testid="feed-menu">
+        <DropdownMenuLabel>Data for {symbol}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={pinned ?? AUTOMATIC}>
+          {/* The menu stays until the choice has been taken. */}
+          <DropdownMenuRadioItem value={AUTOMATIC} onSelect={(e) => { e.preventDefault(); void choose(null); }} data-testid="feed-auto">
+            <span className="flex-1">Automatic</span>
+            <span className="text-xs text-text-3">best available</span>
+          </DropdownMenuRadioItem>
           {(feed?.options ?? []).map((option) => {
             const usable = option.supports && option.ready;
             return (
-              <button
+              <DropdownMenuRadioItem
                 key={option.adapter_id}
-                type="button"
-                role="menuitemradio"
-                aria-checked={pinned === option.adapter_id}
+                value={option.adapter_id}
                 disabled={!usable}
-                onClick={() => void choose(option.adapter_id)}
+                onSelect={(e) => { e.preventDefault(); void choose(option.adapter_id); }}
                 data-testid={`feed-option-${option.adapter_id}`}
-                title={option.unavailable_reason ?? undefined}
-                className={`mb-1 block w-full border px-2 py-1 text-left ${pinned === option.adapter_id ? 'border-accent' : 'border-[var(--border-color)]'} ${usable ? 'text-text-primary hover:bg-surface-3' : 'cursor-not-allowed text-text-muted opacity-60'}`}
+                // Its reason must stay readable, so a feed that cannot be used is not faded.
+                className="data-[disabled]:opacity-100"
               >
-                <span className="flex items-center justify-between gap-2">
-                  <span>{option.name}</span>
-                  <span className={`border px-1 text-[9px] uppercase ${QUALITY_STYLE[option.quality] ?? 'border-[var(--border-color)]'}`}>{option.quality}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className={usable ? undefined : 'text-text-3'}>{option.name}</span>
+                    <span className="text-xs text-text-3">{option.quality}</span>
+                  </span>
+                  {!usable && <span className="block text-xs text-text-3">{option.unavailable_reason}</span>}
+                  {usable && active === option.adapter_id && <span className="block text-xs text-text-2">Serving this ticker now</span>}
                 </span>
-                {!usable && <span className="block text-[10px]">{option.unavailable_reason}</span>}
-                {usable && active === option.adapter_id && <span className="block text-[10px] text-bull">Serving this ticker now</span>}
-              </button>
+              </DropdownMenuRadioItem>
             );
           })}
-          {error && <p className="mt-1 text-[10px] text-bear" role="alert">{error}</p>}
-          <p className="mt-1 text-[10px] text-text-muted">Add more feeds under Settings &gt; Accounts.</p>
-        </div>,
-        document.body,
-      )}
-    </>
+        </DropdownMenuRadioGroup>
+        {error && <p className="px-2 py-1 text-sm text-danger" role="alert">{error}</p>}
+        <p className="px-2 py-1 text-xs text-text-3">Add more feeds under Settings &gt; Accounts.</p>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };
