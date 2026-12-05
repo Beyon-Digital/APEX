@@ -72,6 +72,44 @@ class Actual(Strategy):
         bar(worker, 10)
 
 
+SHORT_THEN_FLAT = '''from apex_sdk import Strategy, Signal
+class Actual(Strategy):
+    def on_bar(self, symbol, bar):
+        self.emit(Signal(symbol, "short" if bar.close == 10 else "flat", 1.0))
+'''
+
+
+def init_with(tmp_path: Path, source: str, **extra):
+    path = tmp_path / "strategy.py"
+    path.write_text(source)
+    worker = Worker()
+    worker.request({"op": "init", "path": str(path), **extra})
+    return worker
+
+
+def test_a_backtest_that_allows_short_selling_takes_short_signals(tmp_path):
+    worker = init_with(tmp_path, SHORT_THEN_FLAT, allow_short=True)
+    assert bar(worker, 10)["signals"][0]["direction"] == "short"
+    assert bar(worker, 11)["signals"][0]["direction"] == "flat"
+
+
+@pytest.mark.parametrize("extra", [{}, {"allow_short": False}, {"allow_short": "yes"}])
+def test_short_signals_need_short_selling_to_be_allowed_by_true(tmp_path, extra):
+    worker = init_with(tmp_path, SHORT_THEN_FLAT, **extra)
+    with pytest.raises(ValueError, match="long and flat"):
+        bar(worker, 10)
+
+
+@pytest.mark.parametrize("allow", [False, True])
+def test_a_direction_the_api_does_not_have_is_refused(tmp_path, allow):
+    worker = init_with(tmp_path, '''from apex_sdk import Strategy, Signal
+class Actual(Strategy):
+    def on_bar(self, symbol, bar): self.emit(Signal(symbol, "cover", 1.0))
+''', allow_short=allow)
+    with pytest.raises(ValueError, match="long and flat"):
+        bar(worker, 10)
+
+
 def test_prefix_sum_indicators_match_the_direct_formulas(tmp_path):
     """The O(1) prefix-sum SMA/RSI must equal the straightforward slice maths."""
     import random
