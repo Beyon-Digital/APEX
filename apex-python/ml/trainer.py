@@ -104,6 +104,8 @@ class TrainingConfig:
     #: custom estimator: file name (``my_model.py``) and the absolute path it is read from
     estimator_file: str | None = None
     estimator_path: str | None = None
+    #: SHA-256 of the estimator content the user approved; any other content is not run
+    estimator_sha256: str | None = None
     #: algorithm "recipe": the RecipeDto (steps + model) to build, and the saved recipe's name.
     #: The full spec is stored in the model's metadata so the model outlives the saved recipe.
     recipe: dict[str, Any] | None = None
@@ -301,9 +303,12 @@ class ModelTrainer:
             raise FileNotFoundError(f"estimator file not found: {config.estimator_file}")
         data = path.read_bytes()
         sha = file_sha256(data)
+        approved = config.estimator_sha256
+        if approved is not None and sha != approved:
+            raise ValueError(f"{config.estimator_file} changed after it was approved; nothing was run")
         module_name = estimator_module_name(sha)
-        module = import_estimator_file(path, module_name)
-        if file_sha256(path.read_bytes()) != sha:
+        module = import_estimator_file(path, module_name, source=None if approved is None else data)
+        if approved is None and file_sha256(path.read_bytes()) != sha:
             raise ValueError(f"{config.estimator_file} changed while it was being loaded; run the training again")
         return {"name": config.estimator_file, "path": str(path), "bytes": data, "sha256": sha,
                 "module_name": module_name, "module": module}

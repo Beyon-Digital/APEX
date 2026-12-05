@@ -1,7 +1,8 @@
 import type { QuoteDto, OrderDto, PositionDto, NewOrderRequestDto, RiskStatusDto, MLModelDto, MLTrainingRequestDto, MLTrainingResultDto, SystemHealthDto, AdapterHealthDto, AlertRuleDto, StrategyFileDto, StrategyRecordDto, StrategyExecutionResultDto, StrategyBacktestRequestDto, StrategyBacktestResultDto, AccountBalanceDto, BrokerConnectionDto, AppSettingsDto, AppSettingsUpdateDto, NotebookCellExecutionDto, NotebookDocumentDto, NotebookRunRequestDto, NotebookSummaryDto, OHLCVDto, NewsItemDto, NewsFeedDto, OrderBookDto, GraphDto, ScanOutputDto, ScanRequestDto, CopilotMessageDto, CopilotReplyDto, IndicatorResultDto, QuantStatsDto, RegressionDto, ModelSignalDto, AutomationDto, CreateAutomationDto, AutomationPreviewDto, StrategySessionInfoDto, ChatGptStatusDto, ChatGptModelDto, SymbolFeedDto, VaultStatusDto, AdapterSchemaDto, AdapterConfigDto, SaveAdapterConfigRequest, AdapterTestResultDto, EnvImportResultDto, LiveStatusDto, OrderPreviewDto, ClosePositionRequestDto, ClosePreviewDto, KillSwitchResultDto, SymbolSearchResultDto, AdapterCapabilities, ActivityDto, BuildDatasetRequestDto, DatasetInfoDto, DatasetPreviewDto, FeatureDefDto, ModelDetailDto, ModelSignalHistoryDto, ExpressionCheckDto, SymbolDataDto, AlgorithmDto, EstimatorFileDto, RecipeDto, RecipeCheckDto, BuildingBlocksDto, VersionedKind, VersionDto, VersionContentDto, VersionedObjectDto, LedgerVerifyDto, LedgerStatusDto, OrderEventDto, OrderSourceDto, AlertDto } from './types';
-import { handleMlMock, recordMockActivity } from './mockMl';
+import { mockApproveTools, mockPythonReply, mockPythonRuns } from './mockCopilot';
+import { handleMlMock, mockEstimatorSource, recordMockActivity } from './mockMl';
 import { handleRunMock, setMockSessions } from './mockRun';
-import { handleStrategyMock, writeStrategyAsCopilot } from './mockStrategy';
+import { handleStrategyMock, mockStrategySource, writeStrategyAsCopilot } from './mockStrategy';
 import { isSecretKey, ledgerHead, ledgerOrderEvent, ledgerPut, ledgerTombstone, redactConfig, redactUserinfo, REDACTED, registerLedgerApplier } from './mockLedger';
 
 const IS_TAURI = typeof window !== 'undefined' && '__TAURI__' in window;
@@ -1188,6 +1189,9 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
       completed_at: new Date().toISOString(),
     } as ScanOutputDto as any;
   }
+  if (cmd === 'approve_copilot_tools') {
+    return mockApproveTools((args?.keys as string[]) ?? []) as any;
+  }
   if (cmd === 'copilot_chat') {
     // Test hooks: "SLOWREPLY" delays the answer; "LIVEORDER" (outside ask mode)
     // pauses once per turn id for approval, then answers on the replay.
@@ -1195,6 +1199,12 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
     const mode = typeof args?.mode === 'string' ? args.mode : 'review';
     const turnId = String(args?.turnId ?? '');
     if (message.includes('SLOWREPLY')) await new Promise((r) => setTimeout(r, 800));
+    const python = mockPythonReply(message, mode, turnId, {
+      strategy: mockStrategySource,
+      notebook: (path) => mockNotebooks.find((n) => n.path === path)?.cells.filter((c) => c.kind === 'code').map((c) => c.content).join('\n\n'),
+      estimator: mockEstimatorSource,
+    });
+    if (python) return python as any;
     if (message.includes('LIVEORDER') && mode !== 'ask' && !mockApprovalPaused.has(turnId)) {
       mockApprovalPaused.add(turnId);
       return {
@@ -1592,7 +1602,8 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
   const hooks = ((window as unknown as { __apexMock?: Record<string, unknown> }).__apexMock ??= {});
   // Make the next vault unlock fail (the failure is recorded as an ok=false activity entry). The passphrase "wrong-passphrase" also fails.
   hooks.failNextVaultUnlock = () => { failNextVaultUnlock = true; };
-  hooks.createStrategyAsCopilot = (name = 'copilot_strategy.py') => writeStrategyAsCopilot(name);
+  hooks.createStrategyAsCopilot = (name = 'copilot_strategy.py', content?: string) => writeStrategyAsCopilot(name, content);
+  hooks.pythonRuns = () => [...mockPythonRuns];
   hooks.createAutomationAsCopilot = (name = 'Copilot automation', modelId = '') => {
     const id = `auto_${mockAutomations.length + 1}`;
     mockAutomations.push({

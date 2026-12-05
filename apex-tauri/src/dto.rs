@@ -489,6 +489,10 @@ pub struct MLTrainingRequestDto {
     /// With `dataset`: train on this version of it. Omitted: the latest version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dataset_version: Option<u32>,
+    /// Set only by the Copilot after the user approved an estimator's code: the SHA-256 of that
+    /// content, which is then all the trainer will run. Never read from a request.
+    #[serde(skip)]
+    pub approved_estimator_sha256: Option<String>,
 }
 
 impl Default for MLTrainingRequestDto {
@@ -502,6 +506,7 @@ impl Default for MLTrainingRequestDto {
             n_splits: default_n_splits(),
             lag_periods: Vec::new(),
             dataset: None,
+            approved_estimator_sha256: None,
             return_column: None,
             trade_mode: None,
             holdout_pct: None,

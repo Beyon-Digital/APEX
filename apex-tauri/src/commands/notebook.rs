@@ -8,7 +8,7 @@ use tokio::process::Command;
 use uuid::Uuid;
 
 use crate::commands::python_runtime::{
-    apply_python_env, enrich_python_error, resolve_python_executable, RuntimePaths,
+    self, apply_python_env, enrich_python_error, resolve_python_executable, RuntimePaths,
 };
 use crate::commands::versioned_files;
 use crate::dto::{
@@ -147,19 +147,39 @@ pub async fn run_notebook_cell(
     runtime_paths: State<'_, RuntimePaths>,
 ) -> Result<NotebookCellExecutionDto, String> {
     let _notebook_path = resolve_notebook_path(&runtime_paths, &request.path)?;
-    let target_index = request
-        .cells
-        .iter()
-        .position(|cell| cell.id == request.cell_id)
-        .ok_or_else(|| format!("Notebook cell `{}` was not found", request.cell_id))?;
-    let target_cell = &request.cells[target_index];
+    let script = cell_script(&request.cells, &request.cell_id)?;
+    execute_script(
+        &runtime_paths,
+        &request.cell_id,
+        &script,
+        Imports::WorkFolder,
+    )
+    .await
+}
 
-    if target_cell.kind != "code" {
+/// The notebook at `path` as it would be run now.
+pub(crate) fn load_for_run(
+    runtime_paths: &RuntimePaths,
+    path: &str,
+) -> Result<NotebookDocumentDto, String> {
+    read_notebook(
+        &resolve_notebook_path(runtime_paths, path)?,
+        runtime_paths.work_root(),
+    )
+}
+
+/// What running `cell_id` runs: the code cells up to and including it, in order.
+pub(crate) fn cell_script(cells: &[NotebookCellDto], cell_id: &str) -> Result<String, String> {
+    let target_index = cells
+        .iter()
+        .position(|cell| cell.id == cell_id)
+        .ok_or_else(|| format!("Notebook cell `{cell_id}` was not found"))?;
+
+    if cells[target_index].kind != "code" {
         return Err("Only code cells can be executed in the research notebook".to_string());
     }
 
-    let script = request
-        .cells
+    let script = cells
         .iter()
         .take(target_index + 1)
         .filter(|cell| cell.kind == "code")
@@ -170,14 +190,35 @@ pub async fn run_notebook_cell(
     if script.trim().is_empty() {
         return Err("Notebook code cell is empty".to_string());
     }
+    Ok(script)
+}
 
+/// Where a notebook script may import from, besides the installed packages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Imports {
+    /// The user's own run: files in the app's work folder are importable.
+    WorkFolder,
+    /// A run approved from a card: only APEX's own Python and installed packages, so nothing runs
+    /// that was not shown.
+    ShippedOnly,
+}
+
+pub(crate) async fn execute_script(
+    runtime_paths: &RuntimePaths,
+    cell_id: &str,
+    script: &str,
+    imports: Imports,
+) -> Result<NotebookCellExecutionDto, String> {
     let python = resolve_python_executable(
-        &runtime_paths,
+        runtime_paths,
         "APEX_NOTEBOOK_PYTHON",
         &["APEX_STRATEGY_PYTHON", "APEX_PYTHON_PATH"],
     )?;
     let mut command = Command::new(&python);
-    apply_python_env(&mut command, &runtime_paths, &python)?;
+    apply_python_env(&mut command, runtime_paths, &python)?;
+    if imports == Imports::ShippedOnly {
+        python_runtime::import_only_shipped(&mut command);
+    }
 
     let output = command
         .arg("-c")
@@ -211,12 +252,32 @@ pub async fn run_notebook_cell(
     };
 
     Ok(NotebookCellExecutionDto {
-        cell_id: request.cell_id,
+        cell_id: cell_id.to_string(),
         success,
         stdout,
         stderr,
         finished_at: Utc::now().to_rfc3339(),
     })
+}
+
+/// Refuse a notebook reached through a symbolic link below the notebook folder.
+pub(crate) fn refuse_links(runtime_paths: &RuntimePaths, path: &str) -> Result<(), String> {
+    let resolved = resolve_notebook_path(runtime_paths, path)?;
+    let root = notebooks_root(runtime_paths)?;
+    let relative = resolved.strip_prefix(&root).map_err(|_| {
+        "Notebook paths must stay within the notebooks workspace directory".to_string()
+    })?;
+    let mut current = root.clone();
+    for component in relative.components() {
+        current.push(component);
+        if fs::symlink_metadata(&current).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(format!(
+                "{} is a symbolic link, so the Copilot will not write through it",
+                current.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn notebooks_root(runtime_paths: &RuntimePaths) -> Result<PathBuf, String> {

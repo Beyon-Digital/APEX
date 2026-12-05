@@ -17,132 +17,21 @@ use apex_core::domain::models::{ModifyParams, OrderId};
 use serde_json::{json, Value};
 use tauri::Emitter;
 
-/// Short stable fingerprint of file content, shown on approval cards and used to
-/// remember which strategy files the user has already approved.
+/// Short stable fingerprint of file content, shown on approval cards.
 pub fn content_hash(content: &str) -> String {
     use sha2::{Digest, Sha256};
     hex::encode(&Sha256::digest(content.as_bytes())[..6])
 }
 
-/// Whether this call trains with a user-supplied Python estimator (which runs arbitrary code).
-pub fn is_custom_training(name: &str, args: &Value) -> bool {
-    name == "train_ml_model" && args.get("algorithm").and_then(|v| v.as_str()) == Some("custom")
-}
-
-fn estimator_name(args: &Value) -> &str {
-    args.get("estimator_file")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim()
-}
-
-/// Hash of the estimator file's current content, or `None` when it cannot be read.
-pub fn estimator_file_hash(args: &Value, paths: &RuntimePaths) -> Option<String> {
-    let path =
-        super::ml_estimators::resolve_for_training(paths.work_root(), estimator_name(args)).ok()?;
-    std::fs::read_to_string(path)
-        .ok()
-        .map(|text| content_hash(&text))
-}
-
-/// A custom-estimator training run needs approval unless the file's exact current content was
-/// already approved (`ml_estimators::needs_approval`, the same content-hash mechanism as
-/// `run_backtest`). An unreadable or missing file always asks.
-pub fn custom_training_needs_approval(
-    name: &str,
-    args: &Value,
-    state: &AppState,
-    paths: &RuntimePaths,
-) -> bool {
-    is_custom_training(name, args)
-        && super::ml_estimators::needs_approval(state, paths.work_root(), estimator_name(args))
-}
-
-/// The Copilot wrote this estimator: remember its hash as authored, not approved. The value can
-/// never equal a bare hash, so `ml_estimators::needs_approval` keeps asking. A hash the user
-/// already approved stays approved when the same content is saved again.
-pub fn note_estimator_authored(state: &AppState, name: &str, content: &str) {
-    let hash = content_hash(content);
-    let mut trusted = state
-        .copilot_trusted_files
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    let key = super::ml_estimators::trust_key(name);
-    if trusted.get(&key) != Some(&hash) {
-        trusted.insert(key, format!("authored:{hash}"));
-    }
-}
-
-/// The user approved training with this estimator (or it was already trusted): trust the
-/// content it has right now. Any later edit changes the hash and asks again.
-pub fn trust_estimator(state: &AppState, args: &Value, paths: &RuntimePaths) {
-    if let Some(hash) = estimator_file_hash(args, paths) {
-        state
-            .copilot_trusted_files
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(super::ml_estimators::trust_key(estimator_name(args)), hash);
-    }
-}
-
-pub fn forget_estimator(state: &AppState, name: &str) {
-    state
-        .copilot_trusted_files
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .remove(&super::ml_estimators::trust_key(name));
-}
-
-/// Extra text for the approval card of a custom-estimator run: the file's hash and the start of
-/// its code, so the user sees what they are agreeing to. Empty for every other call.
-pub fn estimator_card_note(name: &str, args: &Value, paths: &RuntimePaths) -> String {
-    if !is_custom_training(name, args) {
-        return String::new();
-    }
-    let file = estimator_name(args);
-    let Some(path) = super::ml_estimators::resolve_for_training(paths.work_root(), file).ok()
-    else {
-        return format!(" - estimator {file} was not found");
-    };
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return format!(" - estimator {file} could not be read");
-    };
-    let preview: String = text
-        .chars()
-        .filter(|c| *c != '\r')
-        .take(160)
-        .collect::<String>()
-        .replace('\n', " ⏎ ");
-    format!(
-        " - {file}: {} chars, hash {}. This Python runs on your machine. Starts: {preview}",
-        text.chars().count(),
-        content_hash(&text)
-    )
-}
-
-/// Extra suffix for the approval key of a custom-estimator run, so an approval covers the
-/// content the user saw and not whatever the file holds when the call is replayed.
-pub fn approval_key_suffix(name: &str, args: &Value, paths: &RuntimePaths) -> String {
-    if is_custom_training(name, args) {
-        format!(
-            "#estimator={}",
-            estimator_file_hash(args, paths).unwrap_or_else(|| "missing".into())
-        )
-    } else {
-        String::new()
-    }
-}
-
-/// Whether a tool call beyond the base write list needs the user's approval.
+/// Whether a tool call beyond the base write list needs the user's approval in Review mode, and
+/// is refused in Ask mode.
 ///
 /// * `start_strategy` and `modify_order` always do.
 /// * `stop_strategy` does when the session trades a live broker, because stopping
 ///   closes its position at market.
-/// * `run_backtest` and strategy runs execute the file's Python, so they need
-///   approval unless the copilot wrote that exact content and the user approved it.
-/// * `train_ml_model` with the `custom` algorithm runs an estimator file's Python, so it needs
-///   approval unless the user already approved that file's exact content.
-pub fn needs_approval(name: &str, args: &Value, state: &AppState, paths: &RuntimePaths) -> bool {
+///
+/// Calls that run Python a user or the Copilot can edit are decided by `copilot_python::plan`.
+pub fn needs_approval(name: &str, args: &Value) -> bool {
     if EXTRA_WRITE_TOOLS.contains(&name) || super::copilot_more::WRITE_TOOLS.contains(&name) {
         return true;
     }
@@ -155,21 +44,6 @@ pub fn needs_approval(name: &str, args: &Value, state: &AppState, paths: &Runtim
                     && (s.state == "running" || s.state == "starting")
             })
         }
-        "run_backtest" => {
-            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            let current = strategy::normalize_strategy_path(path, paths)
-                .ok()
-                .and_then(|full| std::fs::read_to_string(full).ok())
-                .map(|text| content_hash(&text));
-            let trusted = state
-                .copilot_trusted_files
-                .lock()
-                .unwrap()
-                .get(path)
-                .cloned();
-            !(current.is_some() && current == trusted)
-        }
-        "train_ml_model" => custom_training_needs_approval(name, args, state, paths),
         _ => false,
     }
 }
@@ -264,7 +138,7 @@ pub fn extra_tool_schemas() -> Vec<Value> {
         ),
         (
             "start_strategy",
-            "Start a saved strategy file trading its symbol in the background (long/flat, market orders, 1m/5m/15m bars, warmed up on history). broker_id defaults to paper; a live broker needs allow_live_trading, a connected account and armed live trading. Returns immediately; poll get_strategy_session.",
+            "Start a saved strategy file trading its symbol in the background (long/flat, market orders, 1m/5m/15m bars, warmed up on history). It runs the file's Python, so the user reads the code and approves every start; it can import only apex_sdk and installed packages, not other files in the app folder. broker_id defaults to paper; a live broker needs allow_live_trading, a connected account and armed live trading. Returns immediately; poll get_strategy_session.",
             json!({"type": "object", "properties": {
                 "path": {"type": "string"},
                 "broker_id": {"type": "string", "default": "paper"},
@@ -310,7 +184,6 @@ pub async fn exec_extra(
     name: &str,
     args: &Value,
     state: &AppState,
-    runtime_paths: &RuntimePaths,
 ) -> Option<Result<Value, String>> {
     Some(match name {
         "get_system_status" => Ok(system_status(state)),
@@ -328,7 +201,7 @@ pub async fn exec_extra(
         "remove_from_watchlist" => watchlist(args, state, "remove"),
         "list_strategy_sessions" => Ok(json!({"sessions": strategy_worker::session_details()})),
         "get_strategy_session" => get_session(args),
-        "start_strategy" => start_strategy(args, state, runtime_paths),
+        "start_strategy" => Err(super::copilot_python::NEEDS_APPROVAL.into()),
         "stop_strategy" => stop_strategy(args),
         "modify_order" => modify_order(args, state).await,
         "kill_switch" => {
@@ -436,7 +309,13 @@ fn get_session(args: &Value) -> Result<Value, String> {
         .ok_or_else(|| format!("no session for `{path}`"))
 }
 
-fn start_strategy(args: &Value, state: &AppState, paths: &RuntimePaths) -> Result<Value, String> {
+/// Start a session running the strategy source the user approved.
+pub(super) fn start_strategy(
+    args: &Value,
+    state: &AppState,
+    paths: &RuntimePaths,
+    source: String,
+) -> Result<Value, String> {
     let path = arg_str(args, "path")?;
     let full = strategy::normalize_strategy_path(path, paths)?;
     if !full.exists() {
@@ -454,7 +333,7 @@ fn start_strategy(args: &Value, state: &AppState, paths: &RuntimePaths) -> Resul
         super::automation::check_broker_allowed(state, &session.broker_id)?;
     }
     let app = state.app.get().ok_or("the app window is not ready")?;
-    strategy_worker::start_background(app, path.to_string(), params, "copilot")?;
+    strategy_worker::start_background(app, path.to_string(), params, "copilot", source)?;
     Ok(json!({"started": path, "broker_id": session.broker_id,
               "quantity": session.quantity, "duration_minutes": session.duration_secs / 60,
               "note": "Running in the background. Poll get_strategy_session for state and logs."}))
@@ -504,6 +383,13 @@ pub fn turn_key(turn: &str, key: String) -> String {
 /// Note that `turn` is being served, and forget the approvals of turns long past.
 pub fn begin_turn(state: &AppState, turn: &str) {
     *state.copilot_turn.lock().unwrap() = Some(turn.to_string());
+    // A replay of the turn gets the results of its earlier writes again, in order.
+    let this = format!("@@{turn}");
+    for (key, done) in replays(state).iter_mut() {
+        if key.ends_with(&this) {
+            done.used = 0;
+        }
+    }
     let mut recent = state.copilot_recent_turns.lock().unwrap();
     recent.retain(|t| t != turn);
     recent.push_back(turn.to_string());
@@ -520,8 +406,78 @@ pub fn begin_turn(state: &AppState, turn: &str) {
                 .lock()
                 .unwrap()
                 .retain(|k, _| !k.ends_with(&suffix));
+            replays(state).retain(|k, _| !k.ends_with(&suffix));
+            super::copilot_python::forget_turn(state, &suffix);
         }
     }
+}
+
+/// What the writes of one turn returned: one list for each call (name and arguments).
+#[derive(Debug, Default)]
+pub struct Replayed {
+    results: Vec<String>,
+    /// How many of them this pass over the turn has been given.
+    used: usize,
+}
+
+fn replays(
+    state: &AppState,
+) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, Replayed>> {
+    state
+        .copilot_replay
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The result the next occurrence of this call had on an earlier pass over the turn, if any. A
+/// turn is replayed after an approval, and what it already did must not be done again.
+pub fn replayed(state: &AppState, key: &str) -> Option<String> {
+    let mut all = replays(state);
+    let done = all.get_mut(key)?;
+    let result = done.results.get(done.used)?.clone();
+    done.used += 1;
+    Some(result)
+}
+
+/// Keep what a write that ran returned, for a replay of its turn.
+pub fn remember(state: &AppState, key: &str, result: String) {
+    let mut all = replays(state);
+    let done = all.entry(key.to_string()).or_default();
+    done.results.push(result);
+    done.used = done.results.len();
+}
+
+/// What the model is told when a turn is replayed after the user approved something.
+pub fn resume_note(state: &AppState, turn: &str) -> Option<String> {
+    if turn.is_empty() {
+        return None;
+    }
+    let suffix = format!("@@{turn}");
+    let mut approved: Vec<String> = state
+        .copilot_approvals
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .filter_map(|key| key.strip_suffix(&suffix))
+        .map(|key| {
+            key.rsplit_once(super::copilot_python::KEY_MARK)
+                .map_or(key, |(call, _)| call)
+                .chars()
+                .take(600)
+                .collect()
+        })
+        .collect();
+    if approved.is_empty() {
+        return None;
+    }
+    approved.sort();
+    Some(format!(
+        "APPROVAL GIVEN: this message is being run again because the user approved the calls \
+         below. Make them again with exactly these arguments, and change no file or notebook they \
+         run before you do: a changed one needs a new approval. Writes you already made for this \
+         message are not repeated.\n{}",
+        approved.join("\n")
+    ))
 }
 
 async fn modify_order(args: &Value, state: &AppState) -> Result<Value, String> {
@@ -770,7 +726,8 @@ pub const ML_WORKFLOW: &str = "ML WORKFLOW (building a model for automated tradi
 - Only a model that beats both the baseline and buy and hold on several folds with enough trades earns a create_automation, and then on the paper broker with a small quantity. Never go live on your own: a live rule is saved switched off and only the user can switch it on.\n\
 - Warn the user about overfitting: many features on few rows, a great score on one fold, a few trades. Say plainly when a model is not good enough.\n\
 - Choose the data: list_symbol_data shows what is stored, fetch_symbol_history downloads more. Add your own formulas as custom_features, but check each with check_expression first, keep them trailing-window (past bars only) and set fee_pct to the real round-trip cost.\n\
-- Train with holdout_pct (for example 20) so the last stretch of time is scored once, untouched by tuning. Compare the hold-out result and the cross-validated result against the baseline; a gap between them means overfitting. list_algorithms shows every algorithm and its hyperparameters. The `custom` algorithm trains a Python estimator file you write with save_estimator_file, and the user must approve running it.";
+- Train with holdout_pct (for example 20) so the last stretch of time is scored once, untouched by tuning. Compare the hold-out result and the cross-validated result against the baseline; a gap between them means overfitting. list_algorithms shows every algorithm and its hyperparameters. The `custom` algorithm trains a Python estimator file you write with save_estimator_file, and the user must approve running it.\n\
+- Running Python always needs the user's approval of exactly that code: backtests, strategy sessions, notebook cells, custom training, and anything that scores a custom-estimator model. Finish writing the file before you ask to run it, and do not change it afterwards.";
 
 /// Algorithm recipes, for the system prompt.
 pub const RECIPE_NOTE: &str = "ALGORITHM RECIPES\n\
@@ -2238,115 +2195,5 @@ mod tests {
         )
         .unwrap();
         assert!(!plain.summary.contains("short"), "{}", plain.summary);
-    }
-
-    #[test]
-    fn only_custom_training_counts_as_running_an_estimator() {
-        assert!(is_custom_training(
-            "train_ml_model",
-            &json!({"algorithm": "custom"})
-        ));
-        assert!(!is_custom_training(
-            "train_ml_model",
-            &json!({"algorithm": "random_forest"})
-        ));
-        assert!(!is_custom_training(
-            "save_estimator_file",
-            &json!({"algorithm": "custom"})
-        ));
-    }
-
-    #[tokio::test]
-    async fn a_custom_run_asks_until_the_exact_content_was_approved() {
-        let (state, paths) = test_support::state("custom-trust").await;
-        let args = json!({"algorithm": "custom", "dataset": "d", "estimator_file": "mine.py"});
-        // No file: asks.
-        assert!(needs_approval("train_ml_model", &args, &state, &paths));
-        test_support::write_estimator(&paths, "mine.py", test_support::ESTIMATOR);
-        assert!(
-            needs_approval("train_ml_model", &args, &state, &paths),
-            "an unapproved file asks"
-        );
-
-        // The Copilot wrote it: recorded as authored, still not approved.
-        note_estimator_authored(&state, "mine.py", test_support::ESTIMATOR);
-        let recorded = state
-            .copilot_trusted_files
-            .lock()
-            .unwrap()
-            .get("estimators/mine.py")
-            .cloned()
-            .unwrap();
-        assert!(recorded.starts_with("authored:"), "{recorded}");
-        assert!(
-            needs_approval("train_ml_model", &args, &state, &paths),
-            "authored is not approved"
-        );
-
-        // The user approved this run: the content is trusted.
-        trust_estimator(&state, &args, &paths);
-        assert!(!needs_approval("train_ml_model", &args, &state, &paths));
-        // Saving the same content again does not undo an approval.
-        note_estimator_authored(&state, "mine.py", test_support::ESTIMATOR);
-        assert!(!needs_approval("train_ml_model", &args, &state, &paths));
-
-        // Any edit asks again.
-        let edited = "def make_estimator(params):\n    return 1\n";
-        test_support::write_estimator(&paths, "mine.py", edited);
-        assert!(
-            needs_approval("train_ml_model", &args, &state, &paths),
-            "edited content is a new file"
-        );
-        note_estimator_authored(&state, "mine.py", edited);
-        assert!(needs_approval("train_ml_model", &args, &state, &paths));
-
-        // Other algorithms never involve the estimator check.
-        assert!(!needs_approval(
-            "train_ml_model",
-            &json!({"algorithm": "random_forest", "dataset": "d"}),
-            &state,
-            &paths
-        ));
-        // Forgetting (the file was deleted) removes the approval.
-        trust_estimator(&state, &args, &paths);
-        forget_estimator(&state, "mine.py");
-        assert!(needs_approval("train_ml_model", &args, &state, &paths));
-    }
-
-    #[tokio::test]
-    async fn the_approval_key_and_card_follow_the_file_content() {
-        let (state, paths) = test_support::state("custom-key").await;
-        let _ = &state;
-        let args = json!({"algorithm": "custom", "dataset": "d", "estimator_file": "mine.py"});
-        assert_eq!(
-            approval_key_suffix("train_ml_model", &args, &paths),
-            "#estimator=missing"
-        );
-        assert!(estimator_card_note("train_ml_model", &args, &paths).contains("not found"));
-        test_support::write_estimator(&paths, "mine.py", test_support::ESTIMATOR);
-        let first = approval_key_suffix("train_ml_model", &args, &paths);
-        assert!(first.starts_with("#estimator=") && !first.ends_with("missing"));
-        let card = estimator_card_note("train_ml_model", &args, &paths);
-        assert!(
-            card.contains(&content_hash(test_support::ESTIMATOR))
-                && card.contains("make_estimator")
-                && card.contains("runs on your machine"),
-            "{card}"
-        );
-        test_support::write_estimator(
-            &paths,
-            "mine.py",
-            "def make_estimator(params):\n    return 2\n",
-        );
-        assert_ne!(
-            first,
-            approval_key_suffix("train_ml_model", &args, &paths),
-            "an edit must invalidate an earlier approval"
-        );
-        // Other calls are untouched.
-        let plain = json!({"algorithm": "random_forest"});
-        assert_eq!(approval_key_suffix("train_ml_model", &plain, &paths), "");
-        assert_eq!(estimator_card_note("train_ml_model", &plain, &paths), "");
-        assert_eq!(approval_key_suffix("place_order", &args, &paths), "");
     }
 }

@@ -544,10 +544,21 @@ export interface ToolCallTraceDto {
   artifact?: { kind: 'strategy' | 'model' | 'dataset' | 'automation'; id: string } | null;
 }
 
+/** One piece of Python on an approval card, in full. */
+export interface ApprovalCodeDto {
+  label: string;
+  text: string;
+  lines: number;
+}
+
 export interface PendingApprovalDto {
   key: string;
   name: string;
   detail: string;
+  /** The code the approval covers. Absent for a call that runs none. */
+  code?: ApprovalCodeDto[];
+  /** Set for a request to run code: how long it may be answered. */
+  expires_in_secs?: number;
 }
 
 export interface CopilotReplyDto {

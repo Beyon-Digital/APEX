@@ -15,7 +15,7 @@ use super::{
 };
 use crate::dto::{
     BuildDatasetRequestDto, DatasetInfoDto, MLTrainingResultDto, ModelDetailDto, NotebookCellDto,
-    NotebookDocumentDto, NotebookRunRequestDto, RecipeDto, RecipeModelDto,
+    NotebookDocumentDto, RecipeDto, RecipeModelDto,
 };
 use crate::state::AppState;
 use serde_json::{json, Value};
@@ -176,7 +176,7 @@ pub fn schemas() -> Vec<Value> {
         ),
         tool(
             "run_notebook_cell",
-            "Run one code cell of a notebook (executes its Python) and return stdout/stderr. Use read_notebook for cell ids.",
+            "Run one code cell of a notebook, after the cells above it, and return stdout/stderr. It runs Python, so the user reads the code and approves every run; it can import only apex_sdk and installed packages, not other files in the app folder. Use read_notebook for cell ids.",
             json!({"type": "object", "properties": {
                 "path": {"type": "string"},
                 "cell_id": {"type": "string"}},
@@ -254,8 +254,7 @@ pub fn schemas() -> Vec<Value> {
         ),
         tool(
             "list_estimator_files",
-            "Custom estimator files (estimators/<name>.py): name, size, hash, last change and whether the user has approved this exact content for \
-             training. Pass `name` to also read one file's source.",
+            "Custom estimator files (estimators/<name>.py): name, size, hash and last change. Pass `name` to also read one file's source.",
             json!({"type": "object", "properties": {
                 "name": {"type": "string", "description": "e.g. centroid.py; include to read the source"}}}),
         ),
@@ -263,7 +262,7 @@ pub fn schemas() -> Vec<Value> {
             "save_estimator_file",
             "Create or replace a custom estimator file estimators/<name>.py. It must define make_estimator(params: dict) returning a scikit-learn style \
              classifier (fit, predict, optionally predict_proba). Training with it (algorithm `custom`, estimator_file <name>) runs this Python on the user's \
-             machine and needs the user's approval unless they already approved this exact content.",
+             machine, and the user reads and approves it every time.",
             json!({"type": "object", "properties": {
                 "name": {"type": "string", "description": "[a-z][a-z0-9_]{0,40}.py"},
                 "content": {"type": "string", "description": "Python source, max 200 KB"}},
@@ -667,7 +666,7 @@ pub async fn exec(name: &str, args: &Value, state: &AppState) -> Option<Result<V
         "list_notebooks" => list_notebooks(state).await,
         "read_notebook" => read_notebook(args, state).await,
         "write_notebook" => write_notebook(args, state).await,
-        "run_notebook_cell" => run_cell(args, state).await,
+        "run_notebook_cell" => Err(super::copilot_python::NEEDS_APPROVAL.into()),
         _ => return None,
     })
 }
@@ -899,6 +898,9 @@ async fn write_notebook(args: &Value, state: &AppState) -> Result<Value, String>
         .filter(|s| !s.is_empty())
         .unwrap_or("Research Notebook")
         .to_string();
+    // The Copilot writes nowhere through a link.
+    let paths = runtime_paths(state)?;
+    notebook::refuse_links(&paths, &path)?;
     let saved = notebook::save_notebook(
         NotebookDocumentDto {
             title,
@@ -914,26 +916,14 @@ async fn write_notebook(args: &Value, state: &AppState) -> Result<Value, String>
     )
 }
 
-async fn run_cell(args: &Value, state: &AppState) -> Result<Value, String> {
-    let path = req_str(args, "path")?.to_string();
-    let cell_id = req_str(args, "cell_id")?.to_string();
-    let doc = notebook::load_notebook(path.clone(), runtime_paths(state)?).await?;
-    if !doc
-        .cells
-        .iter()
-        .any(|c| c.id == cell_id && c.kind == "code")
-    {
-        return Err(format!("no code cell `{cell_id}` in {path}"));
-    }
-    let run = notebook::run_notebook_cell(
-        NotebookRunRequestDto {
-            path,
-            cells: doc.cells,
-            cell_id,
-        },
-        runtime_paths(state)?,
-    )
-    .await?;
+/// Run the notebook script the user approved.
+pub(super) async fn run_approved_cell(
+    cell_id: &str,
+    script: &str,
+    paths: &RuntimePaths,
+) -> Result<Value, String> {
+    let run =
+        notebook::execute_script(paths, cell_id, script, notebook::Imports::ShippedOnly).await?;
     let mut out = to_value(&run)?;
     for key in ["stdout", "stderr"] {
         if let Some(text) = out.get(key).and_then(|v| v.as_str()).map(String::from) {
@@ -1239,7 +1229,7 @@ pub async fn exec_ml(
         "list_symbol_data" => list_symbol_data(args, state).await,
         "fetch_symbol_history" => fetch_history(args, state).await,
         "list_algorithms" => list_algorithms(paths).await,
-        "list_estimator_files" => list_estimators(args, state, paths),
+        "list_estimator_files" => list_estimators(args, paths),
         "save_estimator_file" => save_estimator(args, state, paths),
         "delete_estimator_file" => delete_estimator(args, state, paths),
         "list_recipes" => {
@@ -1456,13 +1446,13 @@ async fn list_algorithms(paths: &RuntimePaths) -> Result<Value, String> {
     Ok(algorithm_summary(&algorithms))
 }
 
-fn list_estimators(args: &Value, state: &AppState, paths: &RuntimePaths) -> Result<Value, String> {
+fn list_estimators(args: &Value, paths: &RuntimePaths) -> Result<Value, String> {
     let root = paths.work_root();
     let files = ml_estimators::list_files(root);
     let summary = |f: &crate::dto::EstimatorFileDto| {
         json!({
             "name": f.name, "bytes": f.content.len(), "hash": copilot_tools::content_hash(&f.content),
-            "updated_at": f.updated_at, "approved_for_training": !ml_estimators::needs_approval(state, root, &f.name),
+            "updated_at": f.updated_at,
         })
     };
     if let Some(name) = args
@@ -1499,18 +1489,15 @@ fn save_estimator(args: &Value, state: &AppState, paths: &RuntimePaths) -> Resul
         .and_then(|v| v.as_str())
         .ok_or("missing `content`")?;
     let saved = ml_estimators::save_inner(state, paths.work_root(), name, content, "copilot")?;
-    copilot_tools::note_estimator_authored(state, &saved.name, content);
     Ok(json!({
         "name": saved.name, "saved": true, "hash": copilot_tools::content_hash(content),
-        "approved_for_training": false,
-        "note": "Training with algorithm `custom` and this estimator_file will ask the user to approve this exact content.",
+        "note": "Every training with algorithm `custom` and this estimator_file asks the user to read and approve the code.",
     }))
 }
 
 fn delete_estimator(args: &Value, state: &AppState, paths: &RuntimePaths) -> Result<Value, String> {
     let name = req_str(args, "name")?;
     if ml_estimators::delete_inner(state, paths.work_root(), name, "copilot")? {
-        copilot_tools::forget_estimator(state, name);
         Ok(json!({"deleted": name}))
     } else {
         Err(format!(

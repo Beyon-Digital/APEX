@@ -7,7 +7,7 @@ import { CopilotSessionList } from './CopilotSessionList';
 const MODES: { id: CopilotMode; label: string; description: string }[] = [
   { id: 'ask', label: 'Ask', description: 'Read-only: answers from data, changes nothing' },
   { id: 'review', label: 'Review', description: 'Asks before each change' },
-  { id: 'agent', label: 'Agent', description: 'Acts on its own; live-broker actions still ask you. Runs as Review while the config requires approval' },
+  { id: 'agent', label: 'Agent', description: 'Acts on its own; running Python and live-broker actions still ask you. Runs as Review while the config requires approval' },
 ];
 
 const ModeSwitch: React.FC = () => {
