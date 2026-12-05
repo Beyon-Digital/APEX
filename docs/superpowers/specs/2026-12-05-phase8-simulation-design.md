@@ -81,9 +81,11 @@ Chosen per instrument; data of the wrong kind for the model is refused. Orders r
 **Level 2 queue position.** `apex_md::L2Book` per instrument, fed by `MdEvent`s.
 
 * A market or marketable limit order walks the opposite side as it stands, level by level, and does not take the same liquidity twice before the level changes. The recorded book is not altered, so our orders have no market impact.
-* A resting limit order joins behind the quantity shown at its price. Trades at that price by the opposite aggressor consume the quantity ahead, then fill it. A trade strictly through its price fills it up to the trade's size. The opposite best crossing strictly through fills it.
+* A resting limit order joins behind the quantity shown at its price. Trades at that price by the opposite aggressor consume the quantity ahead, then fill it. A trade strictly through its price fills it up to the trade's size. An opposite side that comes strictly through its price fills it, up to the size offered there.
 * Cancellations are assumed to be behind us: the quantity ahead falls only through trades, or when the level becomes smaller than it. This is the pessimistic bound.
+* A feed must give a print before the book change it causes. The other order would count the same volume twice and bring our turn nearer than it was.
 * While a book has a sequence gap nothing executes against it, and quantity ahead is capped again when it resynchronises. Trades with no known aggressor at our price do not advance the queue.
+* A stop triggered by a print goes to the book from the next event.
 
 ## Latency
 

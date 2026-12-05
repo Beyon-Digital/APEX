@@ -3,10 +3,13 @@
 
 mod bars;
 mod ledger;
+mod queue;
+mod tick;
 
 use crate::fees::OrderFills;
 use crate::num;
-use crate::{FeeBook, InstrumentSpec, Liquidity, SimError, Time};
+use crate::{FeeBook, FillModel, InstrumentSpec, Liquidity, SimError, Time};
+use apex_md::{L2Book, Level};
 use apex_model::{ClientOrderId, Notional, OrderEvent, Px, Qty, TradeId, VenueOrderId};
 use apex_oms::{FillReport, NewOrder, OrderKind, Side, Venue, VenueError, VenueOrder, VenueState};
 use async_trait::async_trait;
@@ -89,6 +92,10 @@ pub(crate) struct Order {
     pub fresh: bool,
     /// A stop whose trigger has been reached.
     pub triggered: bool,
+    /// Level 2: a limit that has taken what it could and waits in the queue at its price.
+    pub resting: bool,
+    /// Level 2: contracts still ahead of it there.
+    pub ahead: Option<Qty>,
     /// What charges are worked out on.
     pub done: OrderFills,
     pub fills: Vec<FillReport>,
@@ -131,6 +138,19 @@ pub(crate) struct Market {
     pub mark: Option<Px>,
     /// Contracts this bar can still give, where volume is limited.
     pub budget: Option<Qty>,
+    /// Whether any trade, and any quote, has been seen.
+    pub traded: bool,
+    pub quoted: bool,
+    pub book: L2Book,
+    /// Contracts our orders have had from a level (bid side or not, price) since the venue last
+    /// stated it.
+    pub taken: BTreeMap<(bool, Px), Qty>,
+}
+
+/// Halfway between the best prices, when there are both.
+pub(crate) fn middle(bid: Option<Level>, ask: Option<Level>) -> Option<Px> {
+    let sum = bid?.price.raw().checked_add(ask?.price.raw())?;
+    Some(Px::from_raw(sum / 2))
 }
 
 pub(crate) struct Exchange {
@@ -287,6 +307,8 @@ impl Exchange {
             eligible_from: self.now,
             fresh: true,
             triggered: false,
+            resting: false,
+            ahead: None,
             done: OrderFills::default(),
             fills: Vec::new(),
         });
@@ -347,8 +369,33 @@ impl Exchange {
         let order = &mut self.orders[index];
         order.status = Status::Working;
         order.eligible_from = now;
+        let instrument = order.instrument;
         self.open.insert(index);
+        // A book is there to be taken the moment an order arrives; other data has to happen.
+        if self.specs[instrument].fill == FillModel::QueuePosition {
+            self.work(index)?;
+        }
         Ok(())
+    }
+
+    /// Fill an order with up to `left` contracts, in whole lots, and take them off `left`.
+    pub fn fill_from(
+        &mut self,
+        index: usize,
+        left: &mut Qty,
+        price: Px,
+        liquidity: Liquidity,
+    ) -> Result<(), SimError> {
+        let order = &self.orders[index];
+        let mut size = order.remaining.min(*left);
+        if let Some(lot) = self.specs[order.instrument].lot_size {
+            size = whole(size, lot);
+        }
+        if !size.is_positive() {
+            return Ok(());
+        }
+        *left = left.checked_sub(size).ok_or(SimError::Arithmetic)?;
+        self.fill(index, size, price, liquidity)
     }
 
     pub fn cancel(&mut self, index: usize) {

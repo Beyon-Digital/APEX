@@ -352,8 +352,10 @@ impl<'a> Engine<'a> {
                     exchange.day = self.config.calendar.date_of(now);
                     done?;
                 }
+                Data::Trade { price, qty, .. } => exchange.print(event.instrument, *price, *qty)?,
+                Data::Quote(quote) => exchange.quote(event.instrument, quote)?,
+                Data::Book(update) => exchange.depth(event.instrument, update)?,
                 Data::Funding { rate } => exchange.funding(event.instrument, *rate)?,
-                Data::Trade { .. } | Data::Quote(_) | Data::Book(_) => {}
             }
         }
         let latency = self.config.latency;

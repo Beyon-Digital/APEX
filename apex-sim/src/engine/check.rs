@@ -146,7 +146,13 @@ fn event(config: &SimConfig, spec: &InstrumentSpec, event: &Event) -> Result<(),
                 return Err("a quote has positive prices and no negative size");
             }
         }
-        (Data::Book(_), FillModel::QueuePosition) => {}
+        (Data::Book(update), FillModel::QueuePosition) => {
+            let priced = update.price().is_none_or(|price| price.is_positive());
+            let sized = update.qty().is_none_or(|qty| !qty.is_negative());
+            if !priced || !sized {
+                return Err("a book event has positive prices and no negative size");
+            }
+        }
         (Data::Funding { .. }, _) => {
             if spec.key.kind() != InstrumentKind::Perpetual {
                 return Err("only a perpetual pays funding");
