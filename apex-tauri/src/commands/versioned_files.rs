@@ -235,10 +235,12 @@ pub(crate) fn rename(
     }
     match ledger.head(kind, to_id) {
         Some(head) if !head.is_tombstone() => return Err(format!("{to_id} already exists")),
-        Some(head) if ledger::renamed_to(&head).is_none() => return Err(format!(
+        Some(head) if ledger::renamed_to(&head).is_none() => {
+            return Err(format!(
             "A deleted {} called {to_id} still has its history. Restore it, or choose another name",
             kind.as_str()
-        )),
+        ))
+        }
         _ => {}
     }
     ledger::reconcile_file(ledger, kind, from_id, from)?;
