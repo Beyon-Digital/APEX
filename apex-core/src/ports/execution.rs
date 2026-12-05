@@ -109,6 +109,11 @@ pub trait ExecutionPort: Send + Sync {
             self.broker_id()
         ))
     }
+    /// The position an order lands in: the margin product and exchange the broker books it
+    /// under. `None` for brokers without them.
+    fn opens_in(&self, _order: &NewOrderRequest) -> Option<BrokerOrderParams> {
+        None
+    }
     /// Whether two symbols name the same instrument at this broker.
     fn same_instrument(&self, a: &str, b: &str) -> bool {
         a == b

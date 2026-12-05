@@ -11,6 +11,8 @@ mod order_audit;
 mod quote_batches;
 mod shadow;
 mod state;
+#[cfg(test)]
+mod test_kite;
 mod tracing_setup;
 mod validation;
 mod vault;

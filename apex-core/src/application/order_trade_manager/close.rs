@@ -31,6 +31,12 @@ impl PlannedClose<'_> {
         &self.order
     }
 
+    /// Name who is closing, in place of the plain close tag.
+    pub fn tagged(mut self, tag: &str) -> Self {
+        self.order.tag = Some(tag.to_string());
+        self
+    }
+
     /// What the broker held in the position when it was read.
     pub fn held(&self) -> f64 {
         self.held
@@ -79,6 +85,44 @@ impl OrderTradeManager {
             .map(signed)
             .filter(|quantity| quantity.is_finite())
             .sum()
+    }
+
+    /// Whether two symbols name the same instrument at a broker.
+    pub fn same_instrument(&self, broker_id: &str, a: &str, b: &str) -> bool {
+        self.adapter(broker_id)
+            .map_or(a == b, |adapter| adapter.same_instrument(a, b))
+    }
+
+    /// Whether APEX knows of an order in `symbol` that is still working at a broker, or may be.
+    pub fn has_working_order(&self, broker_id: &str, symbol: &str) -> bool {
+        self.open_orders.iter().any(|order| {
+            order.broker_id == broker_id
+                && !is_final(&order.status)
+                && self.same_instrument(broker_id, &order.symbol.0, symbol)
+        })
+    }
+
+    /// The position an order would land in at a broker.
+    pub fn position_row(
+        &self,
+        broker_id: &str,
+        order: &NewOrderRequest,
+    ) -> Result<Option<BrokerOrderParams>> {
+        Ok(self.adapter(broker_id)?.opens_in(order))
+    }
+
+    /// An order as the broker has it now. A live order APEX is tracking is brought up to date.
+    pub async fn order_report(&self, broker_id: &str, order_id: &OrderId) -> Result<Order> {
+        let mut order = self.adapter(broker_id)?.get_order_status(order_id).await?;
+        order.broker_id = broker_id.to_string();
+        if broker_id != "paper"
+            && self
+                .open_orders
+                .contains_key(&order_key(broker_id, &order_id.0))
+        {
+            self.apply_broker_order_update(order.clone()).await;
+        }
+        Ok(order)
     }
 
     /// APEX's own orders that could be closing a position: those working or of unknown outcome,

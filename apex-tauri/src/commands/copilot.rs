@@ -11,7 +11,7 @@ use crate::state::AppState;
 use crate::validation;
 use apex_core::application::quant as q;
 use apex_core::domain::models::{
-    NewOrderRequest, OrderId, OrderQuery, OrderSide, OrderType, Symbol, Timeframe,
+    NewOrderRequest, OrderId, OrderQuery, OrderSide, OrderType, PositionClose, Symbol, Timeframe,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -69,6 +69,7 @@ pub struct CopilotReply {
 /// the exact call (name + canonical args).
 pub(super) const WRITE_TOOLS: &[&str] = &[
     "place_order",
+    "close_position",
     "cancel_order",
     "create_automation",
     "set_automation_enabled",
@@ -486,7 +487,7 @@ fn tool_schemas() -> Value {
             "type": "object", "properties": {
                 "symbol": {"type": "string"},
                 "limit": {"type": "integer", "default": 25} } })),
-        ("place_order", "Place an order via the risk-gated order manager. Defaults to the paper broker — live brokers are refused unless [automations] allow_live_trading = true", json!({
+        ("place_order", "Place an order via the risk-gated order manager. Defaults to the paper broker — live brokers are refused unless [automations] allow_live_trading = true. A live order on the other side of an open position is refused: exit or reduce a position with close_position", json!({
             "type": "object", "properties": {
                 "symbol": {"type": "string"},
                 "side": {"type": "string", "enum": ["buy", "sell"]},
@@ -495,6 +496,15 @@ fn tool_schemas() -> Value {
                 "price": {"type": "number"},
                 "stop_price": {"type": "number"},
                 "broker_id": {"type": "string", "default": "paper"} },
+            "required": ["symbol", "side", "quantity"] })),
+        ("close_position", "Close all or part of one open position with a market order that can only reduce it. Name the row exactly as get_positions lists it: each product is a position of its own. Live brokers need symbol, side, product and exchange, and [automations] allow_live_trading = true", json!({
+            "type": "object", "properties": {
+                "symbol": {"type": "string"},
+                "side": {"type": "string", "enum": ["long", "short"], "description": "the side of the position being closed, not of the order"},
+                "quantity": {"type": "number"},
+                "broker_id": {"type": "string", "default": "paper"},
+                "product": {"type": "string", "description": "the row's product, e.g. CNC, MIS or NRML; leave out on paper"},
+                "exchange": {"type": "string", "description": "the row's exchange, e.g. NSE; leave out on paper"} },
             "required": ["symbol", "side", "quantity"] })),
         ("cancel_order", "Cancel a resting order", json!({
             "type": "object", "properties": {
@@ -1082,6 +1092,7 @@ async fn exec_tool(
             Ok(
                 json!({"count": positions.len(), "positions": positions.iter().map(|p| {
                 json!({"symbol": p.symbol.0, "broker_id": p.broker_id, "product": p.product,
+                       "exchange": p.exchange,
                        "side": format!("{:?}", p.side), "quantity": p.quantity,
                        "avg_price": p.avg_price, "pnl": p.pnl, "pnl_pct": p.pnl_pct})
             }).collect::<Vec<_>>()}),
@@ -1177,27 +1188,89 @@ async fn exec_tool(
                         format!("Could not subscribe to market data for paper order: {e}")
                     })?;
             }
+            let order = NewOrderRequest {
+                symbol: Symbol(symbol.clone()),
+                side,
+                order_type,
+                quantity,
+                price: args.get("price").and_then(|v| v.as_f64()),
+                stop_price: args.get("stop_price").and_then(|v| v.as_f64()),
+                tag: Some("copilot".into()),
+                broker_params: None,
+            };
+            // The audit trail ties this order to the Copilot turn that produced it.
+            let source = crate::order_audit::copilot_source(&copilot_tools::current_turn(state));
+            // This order goes out in the default product: it must not stand in for an exit.
+            state
+                .refuse_a_possible_exit(&order, &broker_id, source.clone())
+                .await?;
             let id = state
                 .guarded_submit_with(
-                    NewOrderRequest {
-                        symbol: Symbol(symbol.clone()),
-                        side,
-                        order_type,
-                        quantity,
-                        price: args.get("price").and_then(|v| v.as_f64()),
-                        stop_price: args.get("stop_price").and_then(|v| v.as_f64()),
-                        tag: Some("copilot".into()),
-                        broker_params: None,
-                    },
+                    order,
                     &broker_id,
                     crate::state::LiveAuth::Unattended,
-                    // The audit trail ties this order to the Copilot turn that produced it.
-                    Some(crate::order_audit::copilot_source(
-                        &copilot_tools::current_turn(state),
-                    )),
+                    Some(source),
                 )
                 .await?;
             Ok(json!({"order_id": id.0, "symbol": symbol, "broker_id": broker_id}))
+        }
+        "close_position" => {
+            let symbol = arg_str(args, "symbol")?.to_uppercase();
+            let side = match arg_str(args, "side")?.to_lowercase().as_str() {
+                "long" => OrderSide::Buy,
+                "short" => OrderSide::Sell,
+                other => {
+                    return Err(format!(
+                        "invalid side `{other}`: give the side of the position, long or short"
+                    ))
+                }
+            };
+            let quantity = args
+                .get("quantity")
+                .and_then(|v| v.as_f64())
+                .ok_or("missing `quantity`")?;
+            validation::validate_symbol(&symbol)?;
+            validation::validate_quantity(quantity)?;
+            let broker_id = args
+                .get("broker_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("paper")
+                .to_string();
+            automation::check_broker_allowed(state, &broker_id)?;
+            let named = |key: &str| -> Result<Option<String>, String> {
+                let Some(value) = args.get(key).and_then(|v| v.as_str()) else {
+                    return Ok(None);
+                };
+                validation::validate_string_length(value, key)?;
+                let value = value.trim().to_uppercase();
+                Ok((!value.is_empty()).then_some(value))
+            };
+            let (product, exchange) = (named("product")?, named("exchange")?);
+            if broker_id == "paper" {
+                // A paper market order fills against the latest quote.
+                state.ensure_quote(&symbol).await?;
+            } else if product.is_none() || exchange.is_none() {
+                return Err(format!(
+                    "name the product and exchange of the position to close; nothing was sent. {}",
+                    state.describe_rows(&broker_id, &symbol).await?
+                ));
+            }
+            let close = PositionClose {
+                symbol: Symbol(symbol.clone()),
+                exchange,
+                product: product.clone(),
+                side,
+                quantity,
+            };
+            let source = crate::order_audit::copilot_source(&copilot_tools::current_turn(state));
+            let id = state
+                .unattended_close(close, &broker_id, source, "copilot", 0.0)
+                .await
+                .map_err(crate::state::SendFailure::into_message)?;
+            Ok(
+                json!({"order_id": id.0, "symbol": symbol, "broker_id": broker_id,
+                      "product": product, "closing": quantity}),
+            )
         }
         "cancel_order" => {
             let order_id = arg_str(args, "order_id")?;
@@ -1777,6 +1850,9 @@ pub async fn copilot_chat(
         })
         .await
 }
+
+#[cfg(test)]
+mod closing_tests;
 
 #[cfg(test)]
 mod mode_reply_tests {

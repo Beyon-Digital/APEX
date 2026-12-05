@@ -4,6 +4,7 @@ pub mod backtest_engine;
 pub mod circuit_breaker;
 pub mod data_quality;
 pub mod graph_engine;
+pub mod holding;
 pub mod indicators;
 pub mod market_data_aggregator;
 pub mod metrics;

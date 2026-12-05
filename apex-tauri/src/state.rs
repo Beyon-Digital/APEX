@@ -41,6 +41,28 @@ use apex_core::ports::audit::OrderAuditEvent;
 use apex_core::ports::execution::OutcomeUnknown;
 
 mod close;
+mod owned;
+pub(crate) use owned::Standing;
+
+/// Why an order sent through the guard did not simply succeed.
+#[derive(Debug)]
+pub enum SendFailure {
+    /// Nothing reached the broker.
+    NotSent(String),
+    /// Something may have: the outcome is unknown, or the order was cancelled after it arrived.
+    MaybeSent {
+        order_id: Option<apex_core::domain::models::OrderId>,
+        reason: String,
+    },
+}
+
+impl SendFailure {
+    pub fn into_message(self) -> String {
+        match self {
+            Self::NotSent(reason) | Self::MaybeSent { reason, .. } => reason,
+        }
+    }
+}
 
 /// How a live order was authorised.
 pub enum LiveAuth<'a> {
@@ -108,6 +130,11 @@ pub struct AppState {
     pub shadow: Arc<Shadow>,
     market_data_feed: String,
     pub started_at: Instant,
+    /// Tells this run of the app from earlier ones.
+    pub run_id: String,
+    /// What each running strategy session opened, keyed by `strategy:<path>`.
+    pub session_holdings:
+        std::sync::Mutex<HashMap<String, apex_core::application::holding::Holding>>,
 }
 
 struct StorageBootstrap {
@@ -522,6 +549,8 @@ impl AppState {
             shadow,
             market_data_feed,
             started_at: Instant::now(),
+            run_id: uuid::Uuid::new_v4().to_string(),
+            session_holdings: Default::default(),
         })
     }
 
@@ -735,18 +764,32 @@ impl AppState {
         auth: LiveAuth<'_>,
         source: Option<OrderSource>,
     ) -> std::result::Result<apex_core::domain::models::OrderId, String> {
+        self.send_order(order, broker_id, auth, source)
+            .await
+            .map_err(SendFailure::into_message)
+    }
+
+    /// [`guarded_submit_with`](Self::guarded_submit_with) for a caller that has to know whether
+    /// anything may have reached the broker.
+    pub(crate) async fn send_order(
+        &self,
+        order: apex_core::domain::models::NewOrderRequest,
+        broker_id: &str,
+        auth: LiveAuth<'_>,
+        source: Option<OrderSource>,
+    ) -> std::result::Result<apex_core::domain::models::OrderId, SendFailure> {
         let ctx = self.order_audit_context(&order, broker_id, &auth, source);
         if broker_id == "paper" {
             return self
                 .otm
                 .submit_order_with(order, broker_id, ctx)
                 .await
-                .map_err(|e| e.to_string());
+                .map_err(|e| SendFailure::NotSent(e.to_string()));
         }
         if let Some(reason) = live_block_reason(broker_id) {
             self.otm
                 .audit_refused_order(&order, broker_id, &ctx, "experimental_adapter", reason);
-            return Err(reason.to_string());
+            return Err(SendFailure::NotSent(reason.to_string()));
         }
         // The live guard's refusals (not armed, over the cap, unconfirmed, daily limit) come before
         // the order manager sees the order, so they are recorded here: an attempted live trade
@@ -767,7 +810,7 @@ impl AppState {
             Err(reason) => {
                 self.otm
                     .audit_refused_order(&order, broker_id, &ctx, "live_guard", &reason);
-                return Err(reason);
+                return Err(SendFailure::NotSent(reason));
             }
         };
         let sent = self.otm.submit_order_with(order, broker_id, ctx).await;
@@ -781,7 +824,7 @@ impl AppState {
         sent: Result<apex_core::domain::models::OrderId>,
         slot: OrderSlot<'_>,
         broker_id: &str,
-    ) -> std::result::Result<apex_core::domain::models::OrderId, String> {
+    ) -> std::result::Result<apex_core::domain::models::OrderId, SendFailure> {
         match sent {
             Ok(id) => {
                 // The order was past the checks when the user pulled the plug (kill
@@ -792,19 +835,24 @@ impl AppState {
                         Some(OrderSource::new("live_guard", "disarmed_during_placement")),
                     );
                     let _ = self.otm.cancel_order_with(&id, broker_id, guard).await;
-                    return Err(
-                        "Live trading was disarmed while this order was being placed; it was cancelled."
+                    return Err(SendFailure::MaybeSent {
+                        order_id: Some(id),
+                        reason: "Live trading was disarmed while this order was being placed; it was cancelled."
                             .to_string(),
-                    );
+                    });
                 }
                 Ok(id)
             }
             Err(error) => {
                 // An order that may be live keeps its place in the day's budget.
-                if error.downcast_ref::<OutcomeUnknown>().is_none() {
-                    slot.refund();
+                if error.downcast_ref::<OutcomeUnknown>().is_some() {
+                    return Err(SendFailure::MaybeSent {
+                        order_id: None,
+                        reason: error.to_string(),
+                    });
                 }
-                Err(error.to_string())
+                slot.refund();
+                Err(SendFailure::NotSent(error.to_string()))
             }
         }
     }
