@@ -56,10 +56,11 @@ builds.
 
 ## Behaviour change to know about
 
-A release build made on a developer's machine used that checkout's `config/`, `data/`, `models/` and
-`strategies/`. It now uses the OS app folders, like any installed build, and starts empty. To keep
-the old state, quit the app and copy those folders across, `data/` included: it holds the audit
-ledger and the risk halt state.
+A release build made on a developer's machine used that checkout's files. It now uses the OS app
+folders, like any installed build, and starts empty. To keep the old state, quit the app and copy
+`config/apex.toml`, `data/`, `models/`, `strategies/`, `notebooks/`, `estimators/` and
+`algorithms/` across. `data/` matters most: it holds the credential vault, the audit ledger and the
+risk halt state.
 
 ## Deferred, and why
 
