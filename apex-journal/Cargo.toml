@@ -1,0 +1,19 @@
+[package]
+name = "apex-journal"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+# Ed25519 signing and the system random source. Already in the lock file through rustls.
+ring = "0.17"
+# Only the oneshot channel callers await a commit on.
+tokio = { version = "1", default-features = false, features = ["sync"] }
+
+[dev-dependencies]
+apex-model = { path = "../apex-model" }
+tokio = { workspace = true }
