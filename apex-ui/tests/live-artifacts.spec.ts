@@ -32,6 +32,12 @@ async function typeInEditor(page: Page, text: string) {
 
 const lines = (page: Page) => page.getByTestId('strategy-editor').locator('.view-lines');
 
+/** The editor renders only the lines on screen, so bring the end of the file back before reading it. */
+async function showEnd(page: Page) {
+  await lines(page).click();
+  await page.keyboard.press('ControlOrMeta+End');
+}
+
 test.describe('Strategy IDE follows the Copilot', () => {
   test('a new file appears without reload, carries a Copilot badge, and the badge clears when opened', async ({ page }) => {
     await openIde(page);
@@ -65,16 +71,19 @@ test.describe('Strategy IDE follows the Copilot', () => {
     const banner = page.getByTestId('copilot-changed-banner');
     await expect(banner).toBeVisible({ timeout: 3000 });
     await expect(banner).toContainText('Changed by Copilot');
+    await showEnd(page);
     await expect(lines(page)).toContainText('my unsaved edit');
     await expect(lines(page)).not.toContainText('rewritten by copilot');
 
     await page.getByTestId('copilot-changed-keep').click();
     await expect(banner).toHaveCount(0);
+    await showEnd(page);
     await expect(lines(page)).toContainText('my unsaved edit');
 
     // Another change from the Copilot raises the banner again; this time take theirs.
     await copilot(page, 'writeStrategyAsCopilot', 'my_strategy.py', '# second rewrite\n');
     await expect(banner).toBeVisible({ timeout: 3000 });
+    await showEnd(page);
     await expect(lines(page)).toContainText('my unsaved edit');
     await page.getByTestId('copilot-changed-reload').click();
     await expect(banner).toHaveCount(0);
