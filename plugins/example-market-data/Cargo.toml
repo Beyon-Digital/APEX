@@ -1,0 +1,16 @@
+[package]
+name = "apex-plugin-example-md"
+version = "0.1.0"
+edition = "2021"
+description = "Example APEX market data plugin for an invented demo exchange"
+
+[lib]
+# `cdylib` is the plugin; `rlib` lets its logic be tested and measured natively.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = { version = "0.51", default-features = false, features = ["macros", "realloc"] }

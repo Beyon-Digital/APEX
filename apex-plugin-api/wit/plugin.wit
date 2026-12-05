@@ -1,0 +1,223 @@
+// The APEX plugin contract. The version here is the host API version a manifest names in `api`.
+//
+// A plugin gets no WASI: no files, sockets, environment or random source. Everything it can do to
+// the outside world is one of the imports below.
+package apex:plugin@0.1.0;
+
+/// Requests the host makes for a plugin, subject to its permissions.
+interface http {
+    /// There is no way to express a request that writes: no plugin can place an order.
+    enum method {
+        get,
+        head,
+    }
+
+    record header {
+        name: string,
+        value: string,
+    }
+
+    /// A piece of a value the host builds around a secret.
+    variant part {
+        literal(string),
+        /// A field of the directive's credential.
+        secret(string),
+    }
+
+    /// A piece of a message to be hashed or signed.
+    variant message-part {
+        literal(string),
+        secret(string),
+        /// The request method, upper case.
+        method,
+        /// The path of the URL as sent.
+        path,
+        /// The query string as it stands when the directive is applied.
+        query,
+    }
+
+    variant placement {
+        header(string),
+        query(string),
+    }
+
+    enum digest {
+        sha256,
+        hmac-sha256,
+    }
+
+    enum encoding {
+        hex,
+        base64,
+    }
+
+    enum key-encoding {
+        raw,
+        base64,
+    }
+
+    record inject {
+        /// The name of a credential declared in the manifest.
+        credential: string,
+        value: list<part>,
+        into: placement,
+    }
+
+    record sign {
+        credential: string,
+        algorithm: digest,
+        /// The field holding the key: required for hmac-sha256, absent for sha256.
+        key: option<string>,
+        key-encoding: key-encoding,
+        message: list<message-part>,
+        output: encoding,
+        into: placement,
+    }
+
+    /// Where the host is to put a secret. The plugin never sees the value.
+    variant auth {
+        inject(inject),
+        sign(sign),
+    }
+
+    record request {
+        method: method,
+        url: string,
+        headers: list<header>,
+        /// Applied in order, so a signature covers what was added before it.
+        auth: list<auth>,
+    }
+
+    record response {
+        status: u16,
+        headers: list<header>,
+        body: list<u8>,
+    }
+
+    variant error {
+        /// Not allowed by the permissions, or never allowed.
+        denied(string),
+        invalid-request(string),
+        credential(string),
+        limit(string),
+        timeout,
+        transport(string),
+    }
+
+    send: func(request: request) -> result<response, error>;
+}
+
+interface credentials {
+    /// The handles that are granted and filled in. Never any value.
+    available: func() -> list<string>;
+}
+
+interface log {
+    enum level {
+        debug,
+        info,
+        warn,
+        error,
+    }
+
+    write: func(level: level, message: string);
+}
+
+interface clock {
+    /// Milliseconds since the Unix epoch.
+    now-ms: func() -> u64;
+}
+
+/// What a market data plugin offers the host.
+interface market-data {
+    /// value = mantissa / 10^scale, with scale at most 12.
+    record decimal {
+        mantissa: s64,
+        scale: u8,
+    }
+
+    record setting {
+        key: string,
+        value: string,
+    }
+
+    record subscription {
+        /// Chosen by the host; events carry it.
+        instrument: u32,
+        symbol: string,
+    }
+
+    enum event-kind {
+        trade,
+        best-bid,
+        best-ask,
+        last-price,
+        day-volume,
+        day-open,
+        change-pct,
+        book-delta,
+        book-reset,
+        snapshot-begin,
+        snapshot-level,
+        snapshot-end,
+    }
+
+    enum side {
+        unknown,
+        bid,
+        ask,
+    }
+
+    /// One market data event. The host adds the receive time.
+    record event {
+        instrument: u32,
+        kind: event-kind,
+        side: side,
+        price: option<decimal>,
+        quantity: option<decimal>,
+        /// The venue's time in nanoseconds since the Unix epoch.
+        exchange-ts-ns: option<u64>,
+        sequence: u64,
+        /// Another event of the same venue message follows.
+        more-follows: bool,
+    }
+
+    record bar {
+        /// Start of the bar, in milliseconds since the Unix epoch.
+        time-ms: s64,
+        open: decimal,
+        high: decimal,
+        low: decimal,
+        close: decimal,
+        volume: option<decimal>,
+    }
+
+    variant failure {
+        config(string),
+        unknown-symbol(string),
+        unsupported(string),
+        upstream(string),
+        invalid-data(string),
+    }
+
+    /// Non-secret settings. Called before anything else.
+    configure: func(settings: list<setting>) -> result<_, failure>;
+    subscribe: func(subscriptions: list<subscription>) -> result<_, failure>;
+    unsubscribe: func(instruments: list<u32>) -> result<_, failure>;
+    /// The current state of subscribed instruments.
+    snapshot: func(instruments: list<u32>) -> result<list<event>, failure>;
+    /// Pull sources: what changed since the last call.
+    poll: func() -> result<list<event>, failure>;
+    /// Push sources: one frame of a stream the host owns.
+    decode: func(frame: list<u8>) -> result<list<event>, failure>;
+    history: func(symbol: string, timeframe: string, from-ms: s64, to-ms: s64) -> result<list<bar>, failure>;
+}
+
+world market-data-plugin {
+    import http;
+    import credentials;
+    import log;
+    import clock;
+
+    export market-data;
+}

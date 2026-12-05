@@ -17,24 +17,25 @@ Rules that hold throughout:
 | Phase 1: more than one of a panel, new tile headers | draft | #23 (on #21) |
 | Phase 1: adapter capabilities, registry, instrument search | draft, CI green | #22 |
 | Phase 1: routing, remaining primitives, unified event stream, engine API | not started | |
-| Phase 2: Trade (grid, blotter, positions, order ticket) | in progress | `feat/phase2-trade` |
+| Phase 2: Trade (grid, blotter, positions, order ticket) | draft | #27 |
+| Backend for safe position closing (product and exchange on positions, reduce-only close) | next, safety gap found in #27 | |
 | Phase 2: rest of Trade, Build, Run, Research, Monitor, onboarding, Copilot streaming | not started | |
 | Phase P: bundled Python, resource layout, OS log folder | draft, CI green | #19 |
 | Phase P: ML pack, signing, notarisation, updater, macOS and Windows CI | not started; signing and updater need the owner | |
 | Phase 3: `apex-model` and `apex-journal` | draft, CI green | #20 |
 | Phase 3: `apex-oms` | draft | #24 (on #20) |
-| Phase 3: journal and order manager wired in, shadow mode | in progress | `feat/phase3-wiring` |
+| Phase 3: journal and order manager wired in, shadow mode | draft | #26 |
 | Phase 3: order manager made authoritative, ledger import | not started; needs a shadow period on real use first | |
 | Phase 4: headless engine | not started | |
-| Phase 5: instrument master, market data core, benchmarks | in progress | `feat/phase5-market-data` |
-| Phase 6: plugin SDK, host and catalog | not started | |
+| Phase 5: instrument master, market data core, benchmarks | draft; default idle strategy misses the latency target | #25 |
+| Phase 6: plugin SDK, sandboxed host, signing and catalog | in progress | `feat/phase6-plugin-sdk` |
 | Phase 7: data platform | not started | |
 | Phase 8: simulation and backtest v2 | not started | |
 | Phase 9: ecosystem services, colocated gateway | later, needs the owner | |
 
-`integration/studio` is a local branch combining #19 to #24; only the changelog conflicted. Work that depends on several open pull requests starts from it.
+`integration/studio` is a local branch combining #19 to #27; only the changelog conflicted. Work that depends on several open pull requests starts from it. #25 to #27 target `integration/base-1` (a snapshot of #19 to #24), so CI does not run on them.
 
-Suggested merge order: #19, #20, #22, #21, #23, #24, resolving the changelog each time.
+Suggested merge order: #19, #20, #22, #21, #23, #24, then point #25 to #27 at `main` and merge them, resolving the changelog each time.
 
 ## Needs the owner
 
