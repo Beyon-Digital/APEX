@@ -69,7 +69,7 @@ export const EnableAutomationDialog: React.FC<Props> = ({ rule, current, onClose
         <>
           <p className="font-semibold text-danger">Live · {access.name}</p>
           <p className="mt-2">
-            Once on, it runs every {formatInterval(rule.interval_secs)} and can send market orders of {quantity} {rule.symbol} to {access.name} without
+            Once on, it runs every {formatInterval(rule.interval_secs)} and can send market orders of up to {quantity} {rule.symbol} to {access.name} without
             asking again, when model {rule.model_id} is at least {rule.threshold} sure.
           </p>
           {rule.allow_short && <p className="mt-2">It may also open short positions, where live shorting is allowed in the config.</p>}

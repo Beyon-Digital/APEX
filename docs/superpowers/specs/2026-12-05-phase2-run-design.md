@@ -59,6 +59,9 @@ Both lists are read every 3 seconds and again when the activity log moves.
 | Trades | "Strategy" or "Automation" and the symbol |
 | Broker | Name |
 
+Rows are listed live first, then by name, so a row does not move away when it is switched or
+stopped, and keyboard focus stays with it.
+
 A line under each row holds the last action and when it happened (a session's newest log line,
 which carries no time; an automation's last run and result). A footnote says that position and P&L
 are the account's, not attributed to one run.
@@ -100,6 +103,13 @@ focus returns to the row.
 - The shared `DataGrid`: sorting by header, arrows to move, Enter or click to select, Delete to
   remove. Skeleton cells until the first read, an error line with Try again, "No quote" for a
   symbol that has none, and "This list is empty" with "Add a symbol".
+
+## Shared pieces added
+
+`DataGrid` gains a controlled sort, row click and key handlers, a selected row, and columns sized
+by their content for narrow tiles (still never cut part way). `components/app/Modal` is the dialog
+and side sheet for forms and detail; symbol suggestions render inside it. `components/ui` gains
+`tabs` and checkbox and radio menu items.
 
 ## Alerts
 

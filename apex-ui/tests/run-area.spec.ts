@@ -197,7 +197,7 @@ test.describe('Stopping a session', () => {
     await start(page, [session({ path: 'strategies/a.py', held: true, quantity: 4 })]);
     await sessionRow(page, 'a.py').getByTestId('run-stop').click();
     const dialog = page.getByTestId('run-stop-dialog');
-    await expect(dialog).toContainText('market order to sell 4 RELIANCE.NS');
+    await expect(dialog).toContainText('market order to close what it opened, up to 4 RELIANCE.NS');
     await expect(dialog).toHaveAttribute('data-mode', 'paper');
     await expect(page.getByTestId('confirm-cancel')).toBeFocused();
     await page.keyboard.press('Enter');
@@ -278,7 +278,7 @@ test.describe('Switching automations on and off', () => {
     await page.keyboard.press('Enter');
     const dialog = page.getByTestId('run-enable-dialog');
     await expect(dialog).toHaveAttribute('data-mode', 'live');
-    await expect(dialog).toContainText('market orders of 3 NHPC.NS to Zerodha Kite without asking again');
+    await expect(dialog).toContainText('market orders of up to 3 NHPC.NS to Zerodha Kite without asking again');
     await expect(dialog).toContainText('Live trading is disarmed: its orders are refused until you arm it.');
     await expect(page.getByTestId('confirm-cancel')).toBeFocused();
     await page.keyboard.press('Enter');

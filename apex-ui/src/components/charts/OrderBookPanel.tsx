@@ -77,7 +77,8 @@ export const OrderBookPanel: React.FC<{ defaultSymbol?: string }> = ({ defaultSy
           <p className="min-w-0">
             <strong className="font-semibold">Estimated depth, not a real order book.</strong>{' '}
             APEX made up these levels around the last quote: do not read size or liquidity from them.
-            {quotesRead && !hasQuote && ` APEX has no quote for ${symbol}, so even the prices may be placeholders.`}
+            {/* Only a watched symbol's quote is read here, so only then is its absence known. */}
+            {quotesRead && !hasQuote && watchlist.includes(symbol) && ` APEX has no quote for ${symbol}, so even the prices may be placeholders.`}
           </p>
         </div>
       )}

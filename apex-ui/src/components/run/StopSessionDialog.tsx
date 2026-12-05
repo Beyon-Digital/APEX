@@ -29,8 +29,8 @@ export const StopSessionDialog: React.FC<Props> = ({ row, armed, halted, onClose
           <p className="mt-2">Any order it is still waiting on is cancelled.</p>
           <p className="mt-2">
             {session.held
-              ? `It holds a position it opened, so stopping sends a market order to sell ${quantity} and close it.`
-              : `If it has opened a position by the time it stops, it sends a market order to sell ${quantity}.`}
+              ? `It holds a position it opened, so stopping sends a market order to close what it opened, up to ${quantity}.`
+              : `If it has opened a position by the time it stops, it sends a market order to close it, up to ${quantity}.`}
           </p>
           {refused && (
             <p className="mt-2 text-danger">

@@ -239,7 +239,6 @@ export function DataGrid<T>({
     const target = event.target as Element;
     // Menus a cell opens live elsewhere in the page, but their clicks arrive here too.
     if (!event.currentTarget.contains(target) || target.closest('button, a, input, select')) return;
-    event.currentTarget.focus({ preventScroll: true });
     onRowClick?.(row.original);
   };
 

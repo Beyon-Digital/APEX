@@ -252,6 +252,18 @@ test.describe('Watchlist states and keyboard', () => {
     await expect(page.getByTestId('watchlist-price-AAPL')).toHaveText('150.20');
   });
 
+  test('an open source menu stays open while the feeds are read again', async ({ page }) => {
+    await logCommands(page);
+    await open(page);
+    await page.getByTestId('feed-badge-TCS.NS').click();
+    await expect(page.getByTestId('feed-menu')).toBeVisible();
+    const reads = async () => (await calls(page, 'get_symbol_feeds')).length;
+    const before = await reads();
+    await expect.poll(reads, { timeout: 9000 }).toBeGreaterThan(before);
+    await page.waitForTimeout(200);
+    await expect(page.getByTestId('feed-menu')).toBeVisible();
+  });
+
   test('arrows move between rows and Enter chooses the symbol', async ({ page }) => {
     await open(page);
     await item(page, 'RELIANCE.NS').focus();

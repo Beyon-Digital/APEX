@@ -1,7 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { formatCount, formatPct, formatPrice, formatTimestamp } from '../../lib/format';
 import { VALUES, type QuoteColumn } from '../../lib/watchlistValues';
 import type { QuoteDto } from '../../lib/types';
+import { FeedPicker } from './FeedPicker';
+import { WatchlistFeeds } from './watchlistFeeds';
 import { useMarketStore } from '../../stores/marketStore';
 import { LastPrice } from './LastPrice';
 
@@ -42,4 +44,9 @@ export const QuoteCell: React.FC<{ symbol: string; column: QuoteColumn }> = ({ s
     return column === 'last' ? <span className="text-text-3">No quote</span> : dash;
   }
   return column === 'last' ? <Last quote={quote} symbol={symbol} /> : <>{text(column, quote, symbol)}</>;
+};
+
+export const SourceCell: React.FC<{ symbol: string }> = ({ symbol }) => {
+  const { feeds, refresh } = useContext(WatchlistFeeds);
+  return <FeedPicker symbol={symbol} feed={feeds[symbol]} onChanged={refresh} />;
 };

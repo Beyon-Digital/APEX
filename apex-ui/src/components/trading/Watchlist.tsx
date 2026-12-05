@@ -16,6 +16,7 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { Select } from '../ui/select';
 import { ListNameForm } from './ListNameForm';
 import { watchlistColumns } from './watchlistColumns';
+import { WatchlistFeeds } from './watchlistFeeds';
 
 const FEEDS_MS = 6000;
 const icon = (Icon: typeof X) => <Icon size={16} strokeWidth={1.5} aria-hidden="true" />;
@@ -63,7 +64,8 @@ export const Watchlist: React.FC<WatchlistProps> = ({ onSelectSymbol, selectedSy
   const by = sorting[0];
   // Redraws only when the order changes, not on every quote: each cell watches its own symbol.
   const rows = useMarketStore(useShallow((s) => sortSymbols(activeList(s).symbols, s.quotes, by?.id ?? null, by?.desc ?? false)));
-  const columns = useMemo(() => watchlistColumns(chosen, feeds, refreshFeeds), [chosen, feeds, refreshFeeds]);
+  const columns = useMemo(() => watchlistColumns(chosen), [chosen]);
+  const feedContext = useMemo(() => ({ feeds, refresh: refreshFeeds }), [feeds, refreshFeeds]);
 
   const panel = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<Focus | null>(null);
@@ -221,29 +223,31 @@ export const Watchlist: React.FC<WatchlistProps> = ({ onSelectSymbol, selectedSy
         </div>
       )}
 
-      <DataGrid
-        label="Watchlist"
-        fitContent
-        columns={columns}
-        rows={rows}
-        rowKey={(symbol) => symbol}
-        rowTestId={(symbol) => `watchlist-item-${symbol}`}
-        loading={false}
-        error={null}
-        onRetry={() => void retry()}
-        empty={{ message: 'This list is empty.', actionLabel: 'Add a symbol', onAction: () => setAdding(true) }}
-        actions={(symbol) => [{ id: 'remove', label: `Remove ${symbol}`, icon: icon(X), testId: 'watchlist-remove-button', onSelect: () => remove(symbol) }]}
-        actionSlots={1}
-        sort={{ state: sorting, onChange: setSorting }}
-        selected={(symbol) => symbol === selectedSymbol}
-        onRowClick={onSelectSymbol}
-        onActivate={onSelectSymbol}
-        onRowKey={(symbol, event) => {
-          if (event.key !== 'Delete' && event.key !== 'Backspace') return;
-          event.preventDefault();
-          remove(symbol);
-        }}
-      />
+      <WatchlistFeeds.Provider value={feedContext}>
+        <DataGrid
+          label="Watchlist"
+          fitContent
+          columns={columns}
+          rows={rows}
+          rowKey={(symbol) => symbol}
+          rowTestId={(symbol) => `watchlist-item-${symbol}`}
+          loading={false}
+          error={null}
+          onRetry={() => void retry()}
+          empty={{ message: 'This list is empty.', actionLabel: 'Add a symbol', onAction: () => setAdding(true) }}
+          actions={(symbol) => [{ id: 'remove', label: `Remove ${symbol}`, icon: icon(X), testId: 'watchlist-remove-button', onSelect: () => remove(symbol) }]}
+          actionSlots={1}
+          sort={{ state: sorting, onChange: setSorting }}
+          selected={(symbol) => symbol === selectedSymbol}
+          onRowClick={onSelectSymbol}
+          onActivate={onSelectSymbol}
+          onRowKey={(symbol, event) => {
+            if (event.key !== 'Delete' && event.key !== 'Backspace') return;
+            event.preventDefault();
+            remove(symbol);
+          }}
+        />
+      </WatchlistFeeds.Provider>
     </div>
   );
 };
