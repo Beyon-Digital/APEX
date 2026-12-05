@@ -66,7 +66,7 @@ export const HealthMonitor: React.FC = React.memo(() => {
         <h3 className="text-sm font-medium text-text-primary">System Health</h3>
       </div>
 
-      <div className="flex-1 overflow-auto p-3 space-y-4">
+      <div className="flex-1 overflow-auto p-3 space-y-4" role="region" aria-label="System health" tabIndex={0}>
         {/* System overview */}
         <div className="grid grid-cols-2 gap-3" data-testid="health-overview">
           <MetricCard

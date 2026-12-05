@@ -99,7 +99,8 @@ export const ScannerPanel: React.FC = () => {
             value={timeframe}
             onChange={(e) => setTimeframe(e.target.value)}
             className="px-2 py-0.5 text-xs bg-surface-0 border border-[var(--border-color)] rounded"
-            data-testid="scanner-timeframe"
+            aria-label="Scan timeframe"
+          data-testid="scanner-timeframe"
           >
             <option value="d1">Daily</option>
             <option value="h1">Hourly</option>
@@ -122,6 +123,7 @@ export const ScannerPanel: React.FC = () => {
             return (
               <div key={row.rowId} className="flex flex-wrap items-center gap-2" data-testid="scanner-criterion">
                 <select
+                  aria-label="Criterion"
                   value={row.kind}
                   onChange={(e) => updateRow(row.rowId, { kind: e.target.value })}
                   className="w-40 px-2 py-0.5 text-xs bg-surface-0 border border-[var(--border-color)] rounded"

@@ -105,7 +105,7 @@ export const ChatGptCard: React.FC = () => {
               className="border border-accent px-3 py-1 text-[11px] text-accent">Unlock vault…</button>
           ) : (
             <button type="button" onClick={() => void signIn()} disabled={busy || state === 'waiting'} data-testid="chatgpt-sign-in"
-              className="border border-accent bg-accent/10 px-3 py-1 text-[11px] font-semibold text-accent hover:bg-accent/20 disabled:opacity-40">
+              className="border border-accent bg-surface-2 px-3 py-1 text-[11px] font-semibold text-accent hover:underline disabled:opacity-40">
               {state === 'waiting' ? 'Waiting for browser…' : 'Continue with ChatGPT'}
             </button>
           )}

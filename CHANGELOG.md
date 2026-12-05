@@ -6,6 +6,14 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (accessibility and design checks)
+- Automated accessibility checks (axe, WCAG 2.1 A and AA) over every section, settings and the main overlays, in light and dark.
+- `bun run check:design` stops off-spec styling from growing, and CI now runs the browser tests.
+
+### Fixed (accessibility)
+- Selected chips and tinted buttons are readable: accent text no longer sits on a tinted accent fill.
+- Dropdowns, text areas and symbol fields have accessible names and roles, and the scrolling lists in Health, Stored data and Alerts can be reached from the keyboard.
+
 ### Added (window and settings)
 - The desktop window reopens at the size and position it was left in, including maximized and full screen.
 

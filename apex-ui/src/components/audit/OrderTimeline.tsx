@@ -15,7 +15,7 @@ const btnCls = 'border border-[var(--border-color)] bg-surface-2 px-2 py-0.5 fon
 
 const SOURCE_TONE: Record<string, string> = {
   manual: 'border-[var(--border-color)] bg-surface-2 text-text-secondary',
-  copilot: 'border-accent/50 bg-accent/10 text-accent',
+  copilot: 'border-accent/50 bg-surface-2 text-accent',
   automation: 'border-warning/40 bg-warning/10 text-warning',
   strategy: 'border-bull/40 bg-bull/10 text-bull',
   kill_switch: 'border-bear/50 bg-bear/10 text-bear',

@@ -161,7 +161,7 @@ export const CommandPalette: React.FC = () => {
     <>
       <Dialog.Root open={open} onOpenChange={setOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-[90] bg-scrim/40" />
+          <Dialog.Overlay className="fixed inset-0 z-overlay bg-scrim/40" />
           <Dialog.Content
             data-testid="command-palette"
             aria-describedby={undefined}
@@ -176,7 +176,7 @@ export const CommandPalette: React.FC = () => {
               chosen.current?.();
               chosen.current = null;
             }}
-            className="fixed left-1/2 top-[12vh] z-[90] w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-surface shadow-overlay"
+            className="fixed left-1/2 top-palette z-overlay w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-surface shadow-overlay"
           >
             <Dialog.Title className="sr-only">Command palette</Dialog.Title>
             <Command label="Command palette" shouldFilter={false} loop>

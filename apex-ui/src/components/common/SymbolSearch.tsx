@@ -87,7 +87,7 @@ export const SymbolSearch: React.FC<SymbolSearchProps> = ({
             commit(exact ? exact.symbol : typed, Boolean(exact));
           }}
           data-testid={confirmTestId}
-          className="shrink-0 border border-accent bg-accent/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20"
+          className="shrink-0 border border-accent bg-surface-2 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-accent hover:underline"
         >
           Add
         </button>

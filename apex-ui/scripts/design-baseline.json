@@ -1,0 +1,298 @@
+{
+  "src/components/activity/ActivityPanel.tsx": {
+    "arbitrary": 23,
+    "uppercase": 4,
+    "rawControl": 16
+  },
+  "src/components/activity/activityUtils.ts": {
+    "arbitrary": 1
+  },
+  "src/components/audit/auditUtils.ts": {
+    "arbitrary": 1
+  },
+  "src/components/audit/DeletedObjects.tsx": {
+    "arbitrary": 5,
+    "rawControl": 3
+  },
+  "src/components/audit/LedgerBadge.tsx": {
+    "arbitrary": 14,
+    "uppercase": 2,
+    "rawControl": 4
+  },
+  "src/components/audit/OrderTimeline.tsx": {
+    "arbitrary": 24,
+    "uppercase": 2,
+    "rawControl": 7
+  },
+  "src/components/audit/VersionDiff.tsx": {
+    "arbitrary": 6
+  },
+  "src/components/audit/VersionHistory.tsx": {
+    "arbitrary": 31,
+    "uppercase": 7,
+    "rawControl": 10
+  },
+  "src/components/charts/CandleChart.tsx": {
+    "hex": 17,
+    "arbitrary": 14,
+    "uppercase": 5,
+    "rawControl": 5
+  },
+  "src/components/charts/OrderBookHeatmap.tsx": {
+    "arbitrary": 1
+  },
+  "src/components/charts/OrderBookPanel.tsx": {
+    "arbitrary": 3,
+    "rawControl": 1
+  },
+  "src/components/charts/VectorGraph.tsx": {
+    "hex": 9,
+    "arbitrary": 2
+  },
+  "src/components/common/ErrorBoundary.tsx": {
+    "arbitrary": 1,
+    "uppercase": 1,
+    "rawControl": 1
+  },
+  "src/components/common/SymbolField.tsx": {
+    "arbitrary": 4,
+    "uppercase": 2,
+    "rawControl": 1
+  },
+  "src/components/common/SymbolSearch.tsx": {
+    "arbitrary": 3,
+    "uppercase": 3,
+    "rawControl": 2
+  },
+  "src/components/copilot/CopilotPanel.tsx": {
+    "arbitrary": 22,
+    "uppercase": 1,
+    "rawControl": 7
+  },
+  "src/components/copilot/CopilotSessionList.tsx": {
+    "arbitrary": 6,
+    "rawControl": 6
+  },
+  "src/components/copilot/CopilotSidePanel.tsx": {
+    "arbitrary": 3,
+    "uppercase": 1,
+    "rawControl": 1
+  },
+  "src/components/copilot/CopilotTile.tsx": {
+    "arbitrary": 6,
+    "uppercase": 1,
+    "rawControl": 3
+  },
+  "src/components/copilot/Markdown.tsx": {
+    "arbitrary": 11,
+    "uppercase": 2,
+    "rawControl": 1
+  },
+  "src/components/copilot/ToolGroup.tsx": {
+    "arbitrary": 6,
+    "uppercase": 1,
+    "rawControl": 2
+  },
+  "src/components/graph/GraphPanel.tsx": {
+    "arbitrary": 2,
+    "rawControl": 2
+  },
+  "src/components/market/MarketOverview.tsx": {
+    "arbitrary": 15,
+    "uppercase": 8,
+    "rawControl": 4
+  },
+  "src/components/ml/AlgorithmBuilder.tsx": {
+    "arbitrary": 33,
+    "uppercase": 3,
+    "rawControl": 28
+  },
+  "src/components/ml/CustomFeatureEditor.tsx": {
+    "arbitrary": 19,
+    "uppercase": 2,
+    "rawControl": 8
+  },
+  "src/components/ml/DatasetBuilder.tsx": {
+    "arbitrary": 54,
+    "uppercase": 1,
+    "rawControl": 31
+  },
+  "src/components/ml/EstimatorEditor.tsx": {
+    "arbitrary": 13,
+    "rawControl": 9
+  },
+  "src/components/ml/MemberEditor.tsx": {
+    "arbitrary": 10,
+    "uppercase": 1,
+    "rawControl": 3
+  },
+  "src/components/ml/MLWorkbench.tsx": {
+    "arbitrary": 3,
+    "rawControl": 3
+  },
+  "src/components/ml/ModelCharts.tsx": {
+    "arbitrary": 4
+  },
+  "src/components/ml/ModelCompare.tsx": {
+    "arbitrary": 16,
+    "uppercase": 4,
+    "rawControl": 3
+  },
+  "src/components/ml/ModelDetail.tsx": {
+    "arbitrary": 102,
+    "uppercase": 22,
+    "rawControl": 30
+  },
+  "src/components/ml/ModelsTab.tsx": {
+    "arbitrary": 37,
+    "uppercase": 3,
+    "rawControl": 15
+  },
+  "src/components/ml/modelUtils.ts": {
+    "hex": 1
+  },
+  "src/components/ml/ParamEditor.tsx": {
+    "arbitrary": 17,
+    "rawControl": 8
+  },
+  "src/components/ml/RecipeDiagram.tsx": {
+    "arbitrary": 5,
+    "rawControl": 1
+  },
+  "src/components/ml/RecipeSummary.tsx": {
+    "arbitrary": 11,
+    "uppercase": 3
+  },
+  "src/components/ml/StepEditor.tsx": {
+    "arbitrary": 5,
+    "rawControl": 3
+  },
+  "src/components/ml/SymbolDataPicker.tsx": {
+    "arbitrary": 9,
+    "rawControl": 3
+  },
+  "src/components/ml/TrainingForm.tsx": {
+    "arbitrary": 53,
+    "uppercase": 2,
+    "rawControl": 37
+  },
+  "src/components/monitor/AutomationsPanel.tsx": {
+    "arbitrary": 26,
+    "uppercase": 5,
+    "rawControl": 13
+  },
+  "src/components/monitor/HealthMonitor.tsx": {
+    "arbitrary": 7,
+    "rawControl": 1
+  },
+  "src/components/news/NewsPanel.tsx": {
+    "arbitrary": 10,
+    "uppercase": 1,
+    "rawControl": 3
+  },
+  "src/components/quant/AnalyticsPanel.tsx": {
+    "hex": 5,
+    "arbitrary": 19,
+    "uppercase": 7,
+    "rawControl": 3
+  },
+  "src/components/scanner/ScannerPanel.tsx": {
+    "arbitrary": 10,
+    "rawControl": 9
+  },
+  "src/components/settings/AdapterManager.tsx": {
+    "arbitrary": 38,
+    "uppercase": 7,
+    "rawControl": 18
+  },
+  "src/components/settings/ChatGptCard.tsx": {
+    "arbitrary": 16,
+    "uppercase": 1,
+    "rawControl": 6
+  },
+  "src/components/settings/DataFeedsOverview.tsx": {
+    "arbitrary": 4,
+    "uppercase": 1
+  },
+  "src/components/settings/ProviderKeyField.tsx": {
+    "arbitrary": 7,
+    "uppercase": 1,
+    "rawControl": 4
+  },
+  "src/components/settings/SettingsPage.tsx": {
+    "hex": 1,
+    "arbitrary": 58,
+    "uppercase": 3,
+    "rawControl": 29
+  },
+  "src/components/settings/VaultGate.tsx": {
+    "arbitrary": 7,
+    "uppercase": 2,
+    "rawControl": 4
+  },
+  "src/components/strategy/BacktestPanel.tsx": {
+    "arbitrary": 9,
+    "uppercase": 3,
+    "rawControl": 7
+  },
+  "src/components/strategy/StrategyIDE.tsx": {
+    "arbitrary": 46,
+    "uppercase": 7,
+    "rawControl": 22
+  },
+  "src/components/trading/DataBrowser.tsx": {
+    "arbitrary": 11,
+    "rawControl": 4
+  },
+  "src/components/trading/FeedPicker.tsx": {
+    "arbitrary": 13,
+    "uppercase": 2,
+    "rawControl": 3
+  },
+  "src/components/trading/OrderBlotter.tsx": {
+    "arbitrary": 5,
+    "rawControl": 2
+  },
+  "src/components/trading/OrderEntry.tsx": {
+    "arbitrary": 13,
+    "uppercase": 2,
+    "rawControl": 11
+  },
+  "src/components/trading/PositionsPanel.tsx": {
+    "arbitrary": 3
+  },
+  "src/components/trading/Watchlist.tsx": {
+    "arbitrary": 8,
+    "rawControl": 3
+  },
+  "src/components/workspace/CommandBar.tsx": {
+    "arbitrary": 4,
+    "rawControl": 3
+  },
+  "src/components/workspace/KeyboardHud.tsx": {
+    "arbitrary": 7,
+    "uppercase": 3,
+    "rawControl": 1
+  },
+  "src/components/workspace/NotebookEditor.tsx": {
+    "arbitrary": 18,
+    "uppercase": 1,
+    "rawControl": 9
+  },
+  "src/components/workspace/TickerTape.tsx": {
+    "arbitrary": 4,
+    "uppercase": 2
+  },
+  "src/components/workspace/TiledWorkspace.tsx": {
+    "arbitrary": 11,
+    "uppercase": 2,
+    "rawControl": 6
+  },
+  "src/components/workspace/Workspace.tsx": {
+    "arbitrary": 33,
+    "rawControl": 10
+  },
+  "src/lib/chartTheme.ts": {
+    "hex": 10
+  }
+}

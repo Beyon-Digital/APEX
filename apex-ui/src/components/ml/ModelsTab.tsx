@@ -25,7 +25,7 @@ const NARROW_PX = 600;
 
 const selectCls = 'border border-[var(--border-color)] bg-surface-0 px-1.5 py-1 text-[11px] text-text-primary focus:border-accent focus:outline-none';
 const btnCls = 'border border-[var(--border-color)] bg-surface-2 px-2 py-1 text-[11px] font-mono text-text-secondary hover:text-text-primary disabled:opacity-40';
-const accentBtn = 'border border-accent/50 bg-accent/15 px-2 py-1 text-[11px] font-mono text-accent hover:bg-accent/25 disabled:opacity-40';
+const accentBtn = 'border border-accent/50 bg-surface-2 px-2 py-1 text-[11px] font-mono text-accent hover:underline disabled:opacity-40';
 
 function applyPatch(d: ModelDetailDto, patch: ModelPatch): ModelDetailDto {
   return {
@@ -310,11 +310,11 @@ export const ModelsTab: React.FC<ModelsTabProps> = ({ initialModelId, onRetrain,
                     <td className="max-w-[14rem] px-1.5 py-1">
                       <div className="flex items-center gap-1.5">
                         <span className="truncate font-mono text-text-primary" title={s.model_id} data-testid="ml-model-name">{d ? displayName(d) : s.model_id}</span>
-                        {isNew && <span className="shrink-0 border border-accent/60 bg-accent/20 px-1 font-mono text-[9px] uppercase text-accent" data-testid="ml-model-new-badge">new</span>}
+                        {isNew && <span className="shrink-0 border border-accent/60 bg-surface-2 px-1 font-mono text-[9px] uppercase text-accent" data-testid="ml-model-new-badge">new</span>}
                       </div>
                       <div className="flex items-center gap-1.5">
                         <span className="truncate text-[10px] text-text-muted" data-testid="ml-model-algorithm" title={isRecipeModel(s) ? 'Built from a recipe' : undefined}>{modelAlgorithmLabel({ algorithm: s.algorithm, recipe: d?.recipe })}</span>
-                        {isRecipeModel(s) && <span className="shrink-0 border border-accent/40 bg-accent/10 px-1 font-mono text-[9px] uppercase text-accent" data-testid="ml-model-recipe-badge">recipe</span>}
+                        {isRecipeModel(s) && <span className="shrink-0 border border-accent/40 bg-surface-2 px-1 font-mono text-[9px] uppercase text-accent" data-testid="ml-model-recipe-badge">recipe</span>}
                         {split && d && <SourceBadge source={d.source} testId="ml-model-source" />}
                       </div>
                     </td>

@@ -545,6 +545,7 @@ const AlertConsole: React.FC = () => {
             value={alertCondition}
             onChange={(e) => setAlertCondition(e.target.value as AlertCondition)}
             className="w-full px-2 py-1 text-xs bg-surface-0 border border-[var(--border-color)] rounded"
+            aria-label="Alert condition"
             data-testid="alert-condition-select"
           >
             <option value="price_above">Price Above</option>
@@ -556,6 +557,7 @@ const AlertConsole: React.FC = () => {
             onChange={(e) => setAlertValue(e.target.value)}
             placeholder="Value"
             className="w-full px-2 py-1 text-xs bg-surface-0 border border-[var(--border-color)] rounded"
+            aria-label="Alert value"
             data-testid="alert-value-input"
           />
           <button
@@ -568,7 +570,7 @@ const AlertConsole: React.FC = () => {
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto text-xs font-mono text-text-muted">
+      <div className="flex-1 overflow-y-auto text-xs font-mono text-text-muted" role="region" aria-label="Active alerts" tabIndex={0}>
         {error ? (
           <p className="text-bear">{error}</p>
         ) : isLoading ? (

@@ -581,7 +581,7 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
               onClick={() => setIndMenuOpen((v) => !v)}
               className={`px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider rounded transition-colors ${
                 activeOverlays.size > 0 || activeOscillator
-                  ? 'bg-accent/15 text-accent'
+                  ? 'bg-surface-2 text-accent'
                   : 'text-text-muted hover:text-text-primary'
               }`}
               data-testid="chart-indicators-btn"
@@ -637,7 +637,7 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
               onClick={() => setTimeframe(tf.id)}
               className={`px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider rounded transition-colors ${
                 timeframe === tf.id
-                  ? 'bg-accent/15 text-accent'
+                  ? 'bg-surface-2 text-accent'
                   : 'text-text-muted hover:text-text-primary'
               }`}
               data-testid={`chart-tf-${tf.id}`}

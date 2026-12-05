@@ -109,7 +109,7 @@ export const ModelCompare: React.FC<ModelCompareProps> = ({ models, onClose, onO
             </div>
             <div className="flex items-center gap-1 text-[10px] text-text-muted">
               <span data-testid={`compare-algorithm-${m.model_id}`}>{modelAlgorithmLabel(m)}</span>
-              {isRecipeModel(m) && <span className="border border-accent/40 bg-accent/10 px-1 font-mono text-[9px] uppercase text-accent" data-testid={`compare-recipe-badge-${m.model_id}`}>recipe</span>}
+              {isRecipeModel(m) && <span className="border border-accent/40 bg-surface-2 px-1 font-mono text-[9px] uppercase text-accent" data-testid={`compare-recipe-badge-${m.model_id}`}>recipe</span>}
             </div>
           </div>
         ))}

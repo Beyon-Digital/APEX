@@ -75,11 +75,55 @@ jobs:
       - name: lint
         run: bunx eslint src --max-warnings 0
 
+      - name: design rules
+        run: bun run check:design
+
       - name: typecheck + build
         run: bun run build
 
       - name: no mock code in the production bundle
         run: bun run check:bundle
+
+  ui-tests:
+    name: UI (browser and accessibility tests)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apex-ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: apex-ui/package.json
+
+      - name: Cache bun install
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('apex-ui/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - name: Install deps
+        run: bun install --frozen-lockfile
+
+      - name: Install the browser
+        run: bunx playwright install --with-deps chromium
+
+      - name: playwright (includes axe)
+        run: bunx playwright test --workers=2 --global-timeout=2400000
+        env:
+          PW_REPORTER: line
+
+      - name: keep the traces of failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: apex-ui/test-results
+          retention-days: 7
 
   python:
     name: Python sidecar (pytest)
