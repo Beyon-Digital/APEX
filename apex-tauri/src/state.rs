@@ -122,9 +122,13 @@ pub struct AppState {
     /// Serializes changes to the live adapters (apply, reset, lock) so a lock can
     /// never be undone by an apply that was already in flight.
     broker_change_lock: tokio::sync::Mutex<()>,
-    /// Strategy files the copilot wrote and the user approved: path -> content hash.
-    /// A backtest of one of these runs without a second approval.
-    pub copilot_trusted_files: std::sync::Mutex<HashMap<String, String>>,
+    /// Requests to run Python that were put to the user, by approval key: an approval of one
+    /// expires and is good once (see `commands::copilot_python`).
+    pub copilot_code_requests:
+        std::sync::Mutex<HashMap<String, crate::commands::copilot_python::CodeRequest>>,
+    /// What each turn's writes returned, so replaying a turn after an approval does not do them
+    /// twice (see `commands::copilot_tools::replayed`).
+    pub copilot_replay: std::sync::Mutex<HashMap<String, crate::commands::copilot_tools::Replayed>>,
     /// The audit journal and order manager run in shadow mode: fed with the order events, with
     /// no say over them.
     pub shadow: Arc<Shadow>,
@@ -545,7 +549,8 @@ impl AppState {
             copilot_recent_turns: std::sync::Mutex::new(Default::default()),
             chatgpt: crate::chatgpt_auth::Runtime::default(),
             broker_change_lock: tokio::sync::Mutex::new(()),
-            copilot_trusted_files: std::sync::Mutex::new(HashMap::new()),
+            copilot_code_requests: Default::default(),
+            copilot_replay: Default::default(),
             shadow,
             market_data_feed,
             started_at: Instant::now(),

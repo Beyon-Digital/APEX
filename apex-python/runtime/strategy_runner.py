@@ -54,14 +54,22 @@ class _NoopIPCClient:
 # ------------------------------------------------------------------
 
 
-def _load_strategy_module(script_path: str) -> ModuleType:
-    """Import a user strategy file by filesystem path."""
+def _load_strategy_module(script_path: str, source: str | None = None) -> ModuleType:
+    """Import a user strategy file by filesystem path.
+
+    With ``source``, that text is run as the file's module and the file is not read: it is how a
+    run the user approved executes exactly the code they were shown.
+    """
     spec = importlib.util.spec_from_file_location("user_strategy", script_path)
     if spec is None or spec.loader is None:
         raise ImportError(f"Cannot load strategy script: {script_path}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    if source is None:
+        spec.loader.exec_module(module)
+    else:
+        code = compile(source.removeprefix("\ufeff"), script_path, "exec", dont_inherit=True)
+        exec(code, module.__dict__)  # noqa: S102 - running the approved strategy is the job
     return module
 
 

@@ -729,6 +729,15 @@ async fn exec_inner(
             let kind = parse_kind(str_arg(args, "kind")?)?;
             let id = str_arg(args, "id")?;
             let version = version_arg(args)?;
+            // The Copilot writes nowhere through a link.
+            match kind {
+                Kind::Strategy => strategy::ensure_inside_root(
+                    paths,
+                    &strategy::normalize_strategy_path(id, paths)?,
+                )?,
+                Kind::Notebook => notebook::refuse_links(paths, id)?,
+                _ => {}
+            }
             let record = restore_and_record(state, paths, kind, id, version, "copilot").await?;
             let mut note =
                 "A new version was added; the earlier versions are unchanged and still in ledger_history."
@@ -793,7 +802,7 @@ pub fn restore_involves_live_broker(
     engine: &AutomationEngine,
     args: &Value,
 ) -> bool {
-    if args.get("kind").and_then(|v| v.as_str()) != Some("automation") {
+    if args.get("kind").and_then(|v| v.as_str()).map(str::trim) != Some("automation") {
         return false;
     }
     let Some(id) = args.get("id").and_then(|v| v.as_str()) else {

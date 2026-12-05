@@ -322,6 +322,9 @@ export function handleStrategyMock(cmd: string, args: Record<string, unknown> | 
   }
 }
 
+/** The content of a strategy file, for the mock's approval of a run. */
+export const mockStrategySource = (path: string): string | undefined => find(path)?.content;
+
 /** Act as the Copilot saving a strategy file (specs only). */
 export function writeStrategyAsCopilot(name: string, content: string = TEMPLATE): string {
   const path = `strategies/${name}`;

@@ -44,7 +44,7 @@ class Worker:
         self.transport.error = None
         op = request["op"]
         if op == "init":
-            cls = _find_strategy_class(_load_strategy_module(request["path"]))
+            cls = _find_strategy_class(_load_strategy_module(request["path"], request.get("source")))
             self.strategy = cls("event-worker", self.transport)
             self.strategy.on_init(request.get("params", {}))
         elif op == "bar":

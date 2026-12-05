@@ -211,6 +211,11 @@ pub fn repo_root() -> Result<PathBuf, String> {
         .ok_or_else(|| "Unable to determine repository root".to_string())
 }
 
+/// Keeps the current folder (the work folder) off Python's import path, so a file the user or the
+/// Copilot can write there is not imported, by its own name or in place of a shipped module. An
+/// interpreter too old to know the flag (before 3.11) refuses to start rather than ignore it.
+pub const NO_WORK_FOLDER_IMPORTS: &str = "-P";
+
 /// Give a Python process the project's sources. The interpreter shipped with the app is also kept
 /// apart from the user's own Python settings (an AppImage launcher, for one, sets `PYTHONHOME`),
 /// and an installed build never lets Python write byte-code into the application itself.

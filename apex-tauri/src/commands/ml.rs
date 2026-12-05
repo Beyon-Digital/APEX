@@ -867,9 +867,16 @@ pub(crate) fn prepare_training(
         let path = ml_estimators::resolve_for_training(runtime_paths.work_root(), name)?;
         payload["estimator_file"] = serde_json::json!(name);
         payload["estimator_path"] = serde_json::json!(path.to_string_lossy());
-        let version = fs::read(&path).ok().and_then(|bytes| {
-            estimator_ledger_version(runtime_paths, name, &Ledger::sha256_hex(&bytes))
-        });
+        let current = fs::read(&path).ok().map(|bytes| Ledger::sha256_hex(&bytes));
+        if let Some(approved) = &request.approved_estimator_sha256 {
+            if current.as_ref() != Some(approved) {
+                return Err(format!(
+                    "{name} changed after it was approved, so nothing ran. Review it again."
+                ));
+            }
+            payload["estimator_sha256"] = serde_json::json!(approved);
+        }
+        let version = current.and_then(|sha| estimator_ledger_version(runtime_paths, name, &sha));
         provenance.insert("estimator_file_version".into(), serde_json::json!(version));
     }
 
@@ -1196,6 +1203,11 @@ pub(crate) async fn train_core_with(
 
     let mut command = Command::new(&python);
     python_runtime::apply_python_env(&mut command, runtime_paths, &python)?;
+    // The user's own training of their own estimator may import files of the work folder. Any
+    // other run imports only shipped Python and installed packages besides what was approved.
+    if request.algorithm != "custom" || request.approved_estimator_sha256.is_some() {
+        command.arg(python_runtime::NO_WORK_FOLDER_IMPORTS);
+    }
     command
         .current_dir(runtime_paths.work_root())
         .env("PYTHONIOENCODING", "utf-8")
@@ -1413,9 +1425,12 @@ async fn run_predictor(
     )?;
     let mut command = Command::new(&python);
     python_runtime::apply_python_env(&mut command, runtime_paths, &python)?;
+    // Scoring imports only shipped Python, installed packages and the model's own estimator copy:
+    // never a file of the work folder, which can have changed since the model was trained.
     command
         .current_dir(runtime_paths.work_root())
         .env("PYTHONIOENCODING", "utf-8")
+        .arg(python_runtime::NO_WORK_FOLDER_IMPORTS)
         .arg("-m")
         .arg("ml.predict")
         .args(args);
@@ -1455,6 +1470,169 @@ async fn run_predictor(
         .ok_or_else(|| "Predictor returned no JSON".to_string())
 }
 
+/// What a scoring run may load of a model's own Python.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum PredictCode<'a> {
+    /// The user's own score, or an automation the user agreed to: the model as it is.
+    AsStored,
+    /// A caller with no approval: a model with its own estimator is not loaded.
+    Refuse,
+    /// A run the user approved: exactly this artifact and estimator copy.
+    Pinned(&'a ModelPin),
+}
+
+impl PredictCode<'_> {
+    fn args(self) -> Vec<OsString> {
+        match self {
+            Self::AsStored => Vec::new(),
+            Self::Refuse => vec!["--refuse-custom-code".into()],
+            Self::Pinned(pin) => vec![
+                "--pin-model-sha256".into(),
+                pin.model_sha256.clone().into(),
+                "--pin-estimator-sha256".into(),
+                pin.estimator_sha256.clone().into(),
+            ],
+        }
+    }
+}
+
+/// The hashes of what a model with its own Python loads.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelPin {
+    pub model_sha256: String,
+    pub estimator_sha256: String,
+}
+
+/// A trained model's own Python, and what identifies the files that go with it.
+pub(crate) struct ModelCode {
+    pub label: String,
+    pub estimator: Vec<u8>,
+    pub metadata_sha256: String,
+    pub pin: ModelPin,
+}
+
+fn names_custom_code(doc: &Value) -> bool {
+    doc.get("algorithm").and_then(Value::as_str) == Some("custom")
+        || doc
+            .get("estimator_copy")
+            .is_some_and(|v| !matches!(v, Value::Null | Value::Bool(false)) && v != "")
+}
+
+fn model_code(
+    model_id: &str,
+    metadata: &[u8],
+    docs: &[&Value],
+    dirs: &[&Path],
+) -> Result<ModelCode, String> {
+    let unshowable = |what: &str| {
+        format!(
+            "model {model_id} runs its own Python, but {what}, so the code cannot be shown. Nothing ran."
+        )
+    };
+    let find = |name: &str| dirs.iter().map(|d| d.join(name)).find(|p| p.is_file());
+    let model_file = docs
+        .first()
+        .and_then(|d| d.get("model_file"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| unshowable("its metadata names no model file"))?;
+    validate_model_file(model_file)?;
+    let copy = docs
+        .iter()
+        .rev()
+        .find_map(|d| d.get("estimator_copy").and_then(Value::as_str))
+        .map(String::from)
+        .unwrap_or_else(|| format!("{model_id}_estimator.py"));
+    validate_model_file(&copy)?;
+    let estimator = find(&copy)
+        .and_then(|p| fs::read(p).ok())
+        .ok_or_else(|| unshowable("its estimator copy cannot be read"))?;
+    let artifact = find(model_file).ok_or_else(|| unshowable("its model file is missing"))?;
+    let model_sha256 = ml_datasets::hash_file(&artifact)
+        .map(|(sha, _)| sha)
+        .map_err(|e| unshowable(&format!("its model file cannot be read ({e})")))?;
+    Ok(ModelCode {
+        label: format!("models/{copy}"),
+        pin: ModelPin {
+            model_sha256,
+            estimator_sha256: Ledger::sha256_hex(&estimator),
+        },
+        estimator,
+        metadata_sha256: Ledger::sha256_hex(metadata),
+    })
+}
+
+fn read_json(path: &Path) -> Option<(Vec<u8>, Value)> {
+    let bytes = fs::read(path).ok()?;
+    let doc = serde_json::from_slice(&bytes).ok()?;
+    Some((bytes, doc))
+}
+
+/// The Python a stored model runs when it is scored: `None` for a model made only of shipped parts,
+/// and for one that is not there to be scored.
+pub(crate) fn custom_model_code(
+    models_dir: &Path,
+    model_id: &str,
+) -> Result<Option<ModelCode>, String> {
+    if validate_model_id(model_id).is_err() {
+        return Ok(None);
+    }
+    let Some((mut bytes, doc)) = read_json(&metadata_path(models_dir, model_id)) else {
+        return Ok(None);
+    };
+    // The predictor reads the metadata beside the model file, which a hand-made entry can name
+    // differently, so both are looked at.
+    let beside = doc
+        .get("model_file")
+        .and_then(Value::as_str)
+        .filter(|file| validate_model_file(file).is_ok())
+        .map(|file| models_dir.join(file).with_extension("json"))
+        .and_then(|path| read_json(&path));
+    let beside_doc = beside.as_ref().map(|(_, d)| d);
+    let custom = names_custom_code(&doc)
+        || beside_doc.is_some_and(names_custom_code)
+        || models_dir
+            .join(format!("{model_id}_estimator.py"))
+            .is_file();
+    if !custom {
+        return Ok(None);
+    }
+    if let Some((more, _)) = &beside {
+        bytes.extend_from_slice(more);
+    }
+    let docs: Vec<&Value> = std::iter::once(&doc).chain(beside_doc).collect();
+    model_code(model_id, &bytes, &docs, &[models_dir]).map(Some)
+}
+
+/// The Python `model_id` would run once version `version` of it is restored: `None` when that
+/// version has none, or cannot be restored at all.
+pub(crate) fn restored_model_code(
+    models_dir: &Path,
+    model_id: &str,
+    version: u32,
+) -> Result<Option<ModelCode>, String> {
+    if validate_model_id(model_id).is_err() {
+        return Ok(None);
+    }
+    let ledger = model_ledger(models_dir)?;
+    let Ok(bytes) = ledger.content(Kind::Model, model_id, version) else {
+        return Ok(None);
+    };
+    let Ok(doc) = serde_json::from_slice::<Value>(&bytes) else {
+        return Ok(None);
+    };
+    if !names_custom_code(&doc) {
+        return Ok(None);
+    }
+    let archived = ledger
+        .head(Kind::Model, model_id)
+        .map(|head| archive_dir(models_dir, model_id, head.version));
+    let mut dirs = vec![models_dir];
+    if let Some(dir) = &archived {
+        dirs.push(dir);
+    }
+    model_code(model_id, &bytes, &[&doc], &dirs).map(Some)
+}
+
 /// Compute exactly the model's features for the newest stored bar of `symbol` (through
 /// [`ml_features`], the pipeline the dataset builder uses) and score them via the Python predictor.
 pub(crate) async fn model_signal_inner(
@@ -1463,6 +1641,26 @@ pub(crate) async fn model_signal_inner(
     models_dir: &Path,
     runtime_paths: &python_runtime::RuntimePaths,
     storage: &std::sync::Arc<dyn apex_core::ports::storage::StoragePort>,
+) -> Result<ModelSignalDto, String> {
+    model_signal_with(
+        model_id,
+        symbol,
+        models_dir,
+        runtime_paths,
+        storage,
+        PredictCode::AsStored,
+    )
+    .await
+}
+
+/// [`model_signal_inner`] saying what of the model's own Python may be loaded.
+pub(crate) async fn model_signal_with(
+    model_id: &str,
+    symbol: &str,
+    models_dir: &Path,
+    runtime_paths: &python_runtime::RuntimePaths,
+    storage: &std::sync::Arc<dyn apex_core::ports::storage::StoragePort>,
+    allowed: PredictCode<'_>,
 ) -> Result<ModelSignalDto, String> {
     use apex_core::domain::models::{OHLCVQuery, Symbol};
 
@@ -1509,16 +1707,18 @@ pub(crate) async fn model_signal_inner(
     }
     let features =
         ml_features::latest_features_with(&bars, names, &model.custom_features, &context, symbol)?;
+    let mut predictor_args: Vec<OsString> = vec![
+        "--model-path".into(),
+        model.model_path.clone().into_os_string(),
+        "--features-json".into(),
+        serde_json::to_string(&features)
+            .map_err(|e| format!("Failed to encode features: {e}"))?
+            .into(),
+    ];
+    predictor_args.extend(allowed.args());
     let stdout = run_predictor(
         runtime_paths,
-        vec![
-            "--model-path".into(),
-            model.model_path.clone().into_os_string(),
-            "--features-json".into(),
-            serde_json::to_string(&features)
-                .map_err(|e| format!("Failed to encode features: {e}"))?
-                .into(),
-        ],
+        predictor_args,
         &format!("{model_id} on {symbol}"),
     )
     .await?;

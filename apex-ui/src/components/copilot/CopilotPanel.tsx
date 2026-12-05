@@ -2,6 +2,7 @@ import React, { useCallback, useLayoutEffect, useRef, useState, useEffect } from
 import { approveCopilotTools, copilotChat } from '../../lib/tauri';
 import type { CopilotMessageDto } from '../../lib/types';
 import { useCopilotMode, useCopilotSessions, type ChatEntry, APPROVAL_TTL_MS } from '../../stores/copilotSessions';
+import { ApprovalCode } from './ApprovalCode';
 import { CopyButton, Markdown } from './Markdown';
 import { ToolGroup } from './ToolGroup';
 import { TOOL_LABELS } from './toolLabels';
@@ -44,6 +45,8 @@ const ApprovalCard: React.FC<{
     return () => clearTimeout(timer);
   }, [expiresAt]);
   const expired = !isLatest || now >= expiresAt;
+  /** A request to run code whose code is no longer on the card, as after a reload. */
+  const unseen = approvals.some((a) => a.expires_in_secs !== undefined && !a.code?.length);
   return (
     <div
       className="mt-1.5 rounded border border-warning/50 bg-warning/10 px-2 py-1.5 text-[11px]"
@@ -55,14 +58,15 @@ const ApprovalCard: React.FC<{
       {approvals.map((a) => (
         <div key={a.key} className="whitespace-pre-wrap break-words font-mono text-[10px] text-text-secondary" data-testid="copilot-approval-line">
           <span className={a.detail.startsWith('[LIVE') ? 'font-bold text-bear' : ''}>{TOOL_LABELS[a.name] ?? a.name}</span> · {a.detail}
+          {a.code?.map((code) => <ApprovalCode key={code.label} code={code} />)}
         </div>
       ))}
       {entry.approvalError && (
         <div className="mt-1 text-[10px] text-bear" role="alert">{entry.approvalError}</div>
       )}
-      {entry.approvalState === 'pending' && expired ? (
+      {entry.approvalState === 'pending' && (expired || unseen) ? (
         <div className="mt-1 text-[10px] text-text-muted" data-testid="copilot-approval-expired">
-          This request has expired. Ask again to get a new one.
+          {unseen && !expired ? 'The code is no longer on this card. Ask again to review it.' : 'This request has expired. Ask again to get a new one.'}
         </div>
       ) : entry.approvalState === 'pending' ? (
         <div className="mt-1.5 flex gap-2">

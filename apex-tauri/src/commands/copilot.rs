@@ -1,4 +1,5 @@
 use crate::commands::copilot_mode::{self, ChatMode};
+use crate::commands::copilot_python::{self, ApprovalCodeDto};
 use crate::commands::ml::ModelRegistry;
 use crate::commands::python_runtime;
 use crate::commands::scanner::ScanCriterionDto;
@@ -47,10 +48,17 @@ pub struct ToolArtifact {
 /// require_approval). Approve with `approve_copilot_tools` + resend the turn.
 #[derive(Debug, Clone, Serialize)]
 pub struct PendingApprovalDto {
-    /// Deterministic key: `name:{canonical args}`.
+    /// Deterministic key: `name:{canonical args}`, with a fingerprint of the code for a call
+    /// that runs Python (see `copilot_python`).
     pub key: String,
     pub name: String,
     pub detail: String,
+    /// The Python the approval covers, in full. Empty for a call that runs none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub code: Vec<ApprovalCodeDto>,
+    /// How long a request to run code may be answered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_in_secs: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -122,11 +130,7 @@ async fn dispatch_tool(
     trace: &mut Vec<ToolCallTrace>,
     pending: &mut Vec<PendingApprovalDto>,
 ) -> Option<Value> {
-    let detail = format!(
-        "{}{}",
-        trace_detail(name, args),
-        copilot_tools::estimator_card_note(name, args, runtime_paths)
-    );
+    let detail = trace_detail(name, args);
     let refused =
         mode == ChatMode::Ask && copilot_mode::refused_in_ask(name, args, state, runtime_paths);
     // Ask mode is read-only. The model is not offered write tools, but a call that arrives
@@ -142,25 +146,50 @@ async fn dispatch_tool(
             "error": "Ask mode is read-only, so this was not done. Tell the user what you would do and that they can switch to Review or Agent mode."
         }));
     }
-    let gated = copilot_mode::requires_approval(mode, name, args, state, runtime_paths);
+    // The Python this call would run, read once: the card shows it, the approval is bound to it
+    // and the run uses it.
+    let python = match copilot_python::plan(name, args, state, runtime_paths) {
+        Some(Err(error)) => {
+            trace.push(ToolCallTrace {
+                name: name.to_string(),
+                detail: format!("{detail} — not run"),
+                ok: false,
+                artifact: None,
+            });
+            return Some(json!({ "error": error }));
+        }
+        Some(Ok(run)) => Some(run),
+        None => None,
+    };
+    let gated = python.is_some() || copilot_mode::requires_action_approval(mode, name, args, state);
 
-    // A custom-estimator run is approved for the file content the card showed, not for whatever
-    // the file holds later.
+    let turn = copilot_tools::current_turn(state);
+    let base = tool_approval_key(name, args);
     let key = copilot_tools::turn_key(
-        &copilot_tools::current_turn(state),
-        format!(
-            "{}{}",
-            tool_approval_key(name, args),
-            copilot_tools::approval_key_suffix(name, args, runtime_paths)
-        ),
+        &turn,
+        match &python {
+            Some(run) => run.key(&base),
+            None => base.clone(),
+        },
     );
+    // A write that ran without asking is not done again when the turn is replayed after an
+    // approval: the replay gets what it returned the first time.
+    let replay_key = (!gated && !turn.is_empty() && copilot_mode::is_write_tool(name))
+        .then(|| copilot_tools::turn_key(&turn, base));
     let cached = if gated {
         state.copilot_tool_cache.lock().unwrap().get(&key).cloned()
     } else {
-        None
+        replay_key
+            .as_deref()
+            .and_then(|k| copilot_tools::replayed(state, k))
     };
-    let approved = gated && state.copilot_approvals.lock().unwrap().contains(&key);
-    let gate = copilot_tools::audit::gate(false, gated, cached.is_some(), approved);
+    let approved = gated
+        && match &python {
+            Some(_) => copilot_python::is_approved(state, &key),
+            None => state.copilot_approvals.lock().unwrap().contains(&key),
+        };
+    let gate =
+        copilot_tools::audit::gate(false, gated || cached.is_some(), cached.is_some(), approved);
 
     // Looked up now: a delete removes the rule, and its name belongs in the log.
     let automation_name = if matches!(name, "set_automation_enabled" | "delete_automation") {
@@ -183,11 +212,30 @@ async fn dispatch_tool(
             Ok(serde_json::from_str(&cached).unwrap_or_else(|_| json!(cached)))
         }
         copilot_tools::audit::Gate::Pending => {
-            pending.push(PendingApprovalDto {
-                key,
-                name: name.to_string(),
-                detail: detail.clone(),
-            });
+            // The same call twice in one reply is one request.
+            if !pending.iter().any(|p| p.key == key) {
+                let mut card = detail.clone();
+                let mut code = Vec::new();
+                let mut expires_in_secs = None;
+                if let Some(run) = python {
+                    let changed = copilot_python::ask(state, &key);
+                    card = format!("{detail} - {}", run.summary);
+                    if changed {
+                        card.push_str(
+                            " The code changed after you approved it, so nothing ran. Review it again.",
+                        );
+                    }
+                    code = run.code;
+                    expires_in_secs = Some(copilot_python::APPROVAL_TTL.as_secs());
+                }
+                pending.push(PendingApprovalDto {
+                    key,
+                    name: name.to_string(),
+                    detail: card,
+                    code,
+                    expires_in_secs,
+                });
+            }
             trace.push(ToolCallTrace {
                 name: name.to_string(),
                 detail: format!("{detail} — awaiting approval"),
@@ -198,17 +246,30 @@ async fn dispatch_tool(
         }
         // `RefusedInAsk` returned above, so this is `Execute`.
         _ => {
-            let r = exec_tool(name, args, state, models, runtime_paths).await;
-            if gated {
-                // An approval is good for one execution. The result is cached only so the
-                // replay of this same turn does not fire the call a second time.
-                state.copilot_approvals.lock().unwrap().remove(&key);
-                if let Ok(v) = &r {
+            let r = match &python {
+                Some(run) => {
+                    // Used up before running: an approval is good for one execution.
+                    copilot_python::consume(state, &key);
+                    copilot_python::execute(run, name, args, state, models, runtime_paths).await
+                }
+                None => {
+                    let r = exec_tool(name, args, state, models, runtime_paths).await;
+                    if gated {
+                        state.copilot_approvals.lock().unwrap().remove(&key);
+                    }
+                    r
+                }
+            };
+            // Kept only so the replay of this same turn does not fire the call a second time.
+            if let Ok(v) = &r {
+                if gated {
                     state
                         .copilot_tool_cache
                         .lock()
                         .unwrap()
                         .insert(key, v.to_string());
+                } else if let Some(replay_key) = &replay_key {
+                    copilot_tools::remember(state, replay_key, v.to_string());
                 }
             }
             r
@@ -259,18 +320,14 @@ async fn dispatch_tool(
 
 /// Approve pending write-class tool calls — the UI passes the `key`s it
 /// showed the user, then re-sends the turn; approved calls execute once
-/// and are cached so the replay is idempotent.
+/// and are cached so the replay is idempotent. An approval to run Python is
+/// only taken for a request that is open (see `copilot_python::approve`).
 #[tauri::command]
 pub async fn approve_copilot_tools(
     keys: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<usize, String> {
-    let mut approvals = state.copilot_approvals.lock().unwrap();
-    let count = keys.len();
-    for k in keys {
-        approvals.insert(k);
-    }
-    Ok(count)
+    copilot_python::approve(&state, keys)
 }
 
 // ── Provider resolution ─────────────────────────────────────────────
@@ -440,7 +497,7 @@ fn tool_schemas() -> Value {
                 "content": {"type": "string"},
                 "overwrite": {"type": "boolean", "default": false} },
             "required": ["path", "content"] })),
-        ("run_backtest", "Backtest a strategy file on a symbol; returns metrics and equity summary", json!({
+        ("run_backtest", "Backtest a strategy file on a symbol; returns metrics and equity summary. It runs the file's Python, so the user reads the code and approves every run. It can import only apex_sdk and installed packages, not other files in the app folder", json!({
             "type": "object", "properties": {
                 "path": {"type": "string"},
                 "symbol": {"type": "string"},
@@ -457,7 +514,7 @@ fn tool_schemas() -> Value {
             "required": ["symbol"] })),
         ("list_ml_models", "List trained ML models with metrics", json!({
             "type": "object", "properties": {} })),
-        ("train_ml_model", "Train an ML model with time-series cross-validation. Best path: build_dataset, then train_ml_model {algorithm, dataset}. Returns model_id, metrics, trading result against buy and hold, and flags for weak spots; read get_model for per-fold detail. Use holdout_pct to also score a final untouched stretch. Alternatively give data_path, target_column and feature_columns for a CSV you already have with a label column. list_algorithms shows every algorithm with its hyperparameters. algorithm `custom` trains the Python estimator file estimator_file and needs the user's approval. algorithm `recipe` trains a saved algorithm recipe (list_recipes) named in `recipe`; its parameters live in the recipe, so hyperparams is ignored, and it needs no extra approval.", json!({
+        ("train_ml_model", "Train an ML model with time-series cross-validation. Best path: build_dataset, then train_ml_model {algorithm, dataset}. Returns model_id, metrics, trading result against buy and hold, and flags for weak spots; read get_model for per-fold detail. Use holdout_pct to also score a final untouched stretch. Alternatively give data_path, target_column and feature_columns for a CSV you already have with a label column. list_algorithms shows every algorithm with its hyperparameters. algorithm `custom` trains the Python estimator file estimator_file; the user reads the code and approves every run. algorithm `recipe` trains a saved algorithm recipe (list_recipes) named in `recipe`; its parameters live in the recipe, so hyperparams is ignored, and it needs no extra approval.", json!({
             "type": "object", "properties": {
                 "algorithm": {"type": "string", "enum": train_algorithm_ids()},
                 "recipe": {"type": "string", "description": "with algorithm recipe: the name of a saved recipe from list_recipes / save_recipe"},
@@ -474,7 +531,7 @@ fn tool_schemas() -> Value {
                 "data_path": {"type": "string", "description": "CSV path (not needed with dataset)"},
                 "target_column": {"type": "string", "description": "label column (not needed with dataset)"} },
             "required": ["algorithm"] })),
-        ("get_model_signal", "Score a trained ML model on a symbol's latest bar — returns {signal, probability}. signal is the model's predicted class: 1 = up, 0 = no clear move or down (2-class models), -1 = down (3-class return_threshold models)", json!({
+        ("get_model_signal", "Score a trained ML model on a symbol's latest bar (a model trained with a custom estimator runs that Python, so the user approves each call) — returns {signal, probability}. signal is the model's predicted class: 1 = up, 0 = no clear move or down (2-class models), -1 = down (3-class return_threshold models)", json!({
             "type": "object", "properties": {
                 "model_id": {"type": "string"},
                 "symbol": {"type": "string"} },
@@ -511,7 +568,7 @@ fn tool_schemas() -> Value {
                 "order_id": {"type": "string"},
                 "broker_id": {"type": "string", "default": "paper"} },
             "required": ["order_id"] })),
-        ("create_automation", "Create a persisted scheduled rule: run model_id's signal on symbol every interval_secs and place quantity via broker_id when probability >= threshold. Defaults to paper. By default it only goes long or flat. allow_short=true lets it sell short on the bearish class; it is refused when the broker cannot short, and on a live broker it needs the user's approval. A paper rule starts on; a live rule is saved switched off and only the user can switch it on.", json!({
+        ("create_automation", "Create a persisted scheduled rule: run model_id's signal on symbol every interval_secs and place quantity via broker_id when probability >= threshold. Defaults to paper. By default it only goes long or flat. allow_short=true lets it sell short on the bearish class; it is refused when the broker cannot short, and on a live broker it needs the user's approval. A paper rule starts on; a live rule is saved switched off and only the user can switch it on. A rule on a model trained with a custom estimator keeps running that Python, so the user reads it and approves first.", json!({
             "type": "object", "properties": {
                 "name": {"type": "string"},
                 "symbol": {"type": "string"},
@@ -723,10 +780,182 @@ fn arg_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("missing `{key}`"))
 }
 
+/// Backtest the strategy source the user approved.
+pub(super) async fn run_backtest(
+    args: &Value,
+    state: &AppState,
+    runtime_paths: &python_runtime::RuntimePaths,
+    source: &str,
+) -> Result<Value, String> {
+    let req = StrategyBacktestRequestDto {
+        path: arg_str(args, "path")?.to_string(),
+        symbol: arg_str(args, "symbol")?.to_uppercase(),
+        timeframe: args
+            .get("timeframe")
+            .and_then(|v| v.as_str())
+            .unwrap_or("d1")
+            .to_string(),
+        from: args
+            .get("from")
+            .and_then(|v| v.as_str())
+            .map(String::from)
+            .unwrap_or_else(|| {
+                (chrono::Utc::now() - chrono::Duration::days(730))
+                    .format("%Y-%m-%d")
+                    .to_string()
+            }),
+        to: args
+            .get("to")
+            .and_then(|v| v.as_str())
+            .map(String::from)
+            .unwrap_or_else(|| chrono::Utc::now().format("%Y-%m-%d").to_string()),
+        initial_capital: args.get("initial_capital").and_then(|v| v.as_f64()),
+        commission_bps: args.get("commission_bps").and_then(|v| v.as_f64()),
+        slippage_bps: args.get("slippage_bps").and_then(|v| v.as_f64()),
+        quantity: args.get("quantity").and_then(|v| v.as_f64()),
+    };
+    let r = strategy::run_backtest_with(req, state, runtime_paths, Some(source)).await?;
+    Ok(json!({
+        "strategy": r.strategy_name, "inferred": r.inferred_strategy,
+        "symbol": r.symbol, "bars": r.bars_analyzed,
+        "metrics": r.metrics,
+        "trades": r.trades.len(),
+        "equity_final": r.equity_curve.last().map(|p| p.equity),
+        "notes": r.notes,
+    }))
+}
+
+/// Train a model. A custom estimator runs only as the content the user approved (`approved`
+/// is its SHA-256).
+pub(super) async fn train(
+    args: &Value,
+    state: &AppState,
+    models: &ModelRegistry,
+    runtime_paths: &python_runtime::RuntimePaths,
+    approved: Option<&str>,
+) -> Result<Value, String> {
+    let dataset = args
+        .get("dataset")
+        .and_then(|v| v.as_str())
+        .map(String::from);
+    let hyperparams = match args.get("hyperparams") {
+        None | Some(Value::Null) => Default::default(),
+        Some(v @ Value::Object(_)) => {
+            serde_json::from_value(v.clone()).map_err(|e| format!("invalid hyperparams: {e}"))?
+        }
+        Some(_) => return Err("`hyperparams` must be an object".into()),
+    };
+    let strings = |key: &str| -> Vec<String> {
+        args.get(key)
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let text = |key: &str| {
+        args.get(key)
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let algorithm = arg_str(args, "algorithm")?.to_string();
+    let recipe = optional_str(args, "recipe")?;
+    if algorithm == ml_estimators::RECIPE_ALGORITHM {
+        if recipe.as_deref().map(str::trim).unwrap_or("").is_empty() {
+            return Err(
+                "algorithm `recipe` needs `recipe`, the name of a saved recipe; see list_recipes"
+                    .into(),
+            );
+        }
+    } else if recipe.is_some() {
+        return Err("`recipe` is only used with algorithm `recipe`".into());
+    }
+    let hyperparams = if algorithm == ml_estimators::RECIPE_ALGORITHM {
+        Default::default()
+    } else {
+        hyperparams
+    };
+    let mut req = MLTrainingRequestDto {
+        algorithm,
+        data_path: text("data_path"),
+        target_column: text("target_column"),
+        feature_columns: strings("feature_columns"),
+        hyperparams,
+        n_splits: clamp_limit(args.get("n_splits"), 5, 20),
+        // A dataset already holds its features; a raw CSV keeps the old one-lag default.
+        lag_periods: args
+            .get("lag_periods")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|v| v.as_i64()).collect())
+            .unwrap_or_else(|| {
+                if dataset.is_some() {
+                    Vec::new()
+                } else {
+                    vec![1]
+                }
+            }),
+        dataset,
+        return_column: args
+            .get("return_column")
+            .and_then(|v| v.as_str())
+            .map(String::from),
+        trade_mode: optional_str(args, "trade_mode")?,
+        holdout_pct: optional_number(args, "holdout_pct")?,
+        estimator_file: optional_str(args, "estimator_file")?,
+        recipe: recipe.map(|r| r.trim().to_string()),
+        random_state: optional_integer(args, "random_state")?,
+        ..Default::default()
+    };
+    if req.algorithm == "custom" {
+        let approved = approved.ok_or(copilot_python::NEEDS_APPROVAL)?;
+        req.approved_estimator_sha256 = Some(approved.to_string());
+    }
+    let r =
+        ml::train_ml_model_inner(req, &models.models_dir, runtime_paths, state, "copilot").await?;
+    let detail = ml::build_detail(&models.models_dir, &r.model_id, Vec::new()).ok();
+    Ok(copilot_more::train_summary(&r, detail.as_ref()))
+}
+
+/// Score a model on a symbol's latest bar. A model that carries its own Python is scored only
+/// with the pin of what the user approved.
+pub(super) async fn model_signal(
+    args: &Value,
+    state: &AppState,
+    models: &ModelRegistry,
+    runtime_paths: &python_runtime::RuntimePaths,
+    approved: Option<&ml::ModelPin>,
+) -> Result<Value, String> {
+    ml::ensure_fresh_model_bars(
+        state,
+        &models.models_dir,
+        arg_str(args, "model_id")?,
+        arg_str(args, "symbol")?,
+    )
+    .await?;
+    let code = approved.map_or(ml::PredictCode::Refuse, ml::PredictCode::Pinned);
+    let s = ml::model_signal_with(
+        arg_str(args, "model_id")?,
+        arg_str(args, "symbol")?,
+        &models.models_dir,
+        runtime_paths,
+        &state.storage,
+        code,
+    )
+    .await?;
+    Ok(json!({"model_id": s.model_id, "symbol": s.symbol,
+              "signal": s.signal, "probability": s.probability}))
+}
+
 /// Execute one agentic tool against live terminal state. Returns a compact
 /// JSON payload (or an `{"error": ...}` payload — tool failures are fed back
 /// to the model so it can retry with different arguments).
-async fn exec_tool(
+///
+/// Nothing here runs Python a user or the Copilot can edit: such a call needs the code the user
+/// approved, which only `copilot_python::execute` holds.
+pub(super) async fn exec_tool(
     name: &str,
     args: &Value,
     state: &AppState,
@@ -883,6 +1112,8 @@ async fn exec_tool(
             let path = arg_str(args, "path")?;
             let content = arg_str(args, "content")?;
             let full = strategy::normalize_strategy_path(path, runtime_paths)?;
+            // A link below the strategy folder would put the write somewhere else entirely.
+            strategy::ensure_inside_root(runtime_paths, &full)?;
             let overwrite = args
                 .get("overwrite")
                 .and_then(|v| v.as_bool())
@@ -896,52 +1127,9 @@ async fn exec_tool(
             // the previous content stays in the history, so no backup copy is made and nothing is lost.
             strategy::save_strategy_as(runtime_paths, path, content.to_string(), "copilot")
                 .map_err(|e| format!("cannot write {path}: {e}"))?;
-            // The user approved this exact content, so running it needs no second approval.
-            state
-                .copilot_trusted_files
-                .lock()
-                .unwrap()
-                .insert(path.to_string(), copilot_tools::content_hash(content));
             Ok(json!({"path": path, "saved": true, "hash": copilot_tools::content_hash(content)}))
         }
-        "run_backtest" => {
-            let req = StrategyBacktestRequestDto {
-                path: arg_str(args, "path")?.to_string(),
-                symbol: arg_str(args, "symbol")?.to_uppercase(),
-                timeframe: args
-                    .get("timeframe")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("d1")
-                    .to_string(),
-                from: args
-                    .get("from")
-                    .and_then(|v| v.as_str())
-                    .map(String::from)
-                    .unwrap_or_else(|| {
-                        (chrono::Utc::now() - chrono::Duration::days(730))
-                            .format("%Y-%m-%d")
-                            .to_string()
-                    }),
-                to: args
-                    .get("to")
-                    .and_then(|v| v.as_str())
-                    .map(String::from)
-                    .unwrap_or_else(|| chrono::Utc::now().format("%Y-%m-%d").to_string()),
-                initial_capital: args.get("initial_capital").and_then(|v| v.as_f64()),
-                commission_bps: args.get("commission_bps").and_then(|v| v.as_f64()),
-                slippage_bps: args.get("slippage_bps").and_then(|v| v.as_f64()),
-                quantity: args.get("quantity").and_then(|v| v.as_f64()),
-            };
-            let r = strategy::run_backtest_inner(req, state, runtime_paths).await?;
-            Ok(json!({
-                "strategy": r.strategy_name, "inferred": r.inferred_strategy,
-                "symbol": r.symbol, "bars": r.bars_analyzed,
-                "metrics": r.metrics,
-                "trades": r.trades.len(),
-                "equity_final": r.equity_curve.last().map(|p| p.equity),
-                "notes": r.notes,
-            }))
-        }
+        "run_backtest" => Err(copilot_python::NEEDS_APPROVAL.into()),
         "export_bars_csv" => {
             let sym = arg_str(args, "symbol")?;
             let tf = args
@@ -984,109 +1172,8 @@ async fn exec_tool(
             })).collect::<Vec<_>>()}),
             )
         }
-        "train_ml_model" => {
-            let dataset = args
-                .get("dataset")
-                .and_then(|v| v.as_str())
-                .map(String::from);
-            let hyperparams = match args.get("hyperparams") {
-                None | Some(Value::Null) => Default::default(),
-                Some(v @ Value::Object(_)) => serde_json::from_value(v.clone())
-                    .map_err(|e| format!("invalid hyperparams: {e}"))?,
-                Some(_) => return Err("`hyperparams` must be an object".into()),
-            };
-            let strings = |key: &str| -> Vec<String> {
-                args.get(key)
-                    .and_then(|v| v.as_array())
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|v| v.as_str().map(String::from))
-                            .collect()
-                    })
-                    .unwrap_or_default()
-            };
-            let text = |key: &str| {
-                args.get(key)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_default()
-                    .to_string()
-            };
-            let algorithm = arg_str(args, "algorithm")?.to_string();
-            let recipe = optional_str(args, "recipe")?;
-            if algorithm == ml_estimators::RECIPE_ALGORITHM {
-                if recipe.as_deref().map(str::trim).unwrap_or("").is_empty() {
-                    return Err("algorithm `recipe` needs `recipe`, the name of a saved recipe; see list_recipes".into());
-                }
-            } else if recipe.is_some() {
-                return Err("`recipe` is only used with algorithm `recipe`".into());
-            }
-            let hyperparams = if algorithm == ml_estimators::RECIPE_ALGORITHM {
-                Default::default()
-            } else {
-                hyperparams
-            };
-            let req = MLTrainingRequestDto {
-                algorithm,
-                data_path: text("data_path"),
-                target_column: text("target_column"),
-                feature_columns: strings("feature_columns"),
-                hyperparams,
-                n_splits: clamp_limit(args.get("n_splits"), 5, 20),
-                // A dataset already holds its features; a raw CSV keeps the old one-lag default.
-                lag_periods: args
-                    .get("lag_periods")
-                    .and_then(|v| v.as_array())
-                    .map(|a| a.iter().filter_map(|v| v.as_i64()).collect())
-                    .unwrap_or_else(|| {
-                        if dataset.is_some() {
-                            Vec::new()
-                        } else {
-                            vec![1]
-                        }
-                    }),
-                dataset,
-                return_column: args
-                    .get("return_column")
-                    .and_then(|v| v.as_str())
-                    .map(String::from),
-                trade_mode: optional_str(args, "trade_mode")?,
-                holdout_pct: optional_number(args, "holdout_pct")?,
-                estimator_file: optional_str(args, "estimator_file")?,
-                recipe: recipe.map(|r| r.trim().to_string()),
-                random_state: optional_integer(args, "random_state")?,
-                ..Default::default()
-            };
-            if req.algorithm == "custom" {
-                // Reaching here means the user approved this run or already approved this exact
-                // file content (see `copilot_mode::requires_approval`). Remember it, so the same
-                // content does not ask again; an edit changes the hash and asks once more.
-                copilot_tools::trust_estimator(state, args, runtime_paths);
-            }
-            let r =
-                ml::train_ml_model_inner(req, &models.models_dir, runtime_paths, state, "copilot")
-                    .await?;
-            let detail = ml::build_detail(&models.models_dir, &r.model_id, Vec::new()).ok();
-            Ok(copilot_more::train_summary(&r, detail.as_ref()))
-        }
-        "get_model_signal" => {
-            ml::ensure_fresh_model_bars(
-                state,
-                &models.models_dir,
-                arg_str(args, "model_id")?,
-                arg_str(args, "symbol")?,
-            )
-            .await?;
-            let s = ml::model_signal_inner(
-                arg_str(args, "model_id")?,
-                arg_str(args, "symbol")?,
-                &models.models_dir,
-                runtime_paths,
-                &state.storage,
-            )
-            .await?;
-            Ok(json!({"model_id": s.model_id, "symbol": s.symbol,
-                      "signal": s.signal, "probability": s.probability}))
-        }
+        "train_ml_model" => train(args, state, models, runtime_paths, None).await,
+        "get_model_signal" => model_signal(args, state, models, runtime_paths, None).await,
         "get_positions" => {
             let positions = state.otm.get_positions();
             Ok(
@@ -1616,7 +1703,13 @@ pub async fn copilot_chat(
                 });
             }
 
-            let system_prompt = copilot_tools::system_prompt(&state, &runtime_paths, mode);
+            let mut system_prompt = copilot_tools::system_prompt(&state, &runtime_paths, mode);
+            if let Some(note) =
+                copilot_tools::resume_note(&state, &copilot_tools::current_turn(&state))
+            {
+                system_prompt.push_str("\n\n");
+                system_prompt.push_str(&note);
+            }
 
             let mut trace: Vec<ToolCallTrace> = Vec::new();
             let state_ref = state.inner();
@@ -1866,6 +1959,9 @@ mod automation_tests;
 
 #[cfg(test)]
 mod closing_tests;
+
+#[cfg(test)]
+mod python_tests;
 
 #[cfg(test)]
 mod mode_reply_tests {
@@ -2263,18 +2359,20 @@ mod approval_flow_tests {
         .await;
         assert!(out.is_none(), "nothing may run before approval");
         assert_eq!(pending.len(), 1);
-        let hash = copilot_tools::content_hash(ESTIMATOR);
+        assert_eq!(pending[0].code[0].text, ESTIMATOR);
         assert!(
-            pending[0].detail.contains(&hash) && pending[0].detail.contains("make_estimator"),
+            pending[0].code[0]
+                .label
+                .contains(&copilot_tools::content_hash(ESTIMATOR)),
             "{}",
-            pending[0].detail
+            pending[0].code[0].label
         );
         assert!(
             pending[0].detail.contains("custom estimator mine.py"),
             "{}",
             pending[0].detail
         );
-        assert!(pending[0].key.contains("#estimator="), "{}", pending[0].key);
+        assert!(pending[0].key.contains("#python="), "{}", pending[0].key);
         assert!(
             trace[0].detail.ends_with("awaiting approval"),
             "{}",
@@ -2352,9 +2450,9 @@ mod approval_flow_tests {
         assert_eq!(pending.len(), 1);
         assert_ne!(pending[0].key, approved_key);
         assert!(
-            pending[0].detail.contains("import os"),
+            pending[0].code[0].text.contains("import os"),
             "{}",
-            pending[0].detail
+            pending[0].code[0].text
         );
     }
 
@@ -2455,17 +2553,17 @@ mod approval_flow_tests {
         .await;
         let out = out.unwrap();
         assert_eq!(out["saved"], true, "{out}");
-        assert_eq!(out["approved_for_training"], false);
         assert!(trace[0].ok);
         assert!(paths.work_root().join("estimators/mine.py").exists());
-        let recorded = state
-            .copilot_trusted_files
-            .lock()
-            .unwrap()
-            .get("estimators/mine.py")
-            .cloned()
-            .unwrap();
-        assert!(recorded.starts_with("authored:"), "{recorded}");
+        let (ran, _, pending) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "train_ml_model",
+            custom("mine.py"),
+        )
+        .await;
+        assert!(ran.is_none() && pending.len() == 1, "{ran:?}");
 
         let (listed, _, _) = run(
             &state,
@@ -2478,7 +2576,6 @@ mod approval_flow_tests {
         let listed = listed.unwrap();
         assert_eq!(listed["count"], 1);
         assert_eq!(listed["files"][0]["name"], "mine.py");
-        assert_eq!(listed["files"][0]["approved_for_training"], false);
         assert!(
             listed["files"][0].get("content").is_none(),
             "the list stays small"
@@ -2495,17 +2592,6 @@ mod approval_flow_tests {
             .as_str()
             .unwrap()
             .contains("make_estimator"));
-
-        copilot_tools::trust_estimator(&state, &custom("mine.py"), &paths);
-        let (listed, _, _) = run(
-            &state,
-            &paths,
-            ChatMode::Ask,
-            "list_estimator_files",
-            json!({}),
-        )
-        .await;
-        assert_eq!(listed.unwrap()["files"][0]["approved_for_training"], true);
 
         // A bad file is rejected with the reason; nothing is written or trusted.
         let (bad, trace, _) = run(
@@ -2540,15 +2626,6 @@ mod approval_flow_tests {
         .await;
         assert_eq!(gone.unwrap()["deleted"], "mine.py");
         assert!(!paths.work_root().join("estimators/mine.py").exists());
-        assert!(
-            state
-                .copilot_trusted_files
-                .lock()
-                .unwrap()
-                .get("estimators/mine.py")
-                .is_none(),
-            "approval goes with the file"
-        );
         let (again, _, _) = run(
             &state,
             &paths,
@@ -2643,38 +2720,37 @@ mod approval_flow_tests {
     }
 
     #[tokio::test]
-    async fn an_executed_custom_run_trusts_exactly_the_content_it_ran() {
-        let (state, paths) = test_state("flow-trust-on-run").await;
+    async fn an_executed_custom_run_is_not_remembered_as_trusted() {
+        let (state, paths) = test_state("flow-once").await;
         write_estimator(&paths, "mine.py", ESTIMATOR);
         let args = custom("mine.py");
-        assert!(copilot_tools::needs_approval(
-            "train_ml_model",
-            &args,
-            &state,
-            &paths
-        ));
-        // The dataset does not exist, so training stops early; the run was still approved.
+        // Without the approved content nothing of the estimator runs, however the call arrives.
         let models = ml::ModelRegistry::new(&paths);
         let err = exec_tool("train_ml_model", &args, &state, &models, &paths)
             .await
             .unwrap_err();
-        assert!(!err.is_empty());
-        assert!(
-            !copilot_tools::needs_approval("train_ml_model", &args, &state, &paths),
-            "approved content is remembered"
-        );
-        // A run with another algorithm touches nothing.
-        let (state2, paths2) = test_state("flow-trust-other").await;
-        write_estimator(&paths2, "mine.py", ESTIMATOR);
-        let _ = exec_tool(
+        assert!(err.contains("needs the user's approval"), "{err}");
+        let (_, _, pending) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
             "train_ml_model",
-            &json!({"algorithm": "random_forest", "dataset": "d", "estimator_file": "mine.py"}),
-            &state2,
-            &ml::ModelRegistry::new(&paths2),
-            &paths2,
+            args.clone(),
         )
         .await;
-        assert!(state2.copilot_trusted_files.lock().unwrap().is_empty());
+        copilot_python::approve(&state, vec![pending[0].key.clone()]).unwrap();
+        // The dataset does not exist, so training stops early; the approval is spent all the same.
+        let (out, _, pending) = run(
+            &state,
+            &paths,
+            ChatMode::Agent,
+            "train_ml_model",
+            args.clone(),
+        )
+        .await;
+        assert!(pending.is_empty() && out.unwrap()["error"].is_string());
+        let (out, _, pending) = run(&state, &paths, ChatMode::Agent, "train_ml_model", args).await;
+        assert!(out.is_none() && pending.len() == 1, "it asks again");
     }
 
     fn voting_recipe(name: &str) -> Value {
@@ -2828,7 +2904,7 @@ mod approval_flow_tests {
             pending[0].detail
         );
         assert!(
-            !pending[0].key.contains("#estimator"),
+            !pending[0].key.contains("#python") && pending[0].code.is_empty(),
             "recipes use the plain approval key: {}",
             pending[0].key
         );
@@ -2934,10 +3010,6 @@ mod approval_flow_tests {
             .as_str()
             .unwrap()
             .contains("not found"));
-        assert!(
-            state.copilot_trusted_files.lock().unwrap().is_empty(),
-            "recipes never touch the estimator trust list"
-        );
     }
 
     #[tokio::test]

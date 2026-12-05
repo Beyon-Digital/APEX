@@ -299,10 +299,12 @@ pub(crate) async fn run_python_module(
     )?;
     let mut command = Command::new(&python);
     python_runtime::apply_python_env(&mut command, runtime_paths, &python)?;
+    // These are shipped modules given data only: nothing in the work folder is imported.
     command
         .current_dir(runtime_paths.work_root())
         .env("PYTHONIOENCODING", "utf-8")
         .kill_on_drop(true)
+        .arg(python_runtime::NO_WORK_FOLDER_IMPORTS)
         .arg("-m")
         .arg(module)
         .args(args);
@@ -733,31 +735,6 @@ pub(crate) fn resolve_for_training(work_root: &Path, name: &str) -> Result<PathB
         ));
     }
     Ok(path)
-}
-
-/// For the Copilot tool layer (`copilot_tools::needs_approval`), which is outside this module.
-#[allow(dead_code)]
-/// The key under which the Copilot's trusted-files map remembers an approved estimator.
-pub fn trust_key(name: &str) -> String {
-    format!("{ESTIMATORS_DIR}/{name}")
-}
-
-/// Whether the Copilot needs the user's approval before training with this estimator file: true
-/// unless the file's current content is exactly what was approved (same mechanism as
-/// `run_backtest`: the entry in `copilot_trusted_files` holds the approved content hash).
-#[allow(dead_code)]
-pub fn needs_approval(state: &AppState, work_root: &Path, name: &str) -> bool {
-    let current = resolve_for_training(work_root, name)
-        .ok()
-        .and_then(|p| fs::read_to_string(p).ok())
-        .map(|text| super::copilot_tools::content_hash(&text));
-    let trusted = state
-        .copilot_trusted_files
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .get(&trust_key(name))
-        .cloned();
-    !(current.is_some() && current == trusted)
 }
 
 /// Save an estimator file and log it. `actor` is "user" or "copilot".

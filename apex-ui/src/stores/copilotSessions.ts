@@ -133,9 +133,24 @@ export function loadSessions(): { sessions: ChatSession[]; activeId: string } {
   return { sessions: [session], activeId: session.id };
 }
 
+/**
+ * Code on approval cards is not stored: it can be large, and a card without its code cannot be
+ * approved, so it is asked for again.
+ */
+function withoutCode(sessions: ChatSession[]): ChatSession[] {
+  return sessions.map((s) => ({
+    ...s,
+    entries: s.entries.map((e) =>
+      e.pendingApprovals?.some((a) => a.code)
+        ? { ...e, pendingApprovals: e.pendingApprovals.map(({ code: _code, ...rest }) => rest) }
+        : e,
+    ),
+  }));
+}
+
 /** Writes sessions, dropping the oldest ones if the quota is exceeded. Returns false if nothing could be stored. */
 export function persist(sessions: ChatSession[], activeId: string): boolean {
-  let toWrite = capSessions(sessions, activeId);
+  let toWrite = withoutCode(capSessions(sessions, activeId));
   for (;;) {
     try {
       localStorage.setItem(SESSIONS_KEY, JSON.stringify({ sessions: toWrite, activeId }));

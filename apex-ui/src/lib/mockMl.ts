@@ -157,6 +157,8 @@ export function mockUsage(modelId: string, automations: { id: string; name: stri
 const fetched = new Map<string, number>();
 const recipes = new Map<string, RecipeDto>();
 const estimators = new Map<string, EstimatorFileDto>();
+/** The content of an estimator file, for the mock's approval of a run. */
+export const mockEstimatorSource = (name: string): string | undefined => estimators.get(name)?.content;
 
 /** Like the backend's canonical_timeframe: "d1" and "1d" are both stored and reported as "1d". */
 const CANONICAL_TIMEFRAMES: Record<string, string> = {

@@ -6,6 +6,18 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Security (Copilot and Python)
+- The Copilot runs no Python that you or it can edit without your approval of exactly that code, in every mode: notebook cells, strategy backtests and sessions, custom estimator training, scoring a custom-estimator model, and switching on or restoring anything that would make an automation run such a model. Ask mode refuses. Before, Agent mode ran notebook cells, backtests and paper sessions without asking.
+- The approval card shows the code in full. An approval is good once, expires after ten minutes and is bound to the code and the arguments: if either changes, nothing runs. Invisible characters are spelled out, and code that cannot be shown faithfully is not offered.
+- A custom estimator or a strategy approved once is no longer trusted for later runs.
+- Approved runs, and all model scoring, cannot import files from the app's work folder.
+- The Copilot no longer writes a strategy or notebook through a symbolic link.
+- A restore of a live automation asks for approval in Agent mode however the object kind is spaced.
+- Design, every path to Python, and what this does not cover (external ACP agents, your own runs of files the Copilot changed): `docs/superpowers/specs/2026-12-05-copilot-python-approval-design.md`.
+
+### Changed (Copilot approvals)
+- Replaying a message after an approval no longer repeats the writes Agent mode had already made for it.
+
 ### Security (live automations)
 - A live automation (any broker other than paper) is switched on only with a confirmation the app issues for exactly the rule shown: single use, valid for 60 seconds, and recorded in the order audit trail before the rule is on. Before, the only question was in the interface.
 - Switching on is enforced in the rule engine, so creating a rule, restoring a version, the Copilot and any later caller are covered. Switching a rule off is never refused.

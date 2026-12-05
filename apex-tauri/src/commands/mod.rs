@@ -7,6 +7,7 @@ pub mod chatgpt;
 pub mod copilot;
 pub mod copilot_mode;
 pub mod copilot_more;
+pub mod copilot_python;
 pub mod copilot_tools;
 pub mod copilot_web;
 pub mod data;

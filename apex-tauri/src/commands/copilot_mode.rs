@@ -4,13 +4,16 @@
 //!   through anyway is refused.
 //! * **Review**: every write-class call pauses for the user's approval (the original behaviour).
 //! * **Agent**: write-class calls run without asking so the copilot can carry a task through
-//!   (write a strategy, backtest it, iterate). Anything that involves a live (non-paper) broker
+//!   (write a strategy, build a dataset, iterate). Anything that involves a live (non-paper) broker
 //!   still pauses for approval, and the live-trading guard still applies underneath.
+//!
+//! In every mode a call that would run Python the user or the Copilot can edit needs the user's
+//! approval of exactly that code (see `copilot_python`), so Ask refuses it.
 //!
 //! The mode is chosen by the user in the chat panel and enforced here on the backend; the model
 //! cannot change it.
 
-use super::{copilot, copilot_more, copilot_tools};
+use super::{copilot, copilot_more, copilot_python, copilot_tools};
 use crate::commands::python_runtime::RuntimePaths;
 use crate::state::AppState;
 use serde_json::Value;
@@ -69,12 +72,15 @@ impl ChatMode {
             }
             Self::Review => {
                 "MODE: REVIEW. Write-class tools (orders, strategies, automations, alerts, training, notebooks, data-feed pins) \
-                 pause for the user's approval; say what you are about to do and wait. Do not retry a call the user declined."
+                 pause for the user's approval; say what you are about to do and wait. Running Python (backtests, strategy sessions, notebook cells, \
+                 custom estimators) always shows the user the code first. Do not retry a call the user declined."
             }
             Self::Agent => {
                 "MODE: AGENT. Carry the task through on your own: call tools, check each result and keep going until the job is done. \
                  Research and paper-trading actions run without asking. Anything involving a live (non-paper) broker still pauses \
-                 for the user's approval: propose it clearly and wait. Do not retry a call the user declined."
+                 for the user's approval, and so does anything that runs Python (backtests, strategy sessions, notebook cells, \
+                 custom estimators and the models trained with them): the user reads that code first. Propose it clearly and wait. \
+                 Do not retry a call the user declined."
             }
         }
     }
@@ -96,6 +102,9 @@ pub fn is_write_tool(name: &str) -> bool {
         || OTHER_WRITE_TOOLS.contains(&name)
 }
 
+/// Tools that run Python on every call, beyond the write lists. Ask cannot approve that.
+const ALWAYS_RUNS_PYTHON: &[&str] = &["run_backtest"];
+
 /// Keep only the tool definitions this mode may use (Ask hides every write tool).
 pub fn tools_for_mode(all: Value, mode: ChatMode) -> Value {
     if mode != ChatMode::Ask {
@@ -109,7 +118,7 @@ pub fn tools_for_mode(all: Value, mode: ChatMode) -> Value {
                     .filter(|t| {
                         t.pointer("/function/name")
                             .and_then(|n| n.as_str())
-                            .map(|n| !is_write_tool(n))
+                            .map(|n| !is_write_tool(n) && !ALWAYS_RUNS_PYTHON.contains(&n))
                             .unwrap_or(true)
                     })
                     .cloned()
@@ -141,8 +150,11 @@ pub fn live_involved(
             live(automation_broker(id).as_deref())
         }
         // Restoring an automation can bring a rule back on its saved broker. This looks at the rule
-        // as it is now; `requires_approval` also looks at the version being restored.
-        "ledger_restore" if args.get("kind").and_then(|v| v.as_str()) == Some("automation") => {
+        // as it is now; `requires_action_approval` also looks at the version being restored. The kind
+        // is trimmed as the restore itself trims it.
+        "ledger_restore"
+            if args.get("kind").and_then(|v| v.as_str()).map(str::trim) == Some("automation") =>
+        {
             let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
             live(automation_broker(id).as_deref())
         }
@@ -150,16 +162,28 @@ pub fn live_involved(
     }
 }
 
-/// Whether the call must pause for the user's approval under `mode`. Review pauses for every
-/// write-class call (a custom-estimator run is one, whatever was approved before). Agent pauses
-/// for live-broker calls (including `create_automation` with `allow_short` on a non-paper
-/// broker), live stops and custom-estimator runs whose file content is not yet approved.
+/// Whether the call must pause for the user's approval under `mode`: because it runs Python (see
+/// `copilot_python::plan`) or for what it does (see [`requires_action_approval`]).
+#[cfg(test)]
 pub fn requires_approval(
     mode: ChatMode,
     name: &str,
     args: &Value,
     state: &AppState,
     paths: &RuntimePaths,
+) -> bool {
+    (mode != ChatMode::Ask && copilot_python::plan(name, args, state, paths).is_some())
+        || requires_action_approval(mode, name, args, state)
+}
+
+/// Whether what the call does needs approval under `mode`, apart from any code it runs. Review
+/// pauses for every write-class call. Agent pauses for live-broker calls (including
+/// `create_automation` with `allow_short` on a non-paper broker) and live stops.
+pub fn requires_action_approval(
+    mode: ChatMode,
+    name: &str,
+    args: &Value,
+    state: &AppState,
 ) -> bool {
     // Refused when run: asking first would offer an approval that cannot do it.
     if copilot_tools::only_the_owner(name, args, state) {
@@ -169,8 +193,7 @@ pub fn requires_approval(
         // Writes are refused in Ask mode before this is consulted.
         ChatMode::Ask => false,
         ChatMode::Review => {
-            copilot::WRITE_TOOLS.contains(&name)
-                || copilot_tools::needs_approval(name, args, state, paths)
+            copilot::WRITE_TOOLS.contains(&name) || copilot_tools::needs_approval(name, args)
         }
         ChatMode::Agent => {
             let broker_of = |id: &str| {
@@ -185,17 +208,16 @@ pub fn requires_approval(
                 // A restored automation may trade live again, judged by the version that comes back.
                 || (name == "ledger_restore" && super::ledger_cmds::restore_needs_live_approval(state, args))
                 // Stopping a live session closes its position at market.
-                || (name == "stop_strategy" && copilot_tools::needs_approval(name, args, state, paths))
-                // Training with a custom estimator runs arbitrary Python, so even Agent mode asks
-                // unless the user already approved that file's exact content.
-                || copilot_tools::custom_training_needs_approval(name, args, state, paths)
+                || (name == "stop_strategy" && copilot_tools::needs_approval(name, args))
         }
     }
 }
 
 /// Whether a call must be refused outright because the mode is read-only.
 pub fn refused_in_ask(name: &str, args: &Value, state: &AppState, paths: &RuntimePaths) -> bool {
-    is_write_tool(name) || copilot_tools::needs_approval(name, args, state, paths)
+    is_write_tool(name)
+        || copilot_tools::needs_approval(name, args)
+        || copilot_python::plan(name, args, state, paths).is_some()
 }
 
 #[cfg(test)]
@@ -511,18 +533,7 @@ mod tests {
             refused_in_ask("train_ml_model", &recipe, &state, &paths),
             "Ask refuses all training"
         );
-        assert!(!copilot_tools::is_custom_training(
-            "train_ml_model",
-            &recipe
-        ));
-        assert!(
-            !copilot_tools::needs_approval("train_ml_model", &recipe, &state, &paths),
-            "no estimator-style approval"
-        );
-        assert_eq!(
-            copilot_tools::approval_key_suffix("train_ml_model", &recipe, &paths),
-            ""
-        );
+        assert!(copilot_python::plan("train_ml_model", &recipe, &state, &paths).is_none());
         // Saving and deleting recipes: Review asks, Agent runs on its own (paper-class research).
         for tool in ["save_recipe", "delete_recipe"] {
             let args = json!({"name": "calm_vote"});
@@ -539,8 +550,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn custom_training_needs_approval_in_review_and_agent_until_trusted_and_is_refused_in_ask(
-    ) {
+    async fn custom_training_needs_approval_every_time_and_is_refused_in_ask() {
         let (state, paths) = copilot_tools::test_support::state("mode-custom").await;
         copilot_tools::test_support::write_estimator(
             &paths,
@@ -563,34 +573,34 @@ mod tests {
         assert!(gated(ChatMode::Review, &custom));
         assert!(
             gated(ChatMode::Agent, &custom),
-            "Agent mode still asks before running new Python"
+            "Agent mode asks before running Python"
         );
         assert!(
             !gated(ChatMode::Agent, &plain),
             "ordinary paper research runs freely in Agent mode"
         );
         assert!(gated(ChatMode::Review, &plain));
+    }
 
-        // Written by the Copilot: still unapproved.
-        copilot_tools::note_estimator_authored(
-            &state,
-            "mine.py",
-            copilot_tools::test_support::ESTIMATOR,
+    #[test]
+    fn a_restore_of_a_live_automation_is_flagged_however_the_kind_is_spaced() {
+        let lookup = |_: &str| Some("zerodha".to_string());
+        for kind in ["automation", " automation ", "automation\n"] {
+            assert!(
+                live_involved("ledger_restore", &json!({"kind": kind, "id": "a"}), &lookup),
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn ask_mode_is_not_offered_the_backtest_it_could_not_run() {
+        let all = serde_json::json!([{"function": {"name": "run_backtest"}}, {"function": {"name": "get_quote"}}]);
+        let ask = tools_for_mode(all, ChatMode::Ask);
+        assert_eq!(
+            ask,
+            serde_json::json!([{"function": {"name": "get_quote"}}])
         );
-        assert!(gated(ChatMode::Agent, &custom));
-        // Approved once: Agent runs it without asking again, Review keeps its blanket rule.
-        copilot_tools::trust_estimator(&state, &custom, &paths);
-        assert!(!gated(ChatMode::Agent, &custom));
-        assert!(gated(ChatMode::Review, &custom));
-        // Still refused in Ask whatever was approved.
-        assert!(refused_in_ask("train_ml_model", &custom, &state, &paths));
-        // An edit puts the gate back.
-        copilot_tools::test_support::write_estimator(
-            &paths,
-            "mine.py",
-            "def make_estimator(params):\n    return 3\n",
-        );
-        assert!(gated(ChatMode::Agent, &custom));
     }
 
     #[tokio::test]

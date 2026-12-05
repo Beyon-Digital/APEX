@@ -667,6 +667,7 @@ pub async fn run_strategy_file(
         state.inner(),
         runtime_paths,
         "user",
+        None,
     )
     .await;
     let finished_at = Utc::now();
@@ -774,11 +775,22 @@ fn record_file_change(
     );
 }
 
-/// Shared backtest implementation — also used by the copilot agent loop.
+/// The user's own backtest of a strategy file as it is on disk.
 pub(crate) async fn run_backtest_inner(
     request: StrategyBacktestRequestDto,
     state: &AppState,
     runtime_paths: &python_runtime::RuntimePaths,
+) -> Result<StrategyBacktestResultDto, String> {
+    run_backtest_with(request, state, runtime_paths, None).await
+}
+
+/// Shared backtest implementation — also used by the copilot agent loop, which passes the source
+/// the user approved: that text runs, and nothing runs if the file no longer holds it.
+pub(crate) async fn run_backtest_with(
+    request: StrategyBacktestRequestDto,
+    state: &AppState,
+    runtime_paths: &python_runtime::RuntimePaths,
+    approved: Option<&str>,
 ) -> Result<StrategyBacktestResultDto, String> {
     validation::validate_symbol(&request.symbol)?;
     validation::validate_path(&request.path)?;
@@ -799,6 +811,10 @@ pub(crate) async fn run_backtest_inner(
             None
         }
     };
+
+    if let Some(source) = approved {
+        super::strategy_worker::check_approved(&full_path, source, provenance.as_ref())?;
+    }
 
     let timeframe = parse_timeframe(&request.timeframe)?;
     let from = parse_date_input(&request.from, false)?;
@@ -848,9 +864,13 @@ pub(crate) async fn run_backtest_inner(
         slippage_bps,
     ));
 
-    let mut worker = super::strategy_worker::Worker::spawn(runtime_paths).await?;
+    let mut worker = super::strategy_worker::Worker::spawn(runtime_paths, approved).await?;
     worker
-        .request(serde_json::json!({"op":"init","path":full_path,"params":{"symbol":symbol_text}}))
+        .request(super::strategy_worker::init_request(
+            &full_path,
+            serde_json::json!({"symbol":symbol_text}),
+            approved,
+        ))
         .await?;
     let mut signals = HashMap::new();
     for bar in &bars {

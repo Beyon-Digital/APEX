@@ -25,11 +25,19 @@ pub struct Worker {
     output: BufReader<ChildStdout>,
 }
 impl Worker {
-    pub async fn spawn(paths: &python_runtime::RuntimePaths) -> Result<Self, String> {
+    /// With `approved` (the source of a run approved from a card), the worker imports only
+    /// APEX's own Python and installed packages besides that source.
+    pub async fn spawn(
+        paths: &python_runtime::RuntimePaths,
+        approved: Option<&str>,
+    ) -> Result<Self, String> {
         let python =
             python_runtime::resolve_python_executable(paths, "APEX_STRATEGY_PYTHON_PATH", &[])?;
         let mut command = Command::new(&python);
         python_runtime::apply_python_env(&mut command, paths, &python)?;
+        if approved.is_some() {
+            command.arg(python_runtime::NO_WORK_FOLDER_IMPORTS);
+        }
         let mut child = command
             .current_dir(paths.work_root())
             .arg("-m")
@@ -68,6 +76,36 @@ impl Worker {
         let _ = self.request(json!({"op":"stop"})).await;
         let _ = self.child.kill().await;
     }
+}
+
+/// The first request to a worker. With `approved`, that source is the strategy and the file at
+/// `full_path` is not read.
+pub fn init_request(full_path: &std::path::Path, params: Value, approved: Option<&str>) -> Value {
+    let mut request = json!({"op":"init","path":full_path,"params":params});
+    if let Some(source) = approved {
+        request["source"] = json!(source);
+    }
+    request
+}
+
+/// Nothing runs unless the strategy file, and the version recorded for the run, still hold exactly
+/// the source the user approved.
+pub fn check_approved(
+    full_path: &std::path::Path,
+    approved: &str,
+    provenance: Option<&Provenance>,
+) -> Result<(), String> {
+    let hash = crate::ledger::Ledger::sha256_hex(approved.as_bytes());
+    let on_disk = std::fs::read(full_path)
+        .map(|bytes| crate::ledger::Ledger::sha256_hex(&bytes))
+        .ok();
+    if on_disk.as_deref() != Some(hash.as_str()) || provenance.is_some_and(|p| p.hash != hash) {
+        return Err(
+            "The strategy changed after it was approved, so nothing ran. Review it again."
+                .to_string(),
+        );
+    }
+    Ok(())
 }
 
 /// One reply line from the worker; `read` is the number of bytes it came with.
@@ -419,6 +457,7 @@ pub fn start_background(
     path: String,
     params: Value,
     actor: &'static str,
+    approved: String,
 ) -> Result<(), String> {
     parse_session_params(&params)?;
     if sessions()
@@ -439,6 +478,7 @@ pub fn start_background(
             state.inner(),
             paths.inner(),
             actor,
+            Some(approved),
         )
         .await
         {
@@ -461,6 +501,7 @@ pub async fn run(
     state: &AppState,
     paths: &python_runtime::RuntimePaths,
     actor: &str,
+    approved: Option<String>,
 ) -> Result<Vec<String>, String> {
     let mut reached_running = false;
     let run_started = Utc::now().to_rfc3339();
@@ -471,6 +512,7 @@ pub async fn run(
         state,
         paths,
         actor,
+        approved,
         &mut reached_running,
     )
     .await;
@@ -528,6 +570,7 @@ async fn run_session(
     state: &AppState,
     paths: &python_runtime::RuntimePaths,
     actor: &str,
+    approved: Option<String>,
     reached_running: &mut bool,
 ) -> Result<Vec<String>, String> {
     let session = parse_session_params(&params)?;
@@ -548,6 +591,9 @@ async fn run_session(
     }
     let full_path = normalize_strategy_path(&path, paths)?;
     let provenance = resolve_provenance(&path, paths, session.broker_id != "paper")?;
+    if let Some(source) = &approved {
+        check_approved(&full_path, source, provenance.as_ref())?;
+    }
     let (tx, mut stop) = watch::channel(false);
     {
         let mut map = sessions().lock().map_err(|e| e.to_string())?;
@@ -572,6 +618,7 @@ async fn run_session(
         actor,
         reached_running,
         provenance,
+        approved,
     )
     .await;
     sessions().lock().map_err(|e| e.to_string())?.remove(&path);
@@ -1100,6 +1147,7 @@ async fn run_inner(
     actor: &str,
     reached_running: &mut bool,
     provenance: Option<Provenance>,
+    approved: Option<String>,
 ) -> Result<Vec<String>, String> {
     let broker_id = session.broker_id.as_str();
     let is_paper = broker_id == "paper";
@@ -1107,9 +1155,9 @@ async fn run_inner(
     let quantity = session.quantity;
 
     let order_source = pinned_strategy_source(paths, &full_path, provenance.as_ref());
-    let mut worker = Worker::spawn(paths).await?;
+    let mut worker = Worker::spawn(paths, approved.as_deref()).await?;
     let init = worker
-        .request(json!({"op":"init","path":full_path,"params":params}))
+        .request(init_request(&full_path, params, approved.as_deref()))
         .await?;
     let subscriptions = init["subscriptions"]
         .as_array()

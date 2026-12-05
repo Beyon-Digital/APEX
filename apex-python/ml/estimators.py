@@ -66,11 +66,12 @@ def file_sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def import_estimator_file(path: str | Path, module_name: str):
+def import_estimator_file(path: str | Path, module_name: str, source: bytes | None = None):
     """Import exactly the file at ``path`` under ``module_name`` and return the module.
 
     Uses :mod:`importlib` with the file location, never the module search path, and writes no
-    ``__pycache__`` next to the user's file.
+    ``__pycache__`` next to the user's file. With ``source``, those bytes (already checked against
+    an approved hash) are run as the module and the file is not read again.
     """
     path = Path(path)
     if not path.is_file():
@@ -83,7 +84,11 @@ def import_estimator_file(path: str | Path, module_name: str):
     previous = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
-        spec.loader.exec_module(module)
+        if source is None:
+            spec.loader.exec_module(module)
+        else:
+            code = compile(source.decode("utf-8-sig"), str(path), "exec", dont_inherit=True)
+            exec(code, module.__dict__)  # noqa: S102 - running the approved estimator is the job
     except BaseException:
         sys.modules.pop(module_name, None)
         raise
