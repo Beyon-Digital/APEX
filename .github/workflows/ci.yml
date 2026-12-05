@@ -39,6 +39,11 @@ jobs:
           workspaces: ". -> target"
           key: ci-${{ runner.os }}
 
+      # Some tests run real Python. The project needs 3.11 or later; Ubuntu 22.04 ships 3.10.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: fmt --check
         run: cargo fmt --all -- --check
 
