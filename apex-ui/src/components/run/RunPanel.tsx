@@ -3,6 +3,7 @@ import { CircleAlert, Info, Power, PowerOff, RefreshCw, ScrollText, Square, Squa
 import { useRunSources } from '../../hooks/useRunSources';
 import { useBrokerAccess } from '../../lib/brokerAccess';
 import { formatQuantity, formatTimestamp } from '../../lib/format';
+import { isLiveRule } from '../../lib/liveRules';
 import { isWorking } from '../../lib/orders';
 import { buildRuns, sessionName, type RunRow } from '../../lib/runs';
 import { setAutomationEnabled, stopStrategyFile } from '../../lib/tauri';
@@ -135,7 +136,7 @@ export const RunPanel: React.FC = () => {
     if (command === 'stop') {
       if (row.live || row.session!.held) setQuestion({ command: 'stop', key: row.key });
       else void stop(row);
-    } else if (command === 'on' && row.live) {
+    } else if (command === 'on' && row.rule && isLiveRule(row.rule)) {
       setFailure(null);
       setQuestion({ command: 'on', rule: row.rule! });
     } else void switchRule(row, command === 'on');

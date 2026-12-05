@@ -52,9 +52,9 @@ or a switch-off that could not be written. At startup a live rule that is on sta
 audit ledger's latest version of it has the same content. Otherwise it is switched off, the file's
 content is kept in the ledger as an `external` version, and the rule says why.
 
-A rule with no ledger history at all is accepted once: on the first start that runs this check
-(marked in the ledger's `automations` stream) when no marker exists yet. That covers rules from
-before the ledger.
+A rule with no ledger history at all is accepted only on the first start that runs this check,
+which then leaves a marker in the ledger's `automations` stream listing the live rules it found
+on. That covers rules from before the ledger.
 
 Without an open ledger nothing can be compared, so rules load as they are. No live rule can be
 switched on in that state, because the confirmation cannot be recorded.
