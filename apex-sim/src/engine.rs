@@ -51,6 +51,8 @@ pub enum SimError {
     Runaway(Time),
     #[error("a figure is out of range")]
     Arithmetic,
+    #[error("walk-forward fold {fold}: the objective scored no trial")]
+    Unscored { fold: usize },
     #[error(transparent)]
     Fees(#[from] FeeError),
 }

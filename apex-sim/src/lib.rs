@@ -16,6 +16,7 @@ mod latency;
 mod log;
 mod metrics;
 mod num;
+mod research;
 mod strategy;
 mod venue;
 
@@ -29,6 +30,9 @@ pub use instrument::{InstrumentSpec, Margin, MarginCharge};
 pub use latency::LatencyModel;
 pub use log::SimLog;
 pub use metrics::{EquityPoint, Metrics};
+pub use research::{
+    best, grid, sweep, walk_forward, Fold, Params, Trial, WalkForward, WalkForwardReport,
+};
 pub use strategy::{Context, OrderUpdate, Strategy, SubmitError, WorkingOrder};
 pub use venue::{Fill, Rejection};
 
