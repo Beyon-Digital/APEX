@@ -1,0 +1,35 @@
+# The demo exchange does not exist; point `base_url` and these permissions at a server of your own.
+manifest_version = 1
+id = "apex-examples.demo-md"
+name = "Demo market data"
+version = "0.1.0"
+publisher = "apex-examples"
+description = "Quotes, bars and a binary stream from an invented demo exchange."
+license = "Apache-2.0"
+api = "0.1.0"
+tier = "wasm"
+kinds = ["market_data"]
+
+[market_data]
+snapshot = true
+poll = true
+decode = true
+timeframes = ["1m", "1d"]
+
+[[permissions.network]]
+host = "demo-exchange.example"
+methods = ["GET"]
+paths = ["/v1/instruments", "/v1/quote", "/v1/history"]
+
+[[permissions.credentials]]
+name = "demo"
+description = "API key of the demo exchange; quotes and history are signed with it"
+fields = ["api_key", "api_secret"]
+hosts = ["demo-exchange.example"]
+optional = true
+
+[limits]
+memory_bytes = 16777216
+fuel_per_call = 100000000
+call_timeout_ms = 5000
+http_requests_per_call = 2

@@ -1,6 +1,14 @@
 [workspace]
-members = ["apex-core", "apex-adapters", "apex-bench", "apex-model", "apex-journal", "apex-md", "apex-oms", "apex-refdata", "apex-tauri", "apex-plugin-api", "apex-plugin"]
+members = ["apex-core", "apex-adapters", "apex-bench", "apex-model", "apex-journal", "apex-md", "apex-oms", "apex-refdata", "apex-tauri", "apex-plugin-api", "apex-plugin", "apex-plugin-host", "plugins/example-market-data", "plugins/hostile-test-plugin"]
 resolver = "2"
+
+# Sandboxed plugins are built with this profile for wasm32-unknown-unknown.
+[profile.plugin]
+inherits = "release"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }
