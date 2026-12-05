@@ -1,25 +1,4 @@
 {
-  "src/components/activity/ActivityPanel.tsx": {
-    "arbitrary": 23,
-    "uppercase": 4,
-    "rawControl": 16
-  },
-  "src/components/activity/activityUtils.ts": {
-    "arbitrary": 1
-  },
-  "src/components/audit/auditUtils.ts": {
-    "arbitrary": 1
-  },
-  "src/components/audit/LedgerBadge.tsx": {
-    "arbitrary": 14,
-    "uppercase": 2,
-    "rawControl": 4
-  },
-  "src/components/audit/OrderTimeline.tsx": {
-    "arbitrary": 24,
-    "uppercase": 2,
-    "rawControl": 7
-  },
   "src/components/audit/VersionDiff.tsx": {
     "arbitrary": 6
   },
@@ -168,10 +147,6 @@
     "uppercase": 5,
     "rawControl": 13
   },
-  "src/components/monitor/HealthMonitor.tsx": {
-    "arbitrary": 7,
-    "rawControl": 1
-  },
   "src/components/news/NewsPanel.tsx": {
     "arbitrary": 10,
     "uppercase": 1,
@@ -211,11 +186,6 @@
     "arbitrary": 58,
     "uppercase": 3,
     "rawControl": 29
-  },
-  "src/components/settings/VaultGate.tsx": {
-    "arbitrary": 7,
-    "uppercase": 2,
-    "rawControl": 4
   },
   "src/components/trading/DataBrowser.tsx": {
     "arbitrary": 11,

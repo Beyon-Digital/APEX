@@ -6,6 +6,21 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (first run)
+- A first-run checklist above the workspace: create the vault, stay on paper or connect a broker, add symbols, open Trade. Each step shows what the app reports, or "Not known" with the reason. It appears when no vault exists yet, never covers anything, starts as one line in a short window, and can be folded, dismissed, and reopened from Settings, General, or the command palette. Nothing in it arms live trading or sends an order.
+
+### Changed (Monitor)
+- Activity, order timelines, the integrity check and Health use the shared components, with a loading skeleton, an empty state and an error with Try again for each, and a keyboard path through entries and orders.
+- Health shows the risk engine's state and limits first, with the live order safeguards. It shows only what has been read: memory the app does not measure reads "Not reported", and running strategy sessions are counted from the sessions.
+- "Reset halt" in Health now asks first, as the status strip does. Both questions say that automations paused by the kill switch resume, and whether live trading is still armed.
+- An order whose outcome is unknown reads "Outcome unknown" instead of "Submitted", and is one timeline with the broker's order once found. Cancel and change failures show their reasons.
+- The order audit drawer and the vault dialog hold focus and close on Escape.
+- Design and the backend gaps: `docs/superpowers/specs/2026-12-06-phase2-monitor-design.md`.
+
+### Fixed (Monitor)
+- A failed halt reset in Health was silent.
+- Escape in a version opened from the order audit drawer closed the drawer too; it now closes only the version.
+- An integrity status that could not be read no longer shows empty head hashes, and a check that cannot run no longer leaves the previous result on screen.
 ### Added (backtests)
 - Backtests run on the simulator (`apex-sim`). The result says it is a simulation and states what was assumed: how orders fill, fees, slippage, position size, short selling and annualisation. It lists warnings (refused orders, a signal on the last bar, a position still open, repaired bars, few returns) and a run fingerprint.
 - Short selling in a backtest, when "Positions" is set to long, short or flat (`allow_short` for the Copilot, shown on its approval card). Paper and live sessions still trade long or flat only.

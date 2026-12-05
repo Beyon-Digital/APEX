@@ -55,27 +55,37 @@ interface LedgerState {
   status: LedgerStatusDto | null;
   result: LedgerVerifyDto | null;
   verifying: boolean;
-  error: string | null;
+  /** Why the status could not be read. */
+  statusError: string | null;
+  /** Why the last check could not run. */
+  verifyError: string | null;
   refresh: () => Promise<void>;
   verify: () => Promise<void>;
 }
 
-export const useLedgerStore = create<LedgerState>((set) => ({
+export const useLedgerStore = create<LedgerState>((set, get) => ({
   status: null,
   result: null,
   verifying: false,
-  error: null,
+  statusError: null,
+  verifyError: null,
   refresh: async () => {
-    try { set({ status: await ledgerStatus(), error: null }); } catch (e) { set({ error: errorText(e) }); }
+    try {
+      const status = await ledgerStatus();
+      if (typeof status?.records !== 'number') throw new Error('The app did not report the ledger status.');
+      set({ status, statusError: null });
+    } catch (e) {
+      set({ statusError: errorText(e) });
+    }
   },
   verify: async () => {
-    set({ verifying: true, error: null });
+    // The last result is not shown while a new check runs, nor kept if it cannot run.
+    set({ verifying: true, verifyError: null, result: null });
     try {
-      const result = await ledgerVerify();
-      set({ result });
-      set({ status: await ledgerStatus() });
+      set({ result: await ledgerVerify() });
+      await get().refresh();
     } catch (e) {
-      set({ error: errorText(e) });
+      set({ verifyError: errorText(e) });
     } finally {
       set({ verifying: false });
     }

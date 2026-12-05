@@ -8,6 +8,7 @@ import { getSymbolFeeds } from '../../lib/tauri';
 import type { SymbolFeedDto } from '../../lib/types';
 import { WATCH_COLUMNS } from '../../lib/watchlists';
 import { sortSymbols } from '../../lib/watchlistValues';
+import { useUiStore } from '../../stores/uiStore';
 import { activeList, useMarketStore } from '../../stores/marketStore';
 import { DataGrid } from '../app/DataGrid';
 import { SymbolSearch } from '../common/SymbolSearch';
@@ -42,6 +43,13 @@ export const Watchlist: React.FC<WatchlistProps> = ({ onSelectSymbol, selectedSy
   const [adding, setAdding] = useState(false);
   const [addStatus, setAddStatus] = useState<{ kind: 'idle' | 'checking' | 'error'; message?: string }>({ kind: 'idle' });
   const [naming, setNaming] = useState<'new' | 'rename' | null>(null);
+  // The setup checklist asks for the add field from outside.
+  const addAsked = useUiStore((s) => s.addSymbolAsked);
+  useEffect(() => {
+    if (!addAsked) return;
+    setAdding(true);
+    useUiStore.getState().addSymbolOpened();
+  }, [addAsked]);
   const [retrying, setRetrying] = useState(false);
 
   const [feeds, setFeeds] = useState<Record<string, SymbolFeedDto>>({});

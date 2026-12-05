@@ -338,4 +338,6 @@ export const ledgerHooks = {
   verify: ledgerVerifyNow,
   status: ledgerStatusNow,
   orderEvents: ledgerListOrderEvents,
+  /** Add an event to the order trail as the backend would. */
+  orderEvent: ledgerOrderEvent,
 };

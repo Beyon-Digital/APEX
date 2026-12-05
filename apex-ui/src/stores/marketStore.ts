@@ -9,7 +9,9 @@ export type Removal =
   | { kind: 'list'; list: WatchList; index: number; feeds: Record<string, string> };
 
 const KEEP_REMOVALS = 20;
-const START: WatchList = { id: 'default', name: DEFAULT_LIST_NAME, symbols: ['RELIANCE.NS', 'TCS.NS', 'HDFCBANK.NS', 'INFY.NS', 'AAPL', 'MSFT', 'GOOGL'] };
+/** What a new install watches. */
+export const STARTER_SYMBOLS: readonly string[] = ['RELIANCE.NS', 'TCS.NS', 'HDFCBANK.NS', 'INFY.NS', 'AAPL', 'MSFT', 'GOOGL'];
+const START: WatchList = { id: 'default', name: DEFAULT_LIST_NAME, symbols: [...STARTER_SYMBOLS] };
 
 interface MarketState {
   quotes: Map<string, QuoteDto>;

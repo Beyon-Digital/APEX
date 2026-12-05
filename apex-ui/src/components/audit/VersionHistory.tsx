@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { PortalContainer } from '../app/portalContainer';
 import { restoredRuleNote } from '../../lib/liveRules';
 import { ledgerRestore, ledgerVersion } from '../../lib/tauri';
 import type { ArtifactKind, VersionContentDto, VersionDto, VersionedKind } from '../../lib/types';
@@ -45,6 +46,8 @@ export const VersionHistory: React.FC<VersionHistoryProps> = ({
   const [innerOpen, setInnerOpen] = useState(false);
   const open = controlled ? Boolean(controlledOpen) : innerOpen;
   const close = () => { if (controlled) onClose?.(); else setInnerOpen(false); };
+  // Inside a modal the panel has to open within it, or the modal keeps focus and clicks to itself.
+  const container = useContext(PortalContainer);
 
   return (
     <>
@@ -56,7 +59,7 @@ export const VersionHistory: React.FC<VersionHistoryProps> = ({
           {buttonLabel}
         </button>
       )}
-      {open && createPortal(<HistoryPanel kind={kind} id={id} onClose={close} onRestored={onRestored} initialVersion={initialVersion} />, document.body)}
+      {open && createPortal(<HistoryPanel kind={kind} id={id} onClose={close} onRestored={onRestored} initialVersion={initialVersion} />, container ?? document.body)}
     </>
   );
 };
@@ -141,7 +144,7 @@ const HistoryPanel: React.FC<PanelProps> = ({ kind, id, onClose, onRestored, ini
   const cut = shown !== null && shown.length > VIEW_CHAR_CAP;
 
   return (
-    <div className="fixed inset-0 z-[80] flex justify-end bg-scrim/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} data-testid="audit-history-backdrop">
+    <div className="fixed inset-0 z-[80] flex justify-end bg-scrim/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} data-testid="audit-history-backdrop" data-nested-dialog>
       <div
         role="dialog" aria-modal="true" aria-label={`Version history of ${id}`}
         className="flex h-full w-full max-w-[36rem] flex-col border-l border-[var(--border-color)] bg-surface-1 text-xs text-text-primary shadow-xl" data-testid="audit-history"
