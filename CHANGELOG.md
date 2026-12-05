@@ -19,6 +19,30 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 - `get_journal_status`: whether the journal is open and verified, its last record and last signed checkpoint, lost events and the current differences.
 - `apex-oms` can list positions, find an order by the venue's id and compare with a broker snapshot without recording.
 - Design: `docs/superpowers/specs/2026-12-05-phase3-wiring-design.md`.
+### Added (trade: orders)
+- The blotter is a shared market-data grid: sortable, drawing only the rows in view, worked from the keyboard, with loading, empty and error states.
+- Filters by symbol, status, side, broker and date. Every time names its zone.
+- Orders update as the app's order events arrive.
+- A working order's quantity or limit price can be changed; a live change needs live trading armed and is reviewed first.
+- "Cancel all" cancels the working orders shown, one at a time, after listing them, and reports each that could not be cancelled. It does not halt trading.
+
+### Added (trade: positions)
+- Positions are on the same grid, with the last price (marked when old), value in the instrument's currency, side in words and the broker.
+- A position can be closed with a market order that is previewed and confirmed first. A live close needs the broker's extra fields chosen by hand, live trading armed and a confirmation that still holds; a change in the position voids the preview.
+
+### Changed (trade: order ticket)
+- The ticket takes its order types, time in force and extra fields from what each adapter declares, instead of a list of broker ids, and sends nothing for an adapter that is unknown or not allowed live orders, saying why.
+- Every order, paper or live, is previewed and confirmed before it is sent. A live preview shows how long its confirmation lasts and is void once it expires or live trading is disarmed.
+- A live ticket and its confirmation carry a danger frame, the word "Live" and the broker's name.
+- Confirmation dialogs return focus where it came from, and ignore the second click of a double click.
+
+### Changed (trade: layout)
+- In windows narrower than 1280px the order ticket and positions beside the chart are wider.
+
+### Fixed (trade: positions)
+- A held symbol that is not on the watchlist is subscribed, so it has a price.
+- A failed read of positions is reported with a way to try again instead of leaving the panel empty.
+- Order events from different brokers with the same order id no longer overwrite each other.
 
 ### Added (packaging)
 - Release installers ship their own CPython 3.12 for running strategies and backtests, fetched at a pinned python-build-standalone release and checked against pinned SHA-256 sums by `scripts/fetch-python.sh`. ML training and scoring still need an interpreter with the `apex-python` dependencies, named in `APEX_ML_PYTHON_PATH`.

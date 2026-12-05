@@ -74,6 +74,25 @@ export function formatQuantity(value: number): string {
   return numberFormat('en-US', { maximumFractionDigits: 8, useGrouping: false }).format(value);
 }
 
+const dateParts = (at: Date) => Object.fromEntries(
+  new Intl.DateTimeFormat('en-US', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+    .formatToParts(at).map((part) => [part.type, part.value]),
+);
+
+/** The short name of the local time zone ("IST", "GMT+1") at a moment. */
+export function timeZoneLabel(at: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-IN', { timeZoneName: 'short' }).formatToParts(at).find((part) => part.type === 'timeZoneName')?.value ?? 'local';
+}
+
+/** A local date and time that always says which zone it is in. The year is left out when it is this one. */
+export function formatTimestamp(value: string, now: Date = new Date()): string {
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return '—';
+  const p = dateParts(at);
+  const year = at.getFullYear() === now.getFullYear() ? '' : ` ${p.year}`;
+  return `${p.day} ${p.month}${year}, ${p.hour}:${p.minute}:${p.second} ${timeZoneLabel(at)}`;
+}
+
 /** JSON represents an infinite profit factor as null (no losing trades). */
 export function formatProfitFactor(value: number | null, wins: number, losses: number): string {
   if (value === null || !Number.isFinite(value)) return wins > 0 && losses === 0 ? '∞' : '—';

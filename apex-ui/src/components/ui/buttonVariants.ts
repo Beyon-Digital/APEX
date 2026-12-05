@@ -19,6 +19,8 @@ export const buttonVariants = cva(
         icon: 'h-8 w-8',
         /** Inside a tile's 20px header. */
         tile: 'h-5 w-5',
+        /** Inside a 28px market-data row. */
+        row: 'h-6 w-6',
       },
     },
     defaultVariants: { variant: 'secondary', size: 'default' },
