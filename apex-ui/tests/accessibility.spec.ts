@@ -122,6 +122,9 @@ for (const scheme of ['light', 'dark'] as const) {
 
       await page.getByTestId('create-alert-button').click();
       await check(page, 'new alert', found);
+      await page.keyboard.press('Escape');
+      await page.getByTestId('alerts-tab-history').click();
+      await check(page, 'alert history', found);
 
       await page.getByTestId('order-type-select').selectOption('STOP_LIMIT');
       await page.getByTestId('order-quantity-input').fill('1');

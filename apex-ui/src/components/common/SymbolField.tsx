@@ -15,6 +15,11 @@ interface SymbolFieldProps {
   onPick?: (symbol: string) => void;
   disabled?: boolean;
   required?: boolean;
+  invalid?: boolean;
+  /** Whether focusing alone shows suggestions; typing always does. */
+  openOnFocus?: boolean;
+  /** The id of the text that explains the field or what is wrong with it. */
+  describedBy?: string;
 }
 
 /**
@@ -23,7 +28,7 @@ interface SymbolFieldProps {
  * plain text input, so typing any symbol and pressing Tab or Enter keeps working.
  */
 export const SymbolField: React.FC<SymbolFieldProps> = ({
-  value, onChange, className = '', placeholder = 'Symbol', testId, ariaLabel = 'Symbol', onPick, disabled, required,
+  value, onChange, className = '', placeholder = 'Symbol', testId, ariaLabel = 'Symbol', onPick, disabled, required, invalid, describedBy, openOnFocus = true,
 }) => {
   const watchlist = useMarketStore((s) => s.watchlist);
   const container = useContext(PortalContainer);
@@ -79,11 +84,13 @@ export const SymbolField: React.FC<SymbolFieldProps> = ({
         disabled={disabled}
         required={required}
         onChange={(e) => { onChange(e.target.value); setOpen(true); setActive(-1); }}
-        onFocus={() => setOpen(true)}
+        onFocus={() => { if (openOnFocus) setOpen(true); }}
         onBlur={() => setTimeout(() => setOpen(false), 120)}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
         aria-label={ariaLabel}
+        aria-invalid={invalid}
+        aria-describedby={describedBy}
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={open && options.length > 0}
@@ -95,31 +102,30 @@ export const SymbolField: React.FC<SymbolFieldProps> = ({
         className={className}
       />
       {open && pos && options.length > 0 && createPortal(
-        <ul
-          id={listId}
-          role="listbox"
-          aria-label={`${ariaLabel} suggestions`}
-          className="fixed z-[85] max-h-56 overflow-auto border border-[var(--border-color)] bg-surface-1 shadow-lg"
+        <div
+          className="fixed z-overlay flex max-h-56 flex-col overflow-hidden rounded border border-border bg-surface shadow-overlay"
           style={{ top: pos.top, left: pos.left, width: pos.width }}
           data-testid={testId ? `${testId}-options` : undefined}
         >
-          {!query && <li className="px-2 py-1 text-[10px] uppercase tracking-wider text-text-muted">Your watchlist</li>}
-          {options.map((option, index) => (
-            <li
-              key={option.symbol}
-              id={`${listId}-${index}`}
-              role="option"
-              aria-selected={index === active}
-              onMouseDown={(e) => { e.preventDefault(); choose(option.symbol); }}
-              onMouseEnter={() => setActive(index)}
-              className={`flex cursor-pointer items-baseline justify-between gap-2 px-2 py-1 text-xs ${index === active ? 'bg-surface-3' : ''}`}
-            >
-              <span className="font-mono font-semibold text-text-primary">{option.symbol}</span>
-              <span className="min-w-0 flex-1 truncate text-text-muted">{option.name}</span>
-              <span className="shrink-0 text-[10px] uppercase text-text-muted">{option.exchange}</span>
-            </li>
-          ))}
-        </ul>,
+          {!query && <p className="px-2 py-1 text-xs text-text-3" aria-hidden="true">Your watchlist</p>}
+          <ul id={listId} role="listbox" aria-label={`${ariaLabel} suggestions`} tabIndex={-1} className="min-h-0 overflow-auto">
+            {options.map((option, index) => (
+              <li
+                key={option.symbol}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={index === active}
+                onMouseDown={(e) => { e.preventDefault(); choose(option.symbol); }}
+                onMouseEnter={() => setActive(index)}
+                className={`flex cursor-pointer items-baseline justify-between gap-2 px-2 py-1 text-xs ${index === active ? 'bg-surface-2' : ''}`}
+              >
+                <span className="font-semibold text-text">{option.symbol}</span>
+                <span className="min-w-0 flex-1 truncate text-text-2">{option.name}</span>
+                <span className="shrink-0 text-xs text-text-2">{option.exchange}</span>
+              </li>
+            ))}
+          </ul>
+        </div>,
         container ?? document.body,
       )}
     </>

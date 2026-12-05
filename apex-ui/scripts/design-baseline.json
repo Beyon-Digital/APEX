@@ -38,13 +38,6 @@
     "uppercase": 5,
     "rawControl": 5
   },
-  "src/components/charts/OrderBookHeatmap.tsx": {
-    "arbitrary": 1
-  },
-  "src/components/charts/OrderBookPanel.tsx": {
-    "arbitrary": 3,
-    "rawControl": 1
-  },
   "src/components/charts/VectorGraph.tsx": {
     "hex": 9,
     "arbitrary": 2
@@ -55,8 +48,6 @@
     "rawControl": 1
   },
   "src/components/common/SymbolField.tsx": {
-    "arbitrary": 4,
-    "uppercase": 2,
     "rawControl": 1
   },
   "src/components/common/SymbolSearch.tsx": {
@@ -263,8 +254,8 @@
     "uppercase": 2
   },
   "src/components/workspace/Workspace.tsx": {
-    "arbitrary": 33,
-    "rawControl": 10
+    "arbitrary": 25,
+    "rawControl": 5
   },
   "src/lib/chartTheme.ts": {
     "hex": 10

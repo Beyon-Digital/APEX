@@ -30,7 +30,15 @@ export const Modal: React.FC<ModalProps> = ({ onClose, title, children, side, te
           <Dialog.Content
             ref={setContent}
             aria-describedby={undefined}
-            onOpenAutoFocus={() => { opener.current = document.activeElement; }}
+            onOpenAutoFocus={(event) => {
+              opener.current = document.activeElement;
+              // A form starts at its first field rather than at the close button.
+              const first = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>('[data-autofocus]');
+              if (first) {
+                event.preventDefault();
+                first.focus();
+              }
+            }}
             onCloseAutoFocus={(event) => {
               const from = opener.current;
               if (from instanceof HTMLElement && from.isConnected) {

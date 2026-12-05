@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Bell } from 'lucide-react';
 import { cn } from '../../lib/cn';
+import { useAlertHistoryStore } from '../../stores/alertHistoryStore';
 import { useNotificationStore } from '../../stores/notificationStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { Button } from '../ui/button';
@@ -42,7 +43,12 @@ export const NotificationCentre: React.FC = () => {
                   variant="ghost"
                   data-testid="notification-item"
                   disabled={!notice.goTo}
-                  onClick={() => { if (notice.goTo) { setCommandTab(notice.goTo); setOpen(false); } }}
+                  onClick={() => {
+                    if (!notice.goTo) return;
+                    if (notice.goTo === 'alerts') useAlertHistoryStore.getState().reveal();
+                    else setCommandTab(notice.goTo);
+                    setOpen(false);
+                  }}
                   className="h-auto w-full flex-col items-start gap-1 whitespace-normal rounded-none px-4 py-3 text-left font-normal text-text disabled:cursor-default disabled:opacity-100 disabled:hover:bg-transparent"
                 >
                   <span className={cn('font-medium', notice.tone === 'danger' && 'text-danger')}>{notice.title}</span>

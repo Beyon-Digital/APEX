@@ -6,6 +6,18 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (alerts)
+- A history of fired alerts, with the time each was received. It is kept on this computer (the newest 500) from what fired while APEX was open, and clearing it asks first.
+- A create form for every alert kind: price above or below, percent move over a chosen window, price at VWAP, session P&L and news keyword. It says what is missing and what will happen.
+
+### Changed (alerts and order book)
+- Automation run reports, which arrive as alerts, are notified as "Automation" and lead to Running. A notification for a fired alert opens its history.
+- An order book that is not real depth says "Estimated depth, not a real order book" above the picture and on it, and says when even the prices may be placeholders.
+- The order book keeps the last picture, marked out of date, when a read fails, and never shows one symbol's depth under another's name.
+
+### Fixed (alerts)
+- Symbol suggestions can be used inside dialogs and are announced as a list of options.
+
 ### Added (watchlist)
 - More than one named watchlist: create, rename, switch and delete. A saved single watchlist becomes the list "Watchlist".
 - Removing a symbol or a list can be undone, with the Undo button or Ctrl/Cmd+Z; a pinned data feed comes back too.
