@@ -14,29 +14,34 @@ Rules that hold throughout:
 | Phase 0: safety fixes | merged | #14 |
 | Phase 1: tokens, sidebar, status strip, layouts, palette, settings page, window | merged | #15 to #18 |
 | Phase 1: accessibility and design checks, browser tests in CI | draft, CI green | #21 |
-| Phase 1: more than one of a panel, new tile headers | draft | #23 (on #21) |
+| Phase 1: more than one of a panel, new tile headers | draft, CI green | #23 (on #21) |
 | Phase 1: adapter capabilities, registry, instrument search | draft, CI green | #22 |
 | Phase 1: routing, remaining primitives, unified event stream, engine API | not started | |
-| Phase 2: Trade (grid, blotter, positions, order ticket) | draft | #27 |
-| Backend for safe position closing (product and exchange on positions, reduce-only close) | in progress, safety gap found in #27 | `fix/safe-position-close` |
-| Phase 2: rest of Trade, Build, Run, Research, Monitor, onboarding, Copilot streaming | not started | |
+| Phase 2: Trade blotter, positions, order ticket | draft | #27 |
+| Safe position closing, by hand and from automations, strategies and the Copilot | drafts | #29, #32 |
+| Phase 2: Run area, watchlist, alerts | in progress | `feat/phase2-run` |
+| Phase 2: Build, Research, Monitor, onboarding, Copilot streaming | not started | |
 | Phase P: bundled Python, resource layout, OS log folder | draft, CI green | #19 |
 | Phase P: ML pack, signing, notarisation, updater, macOS and Windows CI | not started; signing and updater need the owner | |
-| Phase 3: `apex-model` and `apex-journal` | draft, CI green | #20 |
-| Phase 3: `apex-oms` | draft | #24 (on #20) |
-| Phase 3: journal and order manager wired in, shadow mode | draft | #26 |
+| Phase 3: `apex-model`, `apex-journal`, `apex-oms` | drafts, CI green | #20, #24 |
+| Phase 3: journal and order manager in the app, shadow mode | draft | #26 |
 | Phase 3: order manager made authoritative, ledger import | not started; needs a shadow period on real use first | |
 | Phase 4: headless engine | not started | |
 | Phase 5: instrument master, market data core, benchmarks | draft; default idle strategy misses the latency target | #25 |
+| Phase 5: adapters moved onto the new core | not started | |
 | Phase 6: plugin SDK, sandboxed host, signing and catalog | draft | #28 |
 | Phase 6: streams, login sessions, app wiring and install screens, Zerodha port | not started | |
-| Phase 7: data platform | not started | |
-| Phase 8: simulator core | in progress | `feat/phase8-sim` |
+| Phase 7: capture, replay, catalog, import, retention | draft | #31 |
+| Phase 7: live capture wiring, DuckDB, removing old storage | not started | |
+| Phase 8: simulator core | draft; Indian fee figures unverified | #30 |
+| Phase 8: wiring into the app and Python, replacing the old backtester | not started | |
 | Phase 9: ecosystem services, colocated gateway | later, needs the owner | |
 
-`integration/studio` is a local branch combining #19 to #28; only the changelog conflicted. From a clean build it passes format, lint and 1,359 Rust tests (6 ignored). Work that depends on several open pull requests starts from it. #25 to #27 target `integration/base-1` (a snapshot of #19 to #24) and #28 targets `integration/base-2` (that plus #25), so CI does not run on them.
+`integration/studio` combines #19 to #32 without the Run area; only the changelog conflicted. It passes format, lint and 1,593 Rust tests (6 ignored). Its interface has not had a full browser run since #29 merged into it.
 
-Suggested merge order: #19, #20, #22, #21, #23, #24, then point #25 to #27 at `main` and merge them, resolving the changelog each time.
+#25 to #32, apart from the green ones above, target `integration/base-N` snapshots so that each diff shows only its own work; CI does not run on them until they are pointed at `main`.
+
+Suggested merge order: #19, #20, #22, #21, #23, #24, then #25, #26, #27, #28, #29, #30, #31, #32, pointing each at `main` first and resolving the changelog.
 
 ## Needs the owner
 
