@@ -356,6 +356,15 @@ export interface AutomationDto {
   allow_short: boolean;
 }
 
+/** What switching a rule on would switch on. */
+export interface AutomationPreviewDto {
+  rule: AutomationDto;
+  live: boolean;
+  /** Send it with `set_automation_enabled`; null for a paper rule, which needs none. */
+  confirmation_id: string | null;
+  expires_in_secs: number;
+}
+
 export interface CreateAutomationDto {
   name: string;
   kind: string;
@@ -1082,7 +1091,7 @@ export interface OrderEventDto {
   ts: string;
   order_id: string;
   broker_id: string;
-  /** "submitted" | "risk_accepted" | "risk_rejected" | "broker_ack" | "status" | "fill" | "cancel_requested" | "cancelled" | "modified" | "rejected" | "outcome_unknown" | "outcome_resolved" | "kill_switch" | "risk_halt" | "live_armed" | "live_disarmed" */
+  /** "submitted" | "risk_accepted" | "risk_rejected" | "broker_ack" | "status" | "fill" | "cancel_requested" | "cancelled" | "modified" | "rejected" | "outcome_unknown" | "outcome_resolved" | "kill_switch" | "risk_halt" | "live_armed" | "live_disarmed" | "automation_live_enabled" */
   event: string;
   actor: string;
   source: OrderSourceDto | null;

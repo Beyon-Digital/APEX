@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { restoredRuleNote } from '../../lib/liveRules';
 import { ledgerRestore, ledgerVersion } from '../../lib/tauri';
 import type { ArtifactKind, VersionContentDto, VersionDto, VersionedKind } from '../../lib/types';
 import { useArtifactStore } from '../../stores/artifactStore';
@@ -123,7 +124,8 @@ const HistoryPanel: React.FC<PanelProps> = ({ kind, id, onClose, onRestored, ini
       }
       setConfirm(null);
       setSelected([]);
-      setMessage(`Restored version ${version} as the new version ${record.version}. Nothing was overwritten.`);
+      const note = kind === 'automation' ? await restoredRuleNote(id) : null;
+      setMessage(`Restored version ${version} as the new version ${record.version}. Nothing was overwritten.${note ? ` ${note}` : ''}`);
       onRestored?.(record);
       reload();
     } catch (e) {

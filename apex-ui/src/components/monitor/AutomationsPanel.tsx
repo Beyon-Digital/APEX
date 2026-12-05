@@ -19,6 +19,9 @@ import { EnableAutomationDialog } from '../run/EnableAutomationDialog';
 import { useBrokerAccess } from '../../lib/brokerAccess';
 import { useRunStore } from '../../stores/runStore';
 import { VersionHistory } from '../audit/VersionHistory';
+import { Info } from 'lucide-react';
+import { isLiveRule, savedOffMessage } from '../../lib/liveRules';
+import { Button } from '../ui/button';
 
 const POLL_MS = 5000;
 
@@ -55,6 +58,8 @@ export const AutomationsPanel: React.FC = () => {
   const [shortBusy, setShortBusy] = useState<string | null>(null);
   const [shortErrors, setShortErrors] = useState<Record<string, string>>({});
   const [resuming, setResuming] = useState<AutomationDto | null>(null);
+  /** Something that happened to a rule which the owner did not ask for. */
+  const [notice, setNotice] = useState<string | null>(null);
   const access = useBrokerAccess();
   const noteSwitchedOn = useRunStore((s) => s.noteSwitchedOn);
   const positions = useOrderStore((s) => s.positions);
@@ -145,8 +150,9 @@ export const AutomationsPanel: React.FC = () => {
       if (busy) return;
       setBusy(true);
       setError(null);
+      setNotice(null);
       try {
-        await createAutomation({
+        const created = await createAutomation({
           name: name.trim() || `${modelId} on ${symbol}`,
           kind: 'model_signal',
           symbol: symbol.trim().toUpperCase(),
@@ -157,6 +163,7 @@ export const AutomationsPanel: React.FC = () => {
           broker_id: formBroker,
           allow_short: formShort,
         });
+        if (!created.enabled) setNotice(savedOffMessage(created.name));
         setName('');
         setSymbol('');
         await refresh();
@@ -187,7 +194,10 @@ export const AutomationsPanel: React.FC = () => {
       setShortBusy(rule.id);
       setShortErrors((e) => Object.fromEntries(Object.entries(e).filter(([id]) => id !== rule.id)));
       try {
-        await setAutomationShort(rule.id, !rule.allow_short);
+        const after = await setAutomationShort(rule.id, !rule.allow_short);
+        if (rule.enabled && !after.enabled) {
+          setNotice(`${rule.name} was switched off: allowing shorts changes what a live rule may do. Resume it once you have checked it.`);
+        }
         await refresh();
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
@@ -229,6 +239,14 @@ export const AutomationsPanel: React.FC = () => {
       {error && (
         <div className="mx-3 mt-2 px-3 py-2 text-xs text-bear bg-bear/10 border border-bear/30 rounded" data-testid="automations-error">
           {error}
+        </div>
+      )}
+
+      {notice && (
+        <div role="status" className="mx-3 mt-2 flex items-center gap-2 rounded border border-border bg-surface px-3 py-2 text-xs text-text" data-testid="automations-notice">
+          <Info size={16} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">{notice}</span>
+          <Button size="compact" variant="ghost" onClick={() => setNotice(null)}>Dismiss</Button>
         </div>
       )}
 
@@ -357,9 +375,9 @@ export const AutomationsPanel: React.FC = () => {
                   </button>
                   <button
                     // A live rule orders without asking once on, so switching it on asks first.
-                    onClick={() => { if (!r.enabled && access(r.broker_id).live) setResuming(r); else void toggle(r.id, r.enabled); }}
-                    disabled={!r.enabled && access(r.broker_id).live && Boolean(access(r.broker_id).blocked)}
-                    title={!r.enabled && access(r.broker_id).live ? access(r.broker_id).blocked ?? undefined : undefined}
+                    onClick={() => { if (!r.enabled && isLiveRule(r)) setResuming(r); else void toggle(r.id, r.enabled); }}
+                    disabled={!r.enabled && isLiveRule(r) && Boolean(access(r.broker_id).blocked)}
+                    title={!r.enabled && isLiveRule(r) ? access(r.broker_id).blocked ?? undefined : undefined}
                     className={`px-2 py-0.5 text-[10px] font-mono rounded border disabled:opacity-50 ${
                       r.enabled
                         ? 'border-warning/40 text-warning hover:bg-warning/10'

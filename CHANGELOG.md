@@ -6,6 +6,18 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Security (live automations)
+- A live automation (any broker other than paper) is switched on only with a confirmation the app issues for exactly the rule shown: single use, valid for 60 seconds, and recorded in the order audit trail before the rule is on. Before, the only question was in the interface.
+- Switching on is enforced in the rule engine, so creating a rule, restoring a version, the Copilot and any later caller are covered. Switching a rule off is never refused.
+
+### Changed (live automations)
+- A new live automation is saved switched off, and restoring a version never switches one on. Both say so.
+- Allowing short selling on a live automation that is on switches it off. Forbidding it leaves it on, so that it can still cover its own short.
+- The Copilot can no longer switch a live automation on, with or without approval; it asks you to do it in Running or Automations.
+- At startup a live automation that is on stays on only if the audit ledger holds it as it stands; one edited outside APEX, or whose switching off did not reach the file, comes up switched off and says why. Automations already on at upgrade stay on.
+- A live run whose rule is switched off or changed while it is being scored sends no order.
+- Design and what this does not cover: `docs/superpowers/specs/2026-12-05-live-automation-confirm-design.md`.
+
 ### Added (alerts)
 - A history of fired alerts, with the time each was received. It is kept on this computer (the newest 500) from what fired while APEX was open, and clearing it asks first.
 - A create form for every alert kind: price above or below, percent move over a chosen window, price at VWAP, session P&L and news keyword. It says what is missing and what will happen.

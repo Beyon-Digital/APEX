@@ -161,6 +161,10 @@ pub fn requires_approval(
     state: &AppState,
     paths: &RuntimePaths,
 ) -> bool {
+    // Refused when run: asking first would offer an approval that cannot do it.
+    if copilot_tools::only_the_owner(name, args, state) {
+        return false;
+    }
     match mode {
         // Writes are refused in Ask mode before this is consulted.
         ChatMode::Ask => false,

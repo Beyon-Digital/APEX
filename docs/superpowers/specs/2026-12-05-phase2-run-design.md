@@ -145,8 +145,8 @@ hooks. `check:bundle` also looks for the new hooks.
 - `stop_strategy_file` succeeds for a session that is not running and reports no "stopping" state.
 - Nothing reports whether the automation scheduler is paused (kill switch) or off in config, or the
   `[automations]` limits; no next-run time; no per-run history of a rule.
-- Enabling a live rule needs no confirmation id, and `create_automation` creates a rule already on.
-  Restoring a rule from the ledger can switch it on.
+- Closed since: switching a live rule on needs a confirmation from the backend, and neither
+  creating nor restoring one switches it on. See `2026-12-05-live-automation-confirm-design.md`.
 - No promote-to-live command.
 - Watchlists are not stored or audited by the backend, and the Copilot cannot name a list.
 - Fired alerts are not stored; there is no read of them, no event time, no enable or disable of a

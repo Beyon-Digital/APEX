@@ -19,8 +19,10 @@ Rules that hold throughout:
 | Phase 1: routing, remaining primitives, unified event stream, engine API | not started | |
 | Phase 2: Trade blotter, positions, order ticket | draft | #27 |
 | Safe position closing, by hand and from automations, strategies and the Copilot | drafts | #29, #32 |
-| Phase 2: Run area, watchlist, alerts | in progress | `feat/phase2-run` |
-| Phase 2: Build, Research, Monitor, onboarding, Copilot streaming | not started | |
+| Phase 2: Run area, watchlist, alerts | draft | #33 |
+| Backend confirmation before a live automation switches on | in progress | `fix/live-automation-confirm` |
+| Phase 2: Build area, one page per strategy | in progress | `feat/phase2-build` |
+| Phase 2: ML job API, Research, Monitor, onboarding, Copilot streaming | not started | |
 | Phase P: bundled Python, resource layout, OS log folder | draft, CI green | #19 |
 | Phase P: ML pack, signing, notarisation, updater, macOS and Windows CI | not started; signing and updater need the owner | |
 | Phase 3: `apex-model`, `apex-journal`, `apex-oms` | drafts, CI green | #20, #24 |
@@ -37,11 +39,11 @@ Rules that hold throughout:
 | Phase 8: wiring into the app and Python, replacing the old backtester | not started | |
 | Phase 9: ecosystem services, colocated gateway | later, needs the owner | |
 
-`integration/studio` combines #19 to #32 without the Run area; only the changelog conflicted. It passes format, lint and 1,593 Rust tests (6 ignored). Its interface has not had a full browser run since #29 merged into it.
+`integration/studio` combines #19 to #33. It passes format, lint and 1,593 Rust tests (6 ignored; #33 changes no Rust), the build, lint, bundle and design checks, and all 697 browser tests against the in-browser mock.
 
-#25 to #32, apart from the green ones above, target `integration/base-N` snapshots so that each diff shows only its own work; CI does not run on them until they are pointed at `main`.
+#25 to #33, apart from the green ones above, target `integration/base-N` snapshots so that each diff shows only its own work; CI does not run on them until they are pointed at `main`.
 
-Suggested merge order: #19, #20, #22, #21, #23, #24, then #25, #26, #27, #28, #29, #30, #31, #32, pointing each at `main` first and resolving the changelog.
+Suggested merge order: #19, #20, #22, #21, #23, #24, then #25, #26, #27, #28, #29, #30, #31, #32, #33, pointing each at `main` first and resolving the changelog.
 
 ## Needs the owner
 

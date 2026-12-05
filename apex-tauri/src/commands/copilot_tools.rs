@@ -174,6 +174,18 @@ pub fn needs_approval(name: &str, args: &Value, state: &AppState, paths: &Runtim
     }
 }
 
+/// Whether a call asks for something only the owner can do in the app: switching on a live
+/// automation that is off. The call is refused whatever has been approved, so no approval is asked.
+pub fn only_the_owner(name: &str, args: &Value, state: &AppState) -> bool {
+    name == "set_automation_enabled"
+        && args.get("enabled").and_then(|v| v.as_bool()) == Some(true)
+        && args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .and_then(|id| state.automations.get(id))
+            .is_some_and(|rule| rule.is_live() && !rule.enabled)
+}
+
 /// Tools added here that need user approval when `[copilot] require_approval` is set.
 pub const EXTRA_WRITE_TOOLS: &[&str] = &["start_strategy", "modify_order"];
 
@@ -652,7 +664,7 @@ fn describe_call_inner(name: &str, args: &Value) -> String {
             format!("{} {}", name.replace('_', " "), s("path"))
         }
         "create_automation" => format!(
-            "Automation `{}`{}: model {} on {}, qty {}, every {}s, threshold {}, on {}",
+            "Automation `{}`{}: model {} on {}, qty {}, every {}s, threshold {}, on {}{}",
             s("name"),
             if wants_short(args) {
                 " (may go SHORT: sells shares it does not own)"
@@ -668,7 +680,12 @@ fn describe_call_inner(name: &str, args: &Value) -> String {
             args.get("threshold")
                 .and_then(|v| v.as_f64())
                 .unwrap_or(0.5),
-            broker()
+            broker(),
+            if broker() == "paper" {
+                ""
+            } else {
+                " (saved switched off)"
+            }
         ),
         "set_automation_enabled" => format!(
             "{} automation {}",
@@ -750,7 +767,7 @@ pub const ML_WORKFLOW: &str = "ML WORKFLOW (building a model for automated tradi
 - train_ml_model {algorithm, dataset}. It cross-validates in time order, so every test fold is later than its training data.\n\
 - Read the result and get_model before you praise it: accuracy against baseline_accuracy (always guessing the common class), strategy return against buy and hold, number of trades, whether the folds agree, and which features carry the importance. Read the flags.\n\
 - Iterate: change hyperparameters (shallower trees, fewer estimators, class_weight), drop noisy features, change the horizon or timeframe, add symbols. Change one thing per run and compare runs.\n\
-- Only a model that beats both the baseline and buy and hold on several folds with enough trades earns a create_automation, and then on the paper broker with a small quantity. Never go live on your own.\n\
+- Only a model that beats both the baseline and buy and hold on several folds with enough trades earns a create_automation, and then on the paper broker with a small quantity. Never go live on your own: a live rule is saved switched off and only the user can switch it on.\n\
 - Warn the user about overfitting: many features on few rows, a great score on one fold, a few trades. Say plainly when a model is not good enough.\n\
 - Choose the data: list_symbol_data shows what is stored, fetch_symbol_history downloads more. Add your own formulas as custom_features, but check each with check_expression first, keep them trailing-window (past bars only) and set fee_pct to the real round-trip cost.\n\
 - Train with holdout_pct (for example 20) so the last stretch of time is scored once, untouched by tuning. Compare the hold-out result and the cross-validated result against the baseline; a gap between them means overfitting. list_algorithms shows every algorithm and its hyperparameters. The `custom` algorithm trains a Python estimator file you write with save_estimator_file, and the user must approve running it.";
