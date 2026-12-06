@@ -1,21 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
-import { ArrowLeft } from 'lucide-react';
-import { AdapterManager } from './AdapterManager';
+import { AccountsSection, ConnectionsLink } from './AccountsSection';
 import { ChatGptCard } from './ChatGptCard';
-import { DataFeedsOverview } from './DataFeedsOverview';
 import { ProviderKeyField } from './ProviderKeyField';
 import { VersionHistory } from '../audit/VersionHistory';
+import { Page } from '../app/Page';
 import { Button } from '../ui/button';
 import { SETTINGS_TABS, type SettingsTab } from '../workspace/settingsSections';
 import { useUiStore } from '../../stores/uiStore';
 import { useLiveStore } from '../../stores/liveStore';
-import { useMarketStore } from '../../stores/marketStore';
-import { useBrokerStore } from '../../stores/brokerStore';
 import { useSetupStore } from '../../stores/setupStore';
-import { clearBrokerSession, getAppSettings, listBrokerConnections, saveAppSettings, setBrokerSession, subscribeSymbols, zerodhaLogin } from '../../lib/tauri';
+import { getAppSettings, saveAppSettings } from '../../lib/tauri';
 import { applyAppearance } from '../../lib/appearance';
-import type { AppSettingsDto, AppSettingsUpdateDto, BrokerConnectionDto, LlmProviderWriteDto } from '../../lib/types';
+import type { AppSettingsDto, AppSettingsUpdateDto, LlmProviderWriteDto } from '../../lib/types';
 
 const SETTINGS_LABELS: Record<string, string> = {
   paper: 'Paper Trading',
@@ -95,36 +92,16 @@ const sameDraft = (a: AppSettingsUpdateDto, b: AppSettingsUpdateDto) => JSON.str
  * there after a look at something else; the sections themselves mount only while it is open.
  */
 export const SettingsPage: React.FC = () => {
-  const open = useUiStore((s) => s.settingsOpen);
-  const closeSettings = useUiStore((s) => s.closeSettings);
+  const open = useUiStore((s) => s.page === 'settings');
+  const closePage = useUiStore((s) => s.closePage);
   const settingsTab = useUiStore((s) => s.settingsTab);
   const setSettingsTab = useUiStore((s) => s.setSettingsTab);
-  const watchlist = useMarketStore((s) => s.watchlist);
   const liveStatus = useLiveStore((s) => s.status);
-  const [brokerTokens, setBrokerTokens] = useState<Record<string, string>>({});
-  const [brokerActionError, setBrokerActionError] = useState<string | null>(null);
-  const [brokerBusyId, setBrokerBusyId] = useState<string | null>(null);
-  const [kiteToken, setKiteToken] = useState('');
   const [appSettings, setAppSettings] = useState<AppSettingsDto | null>(null);
   const [settingsDraft, setSettingsDraft] = useState<AppSettingsUpdateDto | null>(null);
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [settingsSuccess, setSettingsSuccess] = useState<string | null>(null);
-  const brokerConnections = useBrokerStore((s) => s.connections);
-  const setBrokerConnections = useBrokerStore((s) => s.setConnections);
-  const activeBrokerId = useBrokerStore((s) => s.activeBrokerId);
-  const setActiveBrokerId = useBrokerStore((s) => s.setActiveBrokerId);
-
-  const refreshBrokerConnections = useCallback(async () => {
-    try {
-      const nextConnections = await listBrokerConnections();
-      setBrokerConnections(nextConnections);
-      setBrokerActionError(null);
-    } catch (err) {
-      setBrokerActionError(err instanceof Error ? err.message : 'Unable to load broker connections');
-    }
-  }, [setBrokerConnections]);
-
   /** The draft as the saved settings would fill it in. */
   const savedDraft = useRef<AppSettingsUpdateDto | null>(null);
   const showSaved = useCallback((next: AppSettingsDto) => {
@@ -156,65 +133,10 @@ export const SettingsPage: React.FC = () => {
 
   useEffect(() => {
     if (open) {
-      void refreshBrokerConnections();
       void refreshAppSettings();
       setSettingsSuccess(null);
     }
-  }, [open, refreshAppSettings, refreshBrokerConnections]);
-
-  // Focus follows the page in, and goes back where it came from unless it has moved on.
-  const heading = useRef<HTMLHeadingElement>(null);
-  const returnTo = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    if (document.activeElement !== heading.current) returnTo.current = document.activeElement as HTMLElement | null;
-    heading.current?.focus();
-    return () => {
-      if (document.activeElement === document.body) returnTo.current?.focus();
-    };
-  }, [open]);
-
-  const handleBrokerTokenChange = useCallback((brokerId: string, token: string) => {
-    setBrokerTokens((current) => ({
-      ...current,
-      [brokerId]: token,
-    }));
-  }, []);
-
-  const handleConnectBroker = useCallback(async (brokerId: string) => {
-    const token = brokerTokens[brokerId]?.trim();
-
-    if (!token) {
-      setBrokerActionError('Enter a live session token before connecting a broker.');
-      return;
-    }
-
-    setBrokerBusyId(brokerId);
-    try {
-      await setBrokerSession(brokerId, token);
-      await refreshBrokerConnections();
-      await subscribeSymbols(watchlist);
-      setBrokerTokens((current) => ({ ...current, [brokerId]: '' }));
-      setBrokerActionError(null);
-    } catch (err) {
-      setBrokerActionError(err instanceof Error ? err.message : 'Unable to connect broker');
-    } finally {
-      setBrokerBusyId(null);
-    }
-  }, [brokerTokens, refreshBrokerConnections, watchlist]);
-
-  const handleDisconnectBroker = useCallback(async (brokerId: string) => {
-    setBrokerBusyId(brokerId);
-    try {
-      await clearBrokerSession(brokerId);
-      await refreshBrokerConnections();
-      setBrokerActionError(null);
-    } catch (err) {
-      setBrokerActionError(err instanceof Error ? err.message : 'Unable to disconnect broker');
-    } finally {
-      setBrokerBusyId(null);
-    }
-  }, [refreshBrokerConnections]);
+  }, [open, refreshAppSettings]);
 
   const handleSaveSettings = useCallback(async () => {
     if (!settingsDraft) {
@@ -236,28 +158,6 @@ export const SettingsPage: React.FC = () => {
       setSettingsBusy(false);
     }
   }, [settingsDraft, showSaved]);
-
-  const executionBrokers = brokerConnections.filter((broker) => broker.mode === 'paper' || broker.execution_available);
-
-  const handleKiteLogin = useCallback(async () => {
-    const token = kiteToken.trim();
-    if (!token) {
-      setBrokerActionError('Paste the request_token from the Kite login redirect URL.');
-      return;
-    }
-    setBrokerBusyId('zerodha');
-    try {
-      await zerodhaLogin(token);
-      await refreshBrokerConnections();
-      await subscribeSymbols(watchlist);
-      setKiteToken('');
-      setBrokerActionError(null);
-    } catch (err) {
-      setBrokerActionError(err instanceof Error ? err.message : 'Kite login failed');
-    } finally {
-      setBrokerBusyId(null);
-    }
-  }, [kiteToken, refreshBrokerConnections, watchlist]);
 
   const updateLlmProvider = useCallback((id: string, patch: Partial<LlmProviderWriteDto>) => {
     setSettingsDraft((current) => current ? {
@@ -314,13 +214,7 @@ export const SettingsPage: React.FC = () => {
   if (!open) return null;
 
   return (
-    <section data-testid="settings-panel" aria-labelledby="settings-title" className="absolute inset-0 z-40 flex flex-col bg-bg">
-      <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3 md:px-6">
-        <Button variant="ghost" size="icon" aria-label="Close settings" title="Back to the workspace" onClick={closeSettings} data-testid="settings-close-x">
-          <ArrowLeft size={20} strokeWidth={1.5} aria-hidden="true" />
-        </Button>
-        <h1 id="settings-title" ref={heading} tabIndex={-1} className="text-2xl font-semibold tracking-heading text-text">Settings</h1>
-      </header>
+    <Page title="Settings" onClose={closePage} closeLabel="Close settings" testId="settings-panel" closeTestId="settings-close-x">
       <Tabs.Root value={settingsTab} onValueChange={(value) => setSettingsTab(value as SettingsTab)} orientation="vertical" className="flex min-h-0 flex-1 flex-col md:flex-row">
         <Tabs.List aria-label="Settings sections" className="flex shrink-0 flex-wrap gap-1 border-b border-border p-2 md:w-56 md:flex-col md:flex-nowrap md:overflow-y-auto md:border-b-0 md:border-r">
           {SETTINGS_TABS.map((tab) => (
@@ -337,172 +231,20 @@ export const SettingsPage: React.FC = () => {
         </Tabs.List>
         <Tabs.Content value={settingsTab} className="min-h-0 min-w-0 flex-1 overflow-y-auto" data-testid={`settings-pane-${settingsTab}`}>
           <div className="max-w-reading space-y-4 p-4 md:p-6">
-                {settingsTab === 'accounts' && (
-                  <>
-                    <AdapterManager />
-                    <details className="border border-[var(--border-color)] bg-surface-0 p-3" data-testid="session-tokens-details">
-                      <summary className="cursor-pointer text-xs font-medium text-text-secondary">Session tokens (advanced)</summary>
-                      <p className="mt-1 text-[11px] text-text-muted">For brokers that give you a token to paste (Angel One, Groww, Robinhood), or to pick the account new orders use.</p>
-                      <div className="mt-3">
-              <div data-testid="broker-settings-section">
-                <div className="mb-2 flex items-center justify-between">
-                  <h4 className="text-xs font-medium text-text-secondary">Session tokens</h4>
-                  <button
-                    type="button"
-                    onClick={() => void refreshBrokerConnections()}
-                    className="px-2 py-1 text-[11px] bg-surface-2 hover:bg-surface-3 border border-[var(--border-color)] rounded"
-                    data-testid="refresh-broker-connections"
-                  >
-                    Refresh
-                  </button>
-                </div>
-
-                <label className="flex flex-wrap items-center justify-between gap-4 text-sm">
-                  <span>Active Execution Broker</span>
-                  <select
-                    value={activeBrokerId}
-                    onChange={(e) => setActiveBrokerId(e.target.value)}
-                    className="min-w-[220px] px-2 py-1 text-sm bg-surface-0 border border-[var(--border-color)] rounded"
-                    data-testid="active-broker-select"
-                  >
-                    {(executionBrokers.length > 0 ? executionBrokers : [{
-                      broker_id: 'paper',
-                      display_name: 'Paper Trading',
-                      mode: 'paper',
-                    } as Pick<BrokerConnectionDto, 'broker_id' | 'display_name' | 'mode'>]).map((broker) => (
-                      <option key={broker.broker_id} value={broker.broker_id}>
-                        {broker.mode === 'paper' ? 'Paper (Simulated)' : broker.display_name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                {brokerActionError && (
-                  <p className="mt-2 text-xs text-bear" data-testid="broker-action-error">
-                    {brokerActionError}
-                  </p>
-                )}
-
-                <div className="mt-3 space-y-3">
-                  {brokerConnections.map((broker) => {
-                    const statusTone = broker.status === 'connected' || broker.status === 'ready'
-                      ? 'border-bull/30 text-bull'
-                      : broker.status === 'auth_required' || broker.status === 'not_configured'
-                        ? 'border-warning/30 text-warning'
-                        : 'border-bear/30 text-bear';
-
-                    return (
-                      <div
-                        key={broker.broker_id}
-                        className="rounded border border-[var(--border-color)] bg-surface-0 p-3"
-                        data-testid={`broker-card-${broker.broker_id}`}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm font-medium text-text-primary">{broker.display_name}</span>
-                              <span className="rounded bg-surface-2 px-2 py-0.5 text-[10px] uppercase tracking-wide text-text-muted">
-                                {broker.mode}
-                              </span>
-                              {broker.execution_available && (
-                                <span className="rounded bg-surface-2 px-2 py-0.5 text-[10px] text-text-muted">Execution</span>
-                              )}
-                              {broker.market_data_available && (
-                                <span className="rounded bg-surface-2 px-2 py-0.5 text-[10px] text-text-muted">Market Data</span>
-                              )}
-                            </div>
-                            <p className="mt-2 text-xs text-text-muted">{broker.message}</p>
-                          </div>
-
-                          <span className={`rounded border px-2 py-1 text-[10px] uppercase tracking-wide ${statusTone}`}>
-                            {broker.status.replace('_', ' ')}
-                          </span>
-                        </div>
-
-                        {broker.mode === 'live' && broker.configured ? (
-                          <div className="mt-3 flex items-center gap-2">
-                            <input
-                              type="password"
-                              value={brokerTokens[broker.broker_id] ?? ''}
-                              onChange={(e) => handleBrokerTokenChange(broker.broker_id, e.target.value)}
-                              placeholder={broker.token_field_label || 'Session Token'}
-                              className="min-w-0 flex-1 px-3 py-2 text-xs bg-surface-1 border border-[var(--border-color)] rounded"
-                              data-testid={`broker-token-${broker.broker_id}`}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void handleConnectBroker(broker.broker_id)}
-                              disabled={brokerBusyId === broker.broker_id || !(brokerTokens[broker.broker_id] ?? '').trim()}
-                              className="px-3 py-2 text-xs bg-primary-500 hover:bg-primary-600 text-accent-fg rounded disabled:opacity-50"
-                              data-testid={`broker-connect-${broker.broker_id}`}
-                            >
-                              {brokerBusyId === broker.broker_id ? 'Working…' : 'Connect'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDisconnectBroker(broker.broker_id)}
-                              disabled={brokerBusyId === broker.broker_id || !broker.authenticated}
-                              className="px-3 py-2 text-xs bg-surface-2 hover:bg-surface-3 border border-[var(--border-color)] rounded disabled:opacity-50"
-                              data-testid={`broker-disconnect-${broker.broker_id}`}
-                            >
-                              Disconnect
-                            </button>
-                          </div>
-                        ) : broker.mode === 'live' ? (
-                          <p className="mt-3 text-xs text-text-muted">
-                            Fill the required `.env` values and restart the desktop app to enable this broker.
-                          </p>
-                        ) : null}
-
-                        {broker.broker_id === 'zerodha' && broker.configured ? (
-                          <div className="mt-2 rounded border border-[var(--border-color)] bg-surface-1 px-3 py-2">
-                            <p className="text-[11px] text-text-muted">
-                              Kite Connect login: open
-                              {' '}<code>https://kite.trade/connect/login?api_key=YOUR_KEY</code>{' '}
-                              in a browser, sign in, then paste the <code>request_token</code> from the redirect URL here.
-                            </p>
-                            <div className="mt-2 flex items-center gap-2">
-                              <input
-                                type="text"
-                                value={kiteToken}
-                                onChange={(e) => setKiteToken(e.target.value)}
-                                placeholder="request_token"
-                                className="min-w-0 flex-1 px-3 py-2 text-xs bg-surface-0 border border-[var(--border-color)] rounded font-mono"
-                                data-testid="kite-request-token"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => void handleKiteLogin()}
-                                disabled={brokerBusyId === 'zerodha' || !kiteToken.trim()}
-                                className="px-3 py-2 text-xs bg-primary-500 hover:bg-primary-600 text-accent-fg rounded disabled:opacity-50"
-                                data-testid="kite-login"
-                              >
-                                {brokerBusyId === 'zerodha' ? 'Working…' : 'Kite Login'}
-                              </button>
-                            </div>
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-                      </div>
-                    </details>
-                  </>
-                )}
+                {settingsTab === 'accounts' && <AccountsSection />}
 
                 {settingsTab === 'data' && (
                   <>
                     <div data-testid="market-data-settings-section" className="space-y-3">
+                      <ConnectionsLink tab="data">Which source serves each symbol, and each source&apos;s setup, are on the Connections screen.</ConnectionsLink>
                       <div>
-                        <h4 className="text-xs font-medium text-text-secondary">Default data provider</h4>
-                        <p className="mt-1 text-[11px] text-text-muted">Used for tickers you haven&apos;t pinned. Pin a specific feed for any ticker from the SRC badge in the Watchlist.</p>
+                        <h2 className="text-sm font-semibold">Public feed at startup</h2>
+                        <p className="mt-1 text-xs text-text-2">Read when APEX starts. Choosing Binance, Coinbase or Polymarket turns its public price feed on. It does not set a default source.</p>
                       </div>
                       {settingsDraft ? (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <label className="flex flex-col gap-1 text-sm">
-                          <span>Preferred Market Data Adapter</span>
+                          <span>Market data adapter</span>
                           <select
                             value={settingsDraft.market_data.adapter}
                             onChange={(e) => {
@@ -525,7 +267,6 @@ export const SettingsPage: React.FC = () => {
                         </div>
                       ) : <p className="text-sm text-text-muted">Loading…</p>}
                     </div>
-                    <DataFeedsOverview />
                   </>
                 )}
 
@@ -962,7 +703,7 @@ export const SettingsPage: React.FC = () => {
             <p className="text-success" data-testid="settings-success">{settingsSuccess}</p>
           ) : (
             <p className="text-text-3">
-              Storage and adapter changes apply after restart (running on <strong className="font-medium text-text">{appSettings ? formatSettingsLabel(appSettings.runtime_storage_backend) : 'current settings'}</strong>). Accounts and API keys apply immediately.
+              Storage and adapter changes apply after restart (running on <strong className="font-medium text-text">{appSettings ? formatSettingsLabel(appSettings.runtime_storage_backend) : 'current settings'}</strong>). Connections and API keys apply immediately.
             </p>
           )}
         </div>
@@ -973,6 +714,6 @@ export const SettingsPage: React.FC = () => {
           </Button>
         </div>
       </footer>
-    </section>
+    </Page>
   );
 };

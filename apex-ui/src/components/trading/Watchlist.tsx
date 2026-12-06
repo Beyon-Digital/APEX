@@ -53,6 +53,8 @@ export const Watchlist: React.FC<WatchlistProps> = ({ onSelectSymbol, selectedSy
   const [retrying, setRetrying] = useState(false);
 
   const [feeds, setFeeds] = useState<Record<string, SymbolFeedDto>>({});
+  // A source chosen elsewhere (Connections) is read at once, not at the next poll.
+  const chosenSources = useMarketStore((s) => s.providerPrefs);
   const loadFeeds = useCallback(async () => {
     try {
       const found = await getSymbolFeeds(watched);
@@ -65,7 +67,7 @@ export const Watchlist: React.FC<WatchlistProps> = ({ onSelectSymbol, selectedSy
     void loadFeeds();
     const timer = setInterval(() => void loadFeeds(), FEEDS_MS);
     return () => clearInterval(timer);
-  }, [loadFeeds]);
+  }, [loadFeeds, chosenSources]);
   const refreshFeeds = useCallback(() => void loadFeeds(), [loadFeeds]);
 
   const [sorting, setSorting] = useState<SortingState>([]);

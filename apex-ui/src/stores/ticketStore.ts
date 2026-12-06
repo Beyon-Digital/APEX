@@ -13,7 +13,7 @@ interface TicketState {
 export const useTicketStore = create<TicketState>((set) => ({
   focusWanted: false,
   show: () => {
-    useUiStore.getState().closeSettings();
+    useUiStore.getState().closePage();
     const workspace = useWorkspaceStore.getState();
     if (workspace.viewMode === 'tiles') workspace.ensureTile('orders');
     else workspace.setCommandTab('chart');

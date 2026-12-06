@@ -24,6 +24,7 @@ import { useStrategyStore } from '../../stores/strategyStore';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { AlertsPanel } from '../alerts/AlertsPanel';
 import { SettingsPage } from '../settings/SettingsPage';
+import { ConnectionsPage } from '../connections/ConnectionsPage';
 import { AREAS, areaOfTab } from './areas';
 import { withLayoutUndo } from '../../lib/layoutUndo';
 import { Sidebar } from './Sidebar';
@@ -49,9 +50,10 @@ export const Workspace: React.FC = () => {
   const dialog = useUiStore((s) => s.dialog);
   const openDialog = useUiStore((s) => s.openDialog);
   const closeDialog = useUiStore((s) => s.closeDialog);
-  const settingsOpen = useUiStore((s) => s.settingsOpen);
+  const pageOpen = useUiStore((s) => s.page !== null);
   const openSettings = useUiStore((s) => s.openSettings);
-  const closeSettings = useUiStore((s) => s.closeSettings);
+  const openConnections = useUiStore((s) => s.openConnections);
+  const closePage = useUiStore((s) => s.closePage);
   const [layoutName, setLayoutName] = useState('');
   const [saveConfirmation, setSaveConfirmation] = useState(false);
   const [loadConfirmation, setLoadConfirmation] = useState(false);
@@ -77,7 +79,7 @@ export const Workspace: React.FC = () => {
     // A backtest is something a strategy has: asking for it opens the strategy page there.
     if (requested === 'backtest') useStrategyStore.getState().setTab('backtests');
     const tab = requested === 'backtest' ? 'strategy' : requested;
-    useUiStore.getState().closeSettings();
+    useUiStore.getState().closePage();
     setCenterTab(tab);
     const store = useWorkspaceStore.getState();
     store.setLastTab(tab);
@@ -112,7 +114,7 @@ export const Workspace: React.FC = () => {
   useEffect(() => {
     if (lastShownAs.current === shownAs) return;
     lastShownAs.current = shownAs;
-    useUiStore.getState().closeSettings();
+    useUiStore.getState().closePage();
   }, [shownAs]);
 
   // React to CommandBar dispatches
@@ -123,7 +125,7 @@ export const Workspace: React.FC = () => {
 
   useEffect(() => {
     if (commandSymbol) {
-      useUiStore.getState().closeSettings();
+      useUiStore.getState().closePage();
       setSelectedSymbol(commandSymbol);
       setCommandSymbol(null);
     }
@@ -163,7 +165,7 @@ export const Workspace: React.FC = () => {
       setViewMode(layout.config.viewMode);
     }
     closeDialog();
-    closeSettings();
+    closePage();
     setLoadConfirmation(true);
     setTimeout(() => setLoadConfirmation(false), 3000);
   };
@@ -282,6 +284,7 @@ export const Workspace: React.FC = () => {
         onSaveLayout={() => openDialog('save-layout')}
         onLoadLayout={() => openDialog('load-layout')}
         onSettings={() => openSettings()}
+        onConnections={() => openConnections()}
         notice={
           <>
             {saveConfirmation && <p className="px-2 py-1 text-xs text-success" data-testid="layout-save-confirmation">Layout saved successfully</p>}
@@ -292,8 +295,8 @@ export const Workspace: React.FC = () => {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <SetupChecklist />
       <div className="relative flex min-h-0 flex-1 flex-col">
-      {/* Hidden rather than unmounted behind settings, so panels keep their size and state. */}
-      <div className={`isolate flex min-h-0 flex-1 flex-col ${settingsOpen ? 'invisible' : ''}`}>
+      {/* Hidden rather than unmounted behind a page, so panels keep their size and state. */}
+      <div className={`isolate flex min-h-0 flex-1 flex-col ${pageOpen ? 'invisible' : ''}`}>
       {viewMode === 'tiles' && <TiledWorkspace renderPanel={renderPanel} selectedSymbol={selectedSymbol} />}
 
       {/* Main Workspace Grid (focus mode) */}
@@ -398,6 +401,7 @@ export const Workspace: React.FC = () => {
       )}
       </div>
       <SettingsPage />
+      <ConnectionsPage />
       </div>
       </div>
       </div>
