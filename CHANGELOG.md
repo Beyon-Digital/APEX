@@ -6,6 +6,10 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-06
+
+The `v0.1.0` installers published on GitHub on 5 December 2026 already contain everything below except the first two entries, which concern Windows.
+
 ### Removed (DuckDB)
 
 - The DuckDB adapter in `apex-adapters`, which the app never used. The library it bundled did not compile with the current Microsoft compiler, so the Windows installer could not be built.
