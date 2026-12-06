@@ -34,9 +34,10 @@ export function pack(manifest: string, signer?: Publisher): Buffer {
 
 export const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-export async function openMarketData(page: Page) {
-  await page.getByTestId('open-settings').click();
-  await page.getByTestId('settings-tab-data').click();
+/** The data plugins, among the sources on the Connections screen. */
+export async function openPlugins(page: Page) {
+  await page.getByTestId('open-connections').click();
+  await page.getByTestId('connections-tab-data').click();
   await page.getByTestId('plugins-section').scrollIntoViewIfNeeded();
 }
 

@@ -1,5 +1,6 @@
 import React from 'react';
 import { brokerAccess } from '../../lib/brokerAccess';
+import { isPluginFeed } from '../../lib/feeds';
 import { useBrokerStore } from '../../stores/brokerStore';
 import { useCapabilities, useCapabilityStore } from '../../stores/capabilityStore';
 import { useMarketStore } from '../../stores/marketStore';
@@ -57,7 +58,7 @@ const Content: React.FC = () => {
             {views.map((view) => (
               <TabsTrigger key={view.id} value={view.id} className={TAB} data-testid={`connections-tab-${view.id}`}>
                 <span className="font-semibold text-text">{view.label}</span>
-                <span className="block w-full truncate text-xs font-normal text-text-2" title={view.answer} data-testid={`connections-answer-${view.id}`}>{view.answer}</span>
+                <span className="block w-full whitespace-normal break-words text-xs font-normal text-text-2" data-testid={`connections-answer-${view.id}`}>{view.answer}</span>
               </TabsTrigger>
             ))}
           </TabsList>
@@ -69,7 +70,7 @@ const Content: React.FC = () => {
           ) : (
             <>
               <TabsContent value="data">
-                <LiveData sources={capabilities.capabilities.filter((a) => a.market_data !== null)} watched={watched} adapters={adapters} data={data} />
+                <LiveData sources={capabilities.capabilities.filter((a) => a.market_data !== null && !isPluginFeed(a.id))} watched={watched} adapters={adapters} data={data} />
               </TabsContent>
               <TabsContent value="orders">
                 <OrdersView adapters={adapters} health={data.health} />
@@ -77,7 +78,6 @@ const Content: React.FC = () => {
             </>
           )}
         </Tabs>
-        <p className="text-xs text-text-3">Custom adapters cannot be added from the app yet.</p>
       </div>
     </div>
   );

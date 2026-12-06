@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { choose, COINBASE, DEMO, install, openMarketData, pack, publisher, sha256 } from './pluginPackages';
+import { choose, COINBASE, DEMO, install, openPlugins, pack, publisher, sha256 } from './pluginPackages';
 
 const DEMO_ID = 'apex-examples.demo-md';
 const COINBASE_ID = 'apex-examples.coinbase-md';
@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
 
 test.describe('Installing a data plugin', () => {
   test('consent shows the publisher, key, hash and every permission, and needs trust said explicitly', async ({ page }) => {
-    await openMarketData(page);
+    await openPlugins(page);
     await expect(page.getByTestId('plugins-empty')).toBeVisible();
     const bytes = pack(DEMO(), publisher());
     await choose(page, bytes);
@@ -56,7 +56,7 @@ test.describe('Installing a data plugin', () => {
   });
 
   test('there is no unsigned path, and a changed file is refused', async ({ page }) => {
-    await openMarketData(page);
+    await openPlugins(page);
     await choose(page, pack(DEMO()));
     await expect(page.getByTestId('plugin-install-failed')).toContainText('not signed');
     await expect(page.getByTestId('plugin-install-confirm')).toHaveCount(0);
@@ -73,7 +73,7 @@ test.describe('Installing a data plugin', () => {
   });
 
   test('a plugin that asks for more than market data, or for this machine, cannot be installed', async ({ page }) => {
-    await openMarketData(page);
+    await openPlugins(page);
     const signer = publisher();
     for (const [manifest, reason] of [
       [DEMO().replace('kinds = ["market_data"]', 'kinds = ["market_data", "execution"]'), 'No plugin can place an order'],
@@ -90,7 +90,7 @@ test.describe('Installing a data plugin', () => {
   });
 
   test('an update that asks for more is marked, and another key cannot take its place', async ({ page }) => {
-    await openMarketData(page);
+    await openPlugins(page);
     const signer = publisher();
     await install(page, pack(DEMO(), signer));
 
@@ -112,7 +112,7 @@ test.describe('Installing a data plugin', () => {
 
 test.describe('An installed data plugin', () => {
   test('prices a ticker only once chosen, says so, and never values a live order', async ({ page }) => {
-    await openMarketData(page);
+    await openPlugins(page);
     await install(page, pack(COINBASE(), publisher()));
     await page.getByTestId(`plugin-details-${COINBASE_ID}`).click();
     await expect(page.getByTestId('plugin-secrets')).toContainText('None asked for');
@@ -125,7 +125,7 @@ test.describe('An installed data plugin', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('plugin-source-note')).toHaveCount(0);
 
-    await openMarketData(page);
+    await openPlugins(page);
     await page.getByTestId(`plugin-details-${COINBASE_ID}`).click();
     await page.getByTestId('plugin-ticker-input').fill('btc-usd');
     await page.getByTestId('plugin-ticker-add').click();
@@ -149,7 +149,7 @@ test.describe('An installed data plugin', () => {
   });
 
   test('the chart of a chosen ticker says where its figures come from', async ({ page }) => {
-    await openMarketData(page);
+    await openPlugins(page);
     await install(page, pack(COINBASE(), publisher()));
     await page.getByTestId(`plugin-details-${COINBASE_ID}`).click();
     await page.getByTestId('plugin-ticker-input').fill('RELIANCE.NS');
@@ -160,7 +160,7 @@ test.describe('An installed data plugin', () => {
   });
 
   test('can be disabled, enabled and removed, and its tickers return to automatic', async ({ page }) => {
-    await openMarketData(page);
+    await openPlugins(page);
     await install(page, pack(COINBASE(), publisher()));
     await page.getByTestId(`plugin-details-${COINBASE_ID}`).click();
     await page.getByTestId('plugin-ticker-input').fill('AAPL');
@@ -187,7 +187,7 @@ test.describe('An installed data plugin', () => {
   });
 
   test('does not go on pricing a ticker removed from the watchlist', async ({ page }) => {
-    await openMarketData(page);
+    await openPlugins(page);
     await install(page, pack(COINBASE(), publisher()));
     await page.getByTestId(`plugin-details-${COINBASE_ID}`).click();
     await page.getByTestId('plugin-ticker-input').fill('SOL-USD');
@@ -195,12 +195,12 @@ test.describe('An installed data plugin', () => {
     await expect(page.getByTestId(`plugin-doing-${COINBASE_ID}`)).toHaveText('Prices SOL-USD.');
     await page.getByTestId('tab-chart').click();
     await page.getByRole('button', { name: 'Remove SOL-USD' }).click();
-    await openMarketData(page);
+    await openPlugins(page);
     await expect(page.getByTestId(`plugin-doing-${COINBASE_ID}`)).toHaveText('No ticker uses it yet.');
   });
 
   test('keeps credentials in the vault, and says so when it is locked', async ({ page }) => {
-    await openMarketData(page);
+    await openPlugins(page);
     await choose(page, pack(DEMO(), publisher()));
     await page.getByTestId('plugin-grant-demo').check();
     await page.getByTestId('plugin-trust').check();
@@ -220,12 +220,9 @@ test.describe('An installed data plugin', () => {
     await expect(key).toHaveValue('');
 
     // Locked: nothing can be typed, stored or removed, and the way back is offered.
-    await page.getByTestId('settings-tab-accounts').click();
     await page.getByTestId('vault-lock').click();
     await page.getByTestId('vault-skip').click();
-    await page.getByTestId('settings-tab-data').click();
     await expect(page.getByTestId('plugins-vault')).toContainText('locked');
-    await page.getByTestId(`plugin-details-${DEMO_ID}`).click();
     await expect(page.getByTestId('plugin-credential-locked-demo')).toContainText('locked');
     await expect(key).toHaveAttribute('readonly', '');
     await expect(save).toHaveCount(0);
@@ -238,7 +235,7 @@ test.describe('An installed data plugin', () => {
   });
 
   test('a stopped plugin says why, can be reset, and its settings are checked', async ({ page }) => {
-    await openMarketData(page);
+    await openPlugins(page);
     await install(page, pack(DEMO(), publisher()));
     await hook(page, 'patchMockPlugin', DEMO_ID, {
       state: 'faulted', message: 'the call used up its fuel', faults: 3,
@@ -272,7 +269,7 @@ test.describe('An installed data plugin', () => {
 test.describe('The list of plugins', () => {
   test('shows that it is loading, and a failure with a way to try again', async ({ page }) => {
     await page.evaluate(() => { (window as unknown as { __mockFaults: object }).__mockFaults = { list_plugins: { delayMs: 400, error: 'The app is busy', times: 1 } }; });
-    await openMarketData(page);
+    await openPlugins(page);
     await expect(page.getByTestId('plugins-loading')).toBeVisible();
     await expect(page.getByTestId('plugins-error')).toContainText('The app is busy');
     await page.getByTestId('plugins-retry').click();
@@ -281,7 +278,7 @@ test.describe('The list of plugins', () => {
 
   test('says when it cannot be read, and offers no change then', async ({ page }) => {
     await hook(page, 'patchMockPlugin', null, 'The list of installed plugins cannot be read (broken). No plugin is loaded and nothing is changed.');
-    await openMarketData(page);
+    await openPlugins(page);
     await expect(page.getByTestId('plugins-problem')).toContainText('cannot be read');
     await expect(page.getByTestId('plugin-install-open')).toHaveCount(0);
   });
@@ -299,7 +296,7 @@ for (const scheme of ['light', 'dark'] as const) {
       result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
         .forEach((v) => v.nodes.forEach((n) => found.push(`${name}: ${v.id} | ${n.target.join(' ')} | ${n.html.slice(0, 120)}`)));
     };
-    await openMarketData(page);
+    await openPlugins(page);
     await choose(page, pack(DEMO(), publisher()));
     await page.getByTestId('plugin-trust').check();
     await scan('consent');
@@ -316,7 +313,7 @@ for (const scheme of ['light', 'dark'] as const) {
 }
 
 test('everything can be done from the keyboard', async ({ page }) => {
-  await openMarketData(page);
+  await openPlugins(page);
   const open = page.getByTestId('plugin-install-open');
   await open.focus();
   const chooser = page.waitForEvent('filechooser');

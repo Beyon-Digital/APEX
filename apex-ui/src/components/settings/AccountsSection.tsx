@@ -1,5 +1,5 @@
 import React from 'react';
-import { useUiStore, type ConnectionsTab } from '../../stores/uiStore';
+import { useUiStore, type ConnectionsPart, type ConnectionsTab } from '../../stores/uiStore';
 import { ErrorNotice, Skeleton } from '../app/states';
 import { AdapterRow } from '../connections/AdapterRow';
 import { hasSaved } from '../connections/status';
@@ -7,11 +7,19 @@ import { useAdapters } from '../connections/useAdapters';
 import { VaultBar } from '../connections/VaultBar';
 import { Button } from '../ui/button';
 
+interface LinkProps {
+  tab: ConnectionsTab;
+  part?: ConnectionsPart;
+  label?: string;
+  testId?: string;
+  children: React.ReactNode;
+}
+
 /** Where a thing that used to be set up here is now. */
-export const ConnectionsLink: React.FC<{ tab: ConnectionsTab; children: React.ReactNode }> = ({ tab, children }) => (
+export const ConnectionsLink: React.FC<LinkProps> = ({ tab, part, label = 'Open Connections', testId = 'settings-open-connections', children }) => (
   <div className="flex flex-wrap items-center gap-3 border-b border-border py-3">
     <p className="min-w-0 flex-1 basis-64 text-sm">{children}</p>
-    <Button size="compact" onClick={() => useUiStore.getState().openConnections(tab)} data-testid="settings-open-connections">Open Connections</Button>
+    <Button size="compact" onClick={() => useUiStore.getState().openConnections(tab, part)} data-testid={testId}>{label}</Button>
   </div>
 );
 

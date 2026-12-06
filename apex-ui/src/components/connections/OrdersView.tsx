@@ -147,6 +147,7 @@ export const OrdersView: React.FC<Props> = ({ adapters, health }) => {
 
       <section aria-labelledby="blocked-title">
         <h2 id="blocked-title" className="text-xl font-semibold">Cannot take orders</h2>
+        <p className="text-sm text-text-2">Data plugins cannot take orders either.</p>
         <ul>
           {others.map((adapter) => (
             <li key={adapter.id} className="border-b border-border py-2" data-testid={`orders-blocked-${adapter.id}`}>

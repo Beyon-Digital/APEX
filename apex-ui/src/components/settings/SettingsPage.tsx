@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { AccountsSection, ConnectionsLink } from './AccountsSection';
 import { ChatGptCard } from './ChatGptCard';
-import { PluginsSection } from '../plugins/PluginsSection';
 import { ProviderKeyField } from './ProviderKeyField';
 import { VersionHistory } from '../audit/VersionHistory';
 import { Page } from '../app/Page';
@@ -238,6 +237,7 @@ export const SettingsPage: React.FC = () => {
                   <>
                     <div data-testid="market-data-settings-section" className="space-y-3">
                       <ConnectionsLink tab="data">Which source serves each symbol, and each source&apos;s setup, are on the Connections screen.</ConnectionsLink>
+                      <ConnectionsLink tab="data" part="plugins" label="Open data plugins" testId="settings-open-plugins">Signed data plugins are installed and managed there too, under Live data.</ConnectionsLink>
                       <div>
                         <h2 className="text-sm font-semibold">Public feed at startup</h2>
                         <p className="mt-1 text-xs text-text-2">Read when APEX starts. Choosing Binance, Coinbase or Polymarket turns its public price feed on. It does not set a default source.</p>
@@ -268,7 +268,6 @@ export const SettingsPage: React.FC = () => {
                         </div>
                       ) : <p className="text-sm text-text-muted">Loading…</p>}
                     </div>
-                    <PluginsSection />
                   </>
                 )}
 

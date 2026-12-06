@@ -4,6 +4,7 @@ import { cn } from '../../lib/cn';
 import { isPluginFeed } from '../../lib/feeds';
 import { useMarketStore } from '../../stores/marketStore';
 import { usePluginStore } from './pluginStore';
+import { pluginLabel } from './words';
 
 /**
  * Said wherever a ticker's figures are acted on or drawn: that a plugin was chosen to supply
@@ -18,7 +19,7 @@ export const PluginSourceNote: React.FC<{ symbol: string; timeframe?: string; cl
 
   if (!feed || !list) return null;
   const plugin = list.plugins.find((p) => p.feed_id === feed && p.enabled);
-  const name = plugin ? `${plugin.name} (plugin)` : null;
+  const name = plugin ? pluginLabel(plugin.name) : null;
   const words = !plugin
     ? `${symbol} is set to a plugin that is not enabled, so another source prices it.`
     : timeframe === undefined

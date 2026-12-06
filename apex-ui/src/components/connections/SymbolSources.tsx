@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
+import { Plug } from 'lucide-react';
+import { isPluginFeed } from '../../lib/feeds';
 import { pinFeed } from '../../lib/pinFeed';
-import type { FeedOptionDto, SymbolFeedDto } from '../../lib/types';
+import type { FeedOptionDto, PluginViewDto, SymbolFeedDto } from '../../lib/types';
 import { useUiStore } from '../../stores/uiStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { EmptyState, ErrorNotice, Skeleton } from '../app/states';
+import { usePluginStore } from '../plugins/pluginStore';
+import { pluginLabel } from '../plugins/words';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
 import { Select } from '../ui/select';
@@ -16,6 +20,14 @@ const NAMED = 5;
 const usable = (option: FeedOptionDto | undefined) => Boolean(option?.supports && option.ready);
 const whyNot = (option: FeedOptionDto) => (!option.supports ? ' (does not cover)' : !option.ready ? ' (not connected)' : '');
 
+/** Said under a chosen plugin: that it is one, and why it is sending nothing when it is not. */
+function pluginMark(feed: SymbolFeedDto, id: string, plugins: PluginViewDto[]) {
+  const option = feed.options.find((o) => o.adapter_id === id);
+  if (usable(option)) return 'Plugin';
+  if (option) return 'Plugin, not sending';
+  return plugins.find((p) => p.feed_id === id)?.enabled === false ? 'Plugin, disabled' : 'Plugin, not available';
+}
+
 const list = (symbols: string[]) => (symbols.length <= NAMED ? symbols.join(', ') : `${symbols.slice(0, NAMED).join(', ')} and ${symbols.length - NAMED} more`);
 
 /** Every source any watched symbol lists, each once. */
@@ -25,6 +37,14 @@ function allSources(feeds: SymbolFeedDto[]) {
     for (const o of feed.options) found.set(o.adapter_id, { id: o.adapter_id, name: o.name, ready: o.ready });
   }
   return [...found.values()];
+}
+
+/** A chosen source the app does not offer now, such as a plugin that was disabled. */
+function absentName(id: string, plugins: PluginViewDto[]) {
+  if (!isPluginFeed(id)) return `${id} (not connected)`;
+  const plugin = plugins.find((p) => p.feed_id === id);
+  if (!plugin) return `${id} (plugin, not available)`;
+  return `${plugin.name} (plugin, ${plugin.enabled ? 'not available' : 'disabled'})`;
 }
 
 function showWatchlist() {
@@ -42,6 +62,7 @@ export const SymbolSources: React.FC<{ watched: string[]; data: Feeds }> = ({ wa
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [failed, setFailed] = useState<{ message: string; retry: () => void } | null>(null);
+  const plugins = usePluginStore((s) => s.list?.plugins);
 
   const rows = (data.feeds ?? []).filter((feed) => watched.includes(feed.symbol));
   const selected = rows.filter((feed) => picked.has(feed.symbol));
@@ -58,7 +79,7 @@ export const SymbolSources: React.FC<{ watched: string[]; data: Feeds }> = ({ wa
     const refused: { symbol: string; message: string }[] = [];
     for (const feed of taking) {
       try {
-        await pinFeed(feed.symbol, automatic ? null : adapterId);
+        await pinFeed(feed.symbol, automatic ? null : adapterId, feed.preferred);
       } catch (err) {
         refused.push({ symbol: feed.symbol, message: err instanceof Error ? err.message : String(err) });
       }
@@ -71,7 +92,8 @@ export const SymbolSources: React.FC<{ watched: string[]; data: Feeds }> = ({ wa
     }
     if (targets.length > 1) {
       const count = taking.length - refused.length;
-      const name = automatic ? 'Automatic' : feedName(rows, adapterId);
+      const plugin = plugins?.find((p) => p.feed_id === adapterId);
+      const name = automatic ? 'Automatic' : plugin ? pluginLabel(plugin.name) : feedName(rows, adapterId);
       const skip = skipped.length === 0 ? ''
         : ` Skipped ${list(skipped.map((f) => f.symbol))}: ${skipped.every((f) => !f.options.find((o) => o.adapter_id === adapterId)?.supports) ? 'it does not cover them.' : 'it cannot serve them now.'}`;
       setDone(`${name} chosen for ${count} symbol${count === 1 ? '' : 's'}.${skip}`);
@@ -89,7 +111,7 @@ export const SymbolSources: React.FC<{ watched: string[]; data: Feeds }> = ({ wa
     <section aria-labelledby="symbol-sources-title" className="flex flex-col gap-2">
       <div>
         <h2 id="symbol-sources-title" className="text-xl font-semibold">Source for each symbol</h2>
-        <p className="text-sm text-text-2">Automatic takes the best connected source. A chosen source is used while it is sending prices.</p>
+        <p className="text-sm text-text-2">Automatic takes the best connected source, never a plugin. A chosen source is used while it is sending prices.</p>
       </div>
 
       {data.error && <ErrorNotice onRetry={() => void data.reload()} testId="symbol-sources-error" retryTestId="symbol-sources-retry">Could not read data sources: {data.error}</ErrorNotice>}
@@ -143,8 +165,15 @@ export const SymbolSources: React.FC<{ watched: string[]; data: Feeds }> = ({ wa
                           onChange={(e) => void apply([feed], e.target.value)} data-testid={`symbol-source-${feed.symbol}`}>
                           <option value={AUTOMATIC}>Automatic</option>
                           {feed.options.map((o) => <option key={o.adapter_id} value={o.adapter_id} disabled={!usable(o)}>{o.name}{whyNot(o)}</option>)}
-                          {pinned !== AUTOMATIC && !feed.options.some((o) => o.adapter_id === pinned) && <option value={pinned} disabled>{pinned} (not connected)</option>}
+                          {pinned !== AUTOMATIC && !feed.options.some((o) => o.adapter_id === pinned) && <option value={pinned} disabled>{absentName(pinned, plugins ?? [])}</option>}
                         </Select>
+                        {/* A plugin's name can be too long for the closed list: the mark stays. */}
+                        {isPluginFeed(pinned) && (
+                          <span className="mt-1 flex items-center gap-1 text-xs text-text-2" data-testid={`plugin-mark-${feed.symbol}`}>
+                            <Plug size={16} strokeWidth={1.5} aria-hidden="true" />
+                            {pluginMark(feed, pinned, plugins ?? [])}
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );

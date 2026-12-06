@@ -140,7 +140,8 @@ export function dataAnswer(feeds: SymbolFeedDto[] | null, failed: boolean, watch
   const [first] = serving.keys();
   if (serving.size === 1) {
     const quality = feeds.flatMap((f) => f.options).find((o) => o.adapter_id === first)?.quality;
-    return `${feedName(feeds, first)}${quality ? ` (${quality})` : ''}, ${of}`;
+    // A plugin's name already says what it is.
+    return `${feedName(feeds, first)}${quality && quality !== 'plugin' ? ` (${quality})` : ''}, ${of}`;
   }
   return `${[...serving.keys()].map((id) => feedName(feeds, id)).join(' and ')}, ${of}`;
 }

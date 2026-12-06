@@ -89,6 +89,10 @@ Removing a plugin-priced ticker from the watchlist returns it to automatic, so t
 
 Nothing here gives a plugin a way to order. The four layers of the first increment are unchanged: no order interface in the contract, only `GET` and `HEAD`, manifests asking for more do not parse, and the host loads only market data. In the app a plugin has no execution port, its capability says live orders are disabled, and its id is not in the adapter registry, so the deny-by-default gate refuses it even with live trading armed.
 
+## Where it is in the interface
+
+One section, `components/plugins/PluginsSection`, mounted once: on the Connections screen, view Live data, under Sources ([Connections screen](2026-12-06-connections-screen-design.md)). Settings, Market data and the command palette link to it. A plugin is listed there once and not among the built-in sources. The choice of source for each symbol offers each enabled plugin once, and marks a chosen one under the choice, with "disabled", "not sending" or "not available" when it is supplying nothing. A plugin's row names the tickers chosen for it and never how many it could serve.
+
 ## Ledger
 
 Entries in the hash chained activity stream: `plugin.trust`, `plugin.install`, `plugin.grant`, `plugin.enable`, `plugin.disable`, `plugin.settings`, `plugin.credential` (names only), `plugin.reset`, `plugin.remove`, `plugin.fault` and `plugin.denied`. Refused installs are recorded with the reason. A denied request is recorded once per distinct method, address (without the query) and reason in a run of the app, at most 20 per plugin.
@@ -113,4 +117,4 @@ Entries in the hash chained activity stream: `plugin.trust`, `plugin.install`, `
 - Compiled component cache: each enabled plugin is compiled at start, on its own thread.
 - wasmtime's JIT under the macOS hardened runtime in a signed, notarised build is still untested (`com.apple.security.cs.allow-jit`).
 - Instrument search from plugins, so a pinned ticker has to be typed.
-- Moving the section into the Connections screen.
+- The reasons the app gives for a stopped plugin still say "Settings > Market data", which now only links to the section.

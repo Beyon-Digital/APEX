@@ -75,14 +75,15 @@ test.describe('Connections screen', () => {
     await expect(page.getByTestId('connections-tab-orders')).toContainText('Paper Trading, simulated');
   });
 
-  test('says once that custom adapters cannot be added, and offers no way to pretend', async ({ page }) => {
+  test('says what can be added: signed data plugins under Live data, and nothing for orders', async ({ page }) => {
     await start(page);
     await openConnections(page);
-    for (const tab of ['data', 'orders'] as const) {
-      await page.getByTestId(`connections-tab-${tab}`).click();
-      await expect(screen(page).getByText('Custom adapters cannot be added from the app yet.')).toHaveCount(1);
-      await expect(screen(page).getByRole('button', { name: /install|add adapter|add plugin/i })).toHaveCount(0);
-    }
+    await expect(screen(page).getByText(/cannot be added from the app/)).toHaveCount(0);
+    await expect(screen(page).getByText('Custom data sources are added as signed plugins.', { exact: false })).toHaveCount(1);
+    await expect(screen(page).getByRole('button', { name: 'Install from file' })).toHaveCount(1);
+    await page.getByTestId('connections-tab-orders').click();
+    await expect(screen(page).getByText('Data plugins cannot take orders either.')).toHaveCount(1);
+    await expect(screen(page).getByRole('button', { name: /install|add adapter|add plugin/i })).toHaveCount(0);
   });
 });
 

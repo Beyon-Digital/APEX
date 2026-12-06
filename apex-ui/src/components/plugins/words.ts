@@ -1,6 +1,9 @@
 import type { PluginLimitsDto, PluginState, PluginViewDto } from '../../lib/types';
 import type { Tone } from '../app/StatusLabel';
 
+/** The name a plugin goes by everywhere, as the app writes its feed: the mark is part of it. */
+export const pluginLabel = (name: string) => `${name} (plugin)`;
+
 export const STATES: Record<PluginState, { tone: Tone; label: string }> = {
   disabled: { tone: 'off', label: 'Disabled' },
   starting: { tone: 'attention', label: 'Starting' },

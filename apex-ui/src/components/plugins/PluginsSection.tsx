@@ -1,4 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useMarketStore } from '../../stores/marketStore';
+import { useUiStore } from '../../stores/uiStore';
+import { useVaultStore } from '../../stores/vaultStore';
 import { ErrorNotice, Skeleton } from '../app/states';
 import { FileButton } from '../ui/file-button';
 import { Button } from '../ui/button';
@@ -11,11 +14,12 @@ import { usePluginStore } from './pluginStore';
 const REFRESH_MS = 3000;
 
 /**
- * Data plugins: installing a signed package with consent, and each installed one with its
- * state, tickers, credentials, settings and permissions. Self contained, so that it can be
- * mounted wherever connections are managed.
+ * Data plugins, the part of the sources list that the user adds to: installing a signed package
+ * with consent, and each installed one with its state, tickers, credentials, settings and
+ * permissions. Mounted once, under Connections, Live data. `settled` says that what the host shows
+ * above it has been read, so a link that asked for this section can be taken to it.
  */
-export const PluginsSection: React.FC = () => {
+export const PluginsSection: React.FC<{ settled: boolean }> = ({ settled }) => {
   const list = usePluginStore((s) => s.list);
   const error = usePluginStore((s) => s.error);
   const load = usePluginStore((s) => s.load);
@@ -23,12 +27,26 @@ export const PluginsSection: React.FC = () => {
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
-  // A plugin's state changes on its own: it starts, answers, fails.
+  // A plugin's state changes on its own: it starts, answers, fails. A source chosen on this screen
+  // and the vault being locked or unlocked change what it says at once.
+  const chosenSources = useMarketStore((s) => s.providerPrefs);
+  const vault = useVaultStore((s) => s.status);
   useEffect(() => {
     void load();
     const id = setInterval(() => void load(), REFRESH_MS);
     return () => clearInterval(id);
-  }, [load]);
+  }, [load, chosenSources, vault]);
+
+  // A link that asked for the plugins gets them, not the top of the page.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const asked = useUiStore((s) => s.connectionsPart === 'plugins');
+  const read = list !== null || error !== null;
+  useEffect(() => {
+    if (!asked || !read || !settled) return;
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: 'start' });
+    useUiStore.getState().connectionsPartShown();
+  }, [asked, read, settled]);
 
   const choose = useCallback((file: File) => {
     setDone(null);
@@ -41,11 +59,11 @@ export const PluginsSection: React.FC = () => {
   const wantsVault = usable && !list.vault_unlocked && list.plugins.some((p) => p.enabled && p.credentials.some((c) => c.granted));
 
   return (
-    <section className="flex flex-col gap-3 border-t border-border pt-6" aria-labelledby="plugins-heading" data-testid="plugins-section">
+    <section className="flex flex-col gap-3 pt-6" aria-labelledby="plugins-heading" data-testid="plugins-section">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 basis-64">
-          <h4 id="plugins-heading" className="text-lg font-medium text-text">Data plugins</h4>
-          <p className="max-w-reading text-sm text-text-2">Signed plugins add price sources for the tickers you choose. They cannot place orders.</p>
+          <h3 id="plugins-heading" ref={heading} tabIndex={-1} className="scroll-mt-4 text-lg font-medium text-text">Data plugins</h3>
+          <p className="max-w-reading text-sm text-text-2">Custom data sources are added as signed plugins. Each prices only the tickers you choose it for, and none can place orders.</p>
         </div>
         {usable && !empty && <FileButton accept={PACKAGE_TYPE} onFile={choose} inputTestId="plugin-file" data-testid="plugin-install-open">Install from file</FileButton>}
       </div>

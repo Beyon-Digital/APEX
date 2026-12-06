@@ -44,7 +44,7 @@ If you set `CARGO_TARGET_DIR`, the `.wasm` file is under that folder instead of 
 
 ## Install
 
-1. In APEX open **Settings**, then **Market data**.
+1. In APEX open **Connections** (in the sidebar, above Settings) and stay on **Live data**. **Settings**, **Market data**, **Open data plugins** leads to the same place.
 2. Under **Data plugins** choose **Install from file** and pick `coinbase-md.apexplug`.
 3. Read what is shown: the publisher, the fingerprint of its key, the hash of the file, every host and path, and the limits. For this example it is `GET` on `https://api.exchange.coinbase.com:443/products/*` and no credential.
 4. Tick that you trust the key, and choose **Install**.
@@ -60,7 +60,7 @@ printf '%s' <public key in hex> | xxd -r -p | shasum -a 256
 A plugin prices no ticker until you choose it for one.
 
 - In the plugin's **Details**, type `BTC-USD` under **Tickers it prices** and choose **Price with this plugin**. The ticker is added to your watchlist.
-- Or add `BTC-USD` to the watchlist yourself, click its source badge, and pick **Coinbase public prices (example) (plugin)**.
+- Or add `BTC-USD` to the watchlist yourself, then pick **Coinbase public prices (example) (plugin)** for it, either under **Source for each symbol** on the same screen or by clicking its source badge in the watchlist.
 
 The badge reads `PL`. Tickers look like `BTC-USD`, `ETH-USD` or `SOL-EUR`. The chart of a chosen ticker draws 1m, 5m, 15m, 1h and 1d bars from the plugin.
 

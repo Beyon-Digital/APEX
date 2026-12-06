@@ -10,7 +10,7 @@ import { CredentialForm } from './CredentialForm';
 import { Permissions } from './Permissions';
 import { SettingsForm } from './SettingsForm';
 import { Tickers } from './Tickers';
-import { doing, STATES } from './words';
+import { doing, pluginLabel, STATES } from './words';
 
 interface Props {
   plugin: PluginViewDto;
@@ -78,15 +78,14 @@ export const PluginRow: React.FC<Props> = ({ plugin, unlocked, initialized, onCh
   return (
     <li className="flex flex-col gap-2 py-3" data-testid={`plugin-${plugin.id}`}>
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-        <div className="min-w-0 flex-1 basis-56">
-          <p className="flex flex-wrap items-baseline gap-x-2">
-            <span className="break-words text-sm font-medium text-text">{plugin.name}</span>
-            <span className="break-all text-xs text-text-3">{plugin.version} by {plugin.publisher}</span>
-          </p>
-          <p className="mt-1 text-sm">
-            <StatusLabel tone={state.tone} code={plugin.state} testId={`plugin-state-${plugin.id}`}>{state.label}</StatusLabel>
-          </p>
-          <p className="break-words text-sm text-text-2" data-testid={`plugin-doing-${plugin.id}`}>{doing(plugin, pinned)}</p>
+        {/* Reads as the other sources do; it says which tickers it was chosen for, never what it might cover. */}
+        <div className="min-w-0 flex-1 basis-64" data-testid={`data-feed-${plugin.feed_id}`}>
+          <div className="flex flex-wrap items-center gap-x-3">
+            <h4 className="break-words text-sm font-semibold text-text">{pluginLabel(plugin.name)}</h4>
+            <span className="text-sm"><StatusLabel tone={state.tone} code={plugin.state} testId={`plugin-state-${plugin.id}`}>{state.label}</StatusLabel></span>
+          </div>
+          <p className="break-words text-xs text-text-2">Quality: plugin. {plugin.version} by <span className="break-all">{plugin.publisher}</span>.</p>
+          <p className="break-words text-xs text-text-2" data-testid={`plugin-doing-${plugin.id}`}>{doing(plugin, pinned)}</p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           {(plugin.state === 'faulted' || plugin.state === 'unusable') && (

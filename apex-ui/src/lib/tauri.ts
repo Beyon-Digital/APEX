@@ -731,17 +731,15 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
     return symbols.map((symbol) => {
       const indian = symbol.endsWith('.NS') || symbol.endsWith('.BO');
       const preferred = mockFeedPrefs.get(symbol) ?? null;
-      return {
-        symbol,
-        active: preferred ?? 'yahoo',
-        preferred,
-        options: [
-          { adapter_id: 'yahoo', name: 'Yahoo Finance', quality: 'delayed', supports: true, ready: true, unavailable_reason: null },
-          { adapter_id: 'zerodha_kite', name: 'Zerodha Kite', quality: 'live', supports: indian, ready: kite,
-            unavailable_reason: !kite ? 'Not connected. Add or unlock it under Settings > Accounts.' : indian ? null : "Doesn't cover this symbol." },
-          ...mockPluginFeedOptions(symbol),
-        ],
-      };
+      const options = [
+        { adapter_id: 'yahoo', name: 'Yahoo Finance', quality: 'delayed', supports: true, ready: true, unavailable_reason: null },
+        { adapter_id: 'zerodha_kite', name: 'Zerodha Kite', quality: 'live', supports: indian, ready: kite,
+          unavailable_reason: !kite ? 'Not connected. Add or unlock it under Settings > Accounts.' : indian ? null : "Doesn't cover this symbol." },
+        ...mockPluginFeedOptions(symbol),
+      ];
+      // A plugin that is disabled, stopped or does not know the symbol sends nothing: another feed serves it.
+      const silent = preferred?.startsWith('plugin:') && !options.some((o) => o.adapter_id === preferred && o.supports && o.ready);
+      return { symbol, active: preferred && !silent ? preferred : 'yahoo', preferred, options };
     }) as any;
   }
   if (cmd === 'set_symbol_provider') {

@@ -146,6 +146,7 @@ export const CommandPalette: React.FC = () => {
     heading: 'Connections',
     entries: [
       { id: 'connections-data', label: 'Connections: live data', keywords: 'live data source feed adapter quote symbol market', hint: 'Sources', run: () => ui().openConnections('data') },
+      { id: 'connections-plugins', label: 'Connections: data plugins', keywords: 'install plugin apexplug signed custom adapter data source', hint: 'Sources', run: () => ui().openConnections('data', 'plugins') },
       { id: 'connections-orders', label: 'Connections: orders and Zerodha login', keywords: 'broker account order execution zerodha login daily token credentials vault adapter', hint: 'Accounts', run: () => ui().openConnections('orders') },
     ],
   };

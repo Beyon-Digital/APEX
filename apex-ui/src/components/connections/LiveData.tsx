@@ -2,6 +2,7 @@ import React from 'react';
 import type { AdapterCapabilities } from '../../lib/types';
 import { useUiStore } from '../../stores/uiStore';
 import { StatusLabel } from '../app/StatusLabel';
+import { PluginsSection } from '../plugins/PluginsSection';
 import { Button } from '../ui/button';
 import { AdapterRow } from './AdapterRow';
 import { SessionToken } from './SessionToken';
@@ -11,7 +12,7 @@ import type { Adapters } from './useAdapters';
 import type { Feeds } from './useFeeds';
 
 interface Props {
-  /** Every adapter that serves data, as the registry lists them. */
+  /** Every built-in adapter that serves data, as the registry lists them. Plugins list themselves. */
   sources: AdapterCapabilities[];
   watched: string[];
   adapters: Adapters;
@@ -65,6 +66,8 @@ export const LiveData: React.FC<Props> = ({ sources, watched, adapters, data }) 
           );
         })}
       </ul>
+      {/* What is above is as tall as it will be once the feeds have been read, or could not be. */}
+      <PluginsSection settled={data.feeds !== null || data.error !== null} />
     </section>
     <SymbolSources watched={watched} data={data} />
   </div>
