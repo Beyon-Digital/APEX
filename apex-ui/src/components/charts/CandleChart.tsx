@@ -12,6 +12,8 @@ import {
 } from 'lightweight-charts';
 import { useMarketStore } from '../../stores/marketStore';
 import { getHistoricalData, computeIndicator } from '../../lib/tauri';
+import { isPluginFeed } from '../../lib/feeds';
+import { PluginSourceNote } from '../plugins/PluginSourceNote';
 import type { OHLCVDto } from '../../lib/types';
 import { formatPrice, formatVolume, currencyOf } from '../../lib/format';
 import { quoteAge } from '../../lib/quoteAge';
@@ -322,6 +324,9 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
      
   }, [height, initChart, setBars]);
 
+  // A ticker switched to or from a plugin has other bars: read them again.
+  const pluginFeed = useMarketStore((s) => (isPluginFeed(s.providerPrefs[symbol]) ? s.providerPrefs[symbol] : null));
+
   // Instrument/timeframe change → drop the live tick bucket. Declared BEFORE
   // the loader so it runs first in the same commit (setBars stays the final
   // writer to lastBarTimeRef); deps exclude ohlcvData so a same-series refresh
@@ -330,7 +335,7 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
     liveRef.current = emptyLiveState();
     storedBarRef.current = null;
     lastBarTimeRef.current = 0;
-  }, [symbol, timeframe]);
+  }, [symbol, timeframe, pluginFeed]);
 
   // Load OHLCV bars when symbol or timeframe changes
   useEffect(() => {
@@ -365,7 +370,7 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
     return () => {
       cancelled = true;
     };
-  }, [symbol, timeframe, ohlcvData, setBars]);
+  }, [symbol, timeframe, ohlcvData, setBars, pluginFeed]);
 
   // Overlay indicators (SMA/EMA/BBANDS/VWAP) — line series on the price pane
   useEffect(() => {
@@ -416,7 +421,7 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
         existing.clear();
       }
     };
-  }, [activeOverlays, symbol, timeframe, toSeriesData]);
+  }, [activeOverlays, symbol, timeframe, toSeriesData, pluginFeed]);
 
   // Oscillator pane — a second synced chart below the candles
   useEffect(() => {
@@ -647,6 +652,7 @@ const CandleChartInner: React.FC<CandleChartProps> = ({ symbol, ohlcvData, heigh
           ))}
         </div>
       </div>
+      <PluginSourceNote symbol={symbol} timeframe={timeframe} className="border-b border-border px-3 py-1" />
       <div className="relative flex-1 min-h-0">
         <div ref={containerRef} className="absolute inset-0" />
         {loading && (

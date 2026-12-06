@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { setSymbolProvider } from '../../lib/tauri';
 import type { SymbolFeedDto } from '../../lib/types';
 import { useMarketStore } from '../../stores/marketStore';
-import { feedShortName } from '../../lib/feeds';
+import { feedShortName, isPluginFeed } from '../../lib/feeds';
 import { cn } from '../../lib/cn';
 import { useRowTabIndex } from '../app/rowTabIndex';
 import { Button } from '../ui/button';
@@ -24,6 +24,7 @@ export const FeedPicker: React.FC<FeedPickerProps> = ({ symbol, feed, onChanged 
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const setPref = useMarketStore((s) => s.setProviderPref);
+  const forgetQuotes = useMarketStore((s) => s.forgetQuotes);
   const tabIndex = useRowTabIndex();
 
   const choose = async (adapterId: string | null) => {
@@ -31,6 +32,8 @@ export const FeedPicker: React.FC<FeedPickerProps> = ({ symbol, feed, onChanged 
     try {
       await setSymbolProvider(symbol, adapterId);
       setPref(symbol, adapterId);
+      // A plugin's figures do not outlive the choice, and nothing older replaces them on its own.
+      if (isPluginFeed(adapterId) || isPluginFeed(feed?.preferred)) forgetQuotes([symbol]);
       setOpen(false);
       onChanged();
     } catch (err) {

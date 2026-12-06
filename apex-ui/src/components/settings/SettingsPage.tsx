@@ -4,6 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import { AdapterManager } from './AdapterManager';
 import { ChatGptCard } from './ChatGptCard';
 import { DataFeedsOverview } from './DataFeedsOverview';
+import { PluginsSection } from '../plugins/PluginsSection';
 import { ProviderKeyField } from './ProviderKeyField';
 import { VersionHistory } from '../audit/VersionHistory';
 import { Button } from '../ui/button';
@@ -526,6 +527,7 @@ export const SettingsPage: React.FC = () => {
                       ) : <p className="text-sm text-text-muted">Loading…</p>}
                     </div>
                     <DataFeedsOverview />
+                    <PluginsSection />
                   </>
                 )}
 

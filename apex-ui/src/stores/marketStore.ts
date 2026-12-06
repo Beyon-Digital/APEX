@@ -35,6 +35,8 @@ interface MarketState {
   updateQuote: (quote: QuoteDto) => void;
   updateQuotes: (quotes: QuoteDto[]) => void;
   noteQuoteRead: (error: string | null) => void;
+  /** Drop what is held for tickers whose source no longer stands, such as a plugin's. */
+  forgetQuotes: (symbols: string[]) => void;
   /** Add to a list, or to the one shown. */
   addToWatchlist: (symbol: string, listId?: string) => void;
   /** Remove from the list shown. */
@@ -113,6 +115,13 @@ export const useMarketStore = create<MarketState>()(
           return quotes ? { quotes, lastQuoteAt } : state;
         });
       },
+
+      forgetQuotes: (symbols) => set((state) => {
+        if (!symbols.some((symbol) => state.quotes.has(symbol))) return state;
+        const quotes = new Map(state.quotes);
+        symbols.forEach((symbol) => quotes.delete(symbol));
+        return { quotes };
+      }),
 
       noteQuoteRead: (quoteError) => set((state) => (state.quotesRead && state.quoteError === quoteError ? state : { quotesRead: true, quoteError })),
 

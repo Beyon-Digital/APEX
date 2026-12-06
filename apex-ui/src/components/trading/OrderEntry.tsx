@@ -15,6 +15,7 @@ import { useTicketStore } from '../../stores/ticketStore';
 import { useUiStore } from '../../stores/uiStore';
 import { SymbolField } from '../common/SymbolField';
 import { Button } from '../ui/button';
+import { PluginSourceNote } from '../plugins/PluginSourceNote';
 import { fieldVariants } from '../ui/fieldStyles';
 import { Input } from '../ui/input';
 import { Select } from '../ui/select';
@@ -233,6 +234,8 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
           </label>
         ))}
       </div>
+
+      <PluginSourceNote symbol={symbol.trim().toUpperCase()} className="mt-2" />
 
       {access.adapter?.execution?.time_in_force.includes('day') && (
         <p className="mt-2 flex justify-between text-xs text-text-3"><span>Time in force</span><span data-testid="order-time-in-force">Day</span></p>

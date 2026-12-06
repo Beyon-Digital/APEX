@@ -12,6 +12,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { activeList, useMarketStore } from '../../stores/marketStore';
 import { DataGrid } from '../app/DataGrid';
 import { SymbolSearch } from '../common/SymbolSearch';
+import { usePluginStore } from '../plugins/pluginStore';
 import { Button } from '../ui/button';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '../ui/dropdown-menu';
 import { Select } from '../ui/select';
@@ -53,6 +54,8 @@ export const Watchlist: React.FC<WatchlistProps> = ({ onSelectSymbol, selectedSy
   const [retrying, setRetrying] = useState(false);
 
   const [feeds, setFeeds] = useState<Record<string, SymbolFeedDto>>({});
+  // A change to a data plugin changes which feeds there are, so they are read again at once.
+  const plugins = usePluginStore((s) => s.revision);
   const loadFeeds = useCallback(async () => {
     try {
       const found = await getSymbolFeeds(watched);
@@ -60,7 +63,7 @@ export const Watchlist: React.FC<WatchlistProps> = ({ onSelectSymbol, selectedSy
     } catch {
       // Feed info is a nicety; the watchlist works without it.
     }
-  }, [watched]);
+  }, [watched, plugins]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     void loadFeeds();
     const timer = setInterval(() => void loadFeeds(), FEEDS_MS);

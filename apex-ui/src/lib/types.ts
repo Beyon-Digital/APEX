@@ -791,7 +791,7 @@ export interface ChatGptModelDto {
 export interface FeedOptionDto {
   adapter_id: string;
   name: string;
-  /** "delayed" | "live" | "exchange" */
+  /** "delayed" | "live" | "exchange" | "plugin" */
   quality: string;
   supports: boolean;
   ready: boolean;
@@ -1251,10 +1251,117 @@ export interface AdapterCapabilities {
   maturity: 'stable' | 'experimental';
   asset_classes: AssetClass[];
   configurable: boolean;
-  market_data: { feed_id: string; feed_name: string; quality: 'delayed' | 'live' | 'exchange'; depth: boolean } | null;
+  market_data: { feed_id: string; feed_name: string; quality: 'delayed' | 'live' | 'exchange' | 'plugin'; depth: boolean } | null;
   execution: { simulated: boolean; order_types: string[]; time_in_force: 'day'[]; order_fields: OrderFieldDto[] } | null;
   shorting: { supported: boolean; enabled: boolean };
   live_order_entry: { allowed: boolean; blocked_reason: string | null };
+}
+
+// ── Data plugins (commands/plugins.rs) ───────────────────────────────
+
+export interface PluginNetworkGrantDto {
+  host: string;
+  port?: number;
+  scheme?: 'https' | 'http';
+  methods: ('GET' | 'HEAD')[];
+  paths: string[];
+}
+
+/** What the user approves. Sent back exactly as granted. */
+export interface PluginGrantDto {
+  network: PluginNetworkGrantDto[];
+  /** Credential handle to the hosts it may be sent to. */
+  credentials: Record<string, string[]>;
+}
+
+export interface PluginLimitsDto {
+  memory_bytes: number;
+  fuel_per_call: number;
+  call_timeout_ms: number;
+  http_requests_per_call: number;
+  http_requests_per_minute: number;
+  response_bytes: number;
+  events_per_call: number;
+}
+
+export interface PluginCredentialAskDto {
+  name: string;
+  description: string;
+  fields: string[];
+  hosts: string[];
+  optional: boolean;
+}
+
+export interface PluginPreviewDto {
+  sha256: string;
+  size: number;
+  id: string;
+  name: string;
+  version: string;
+  publisher: string;
+  description: string;
+  license: string;
+  api: string;
+  publisher_key: string;
+  fingerprint: string;
+  trust: 'new_publisher' | 'new_key' | 'trusted';
+  network: { scheme: string; host: string; port: number; methods: string[]; paths: string[] }[];
+  credentials: PluginCredentialAskDto[];
+  limits: PluginLimitsDto;
+  timeframes: string[];
+  requested: PluginGrantDto;
+  installed: { version: string; same_key: boolean; change: 'update' | 'reinstall' | 'older'; asks_more: string[] } | null;
+  /** Why it cannot be installed. */
+  problem: string | null;
+}
+
+export interface PluginInstallRequestDto {
+  package: string;
+  sha256: string;
+  publisher_key: string;
+  trust_publisher: boolean;
+  grant: PluginGrantDto;
+}
+
+export type PluginState = 'disabled' | 'starting' | 'idle' | 'running' | 'error' | 'faulted' | 'unusable';
+
+export interface PluginViewDto {
+  id: string;
+  feed_id: string;
+  name: string;
+  version: string;
+  publisher: string;
+  description: string;
+  publisher_key: string;
+  fingerprint: string;
+  sha256: string;
+  enabled: boolean;
+  state: PluginState;
+  message: string | null;
+  last_ok_at: string | null;
+  symbols: string[];
+  rejected: { symbol: string; reason: string }[];
+  faults: number;
+  requests: number;
+  denied: number;
+  denials: { method: string; target: string; reason: string }[];
+  logs: string[];
+  grant: PluginGrantDto;
+  limits: PluginLimitsDto;
+  timeframes: string[];
+  credentials: (PluginCredentialAskDto & { granted: boolean; stored: 'none' | 'set' | 'needs_reentry' })[];
+  settings: Record<string, string>;
+  poll_seconds: number;
+  installed_at: string;
+  updated_at: string;
+}
+
+export interface PluginListDto {
+  plugins: PluginViewDto[];
+  vault_unlocked: boolean;
+  vault_initialized: boolean;
+  /** The list could not be read; nothing can be changed while it is set. */
+  problem: string | null;
 }
 
 // ── One strategy's record ────────────────────────────────────────────
