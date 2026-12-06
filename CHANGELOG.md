@@ -6,6 +6,17 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (Connections)
+- A Connections screen, with its own sidebar entry, for where live data comes from and where orders go. Live data lists every source with the quality the app reports, its state and error, and lets you set it up, turn it on or off, test it or remove it, and choose the source of one watched symbol or of several at once. Orders has the account for new orders, Zerodha's setup and daily login, and why every other broker cannot take orders.
+- It opens from the command palette, the Paper or Live chip, the account name in the command bar, the first-run checklist's broker step, the order ticket's session warning, the watchlist's source menu, Health, and Settings.
+- Design and the backend gaps: `docs/superpowers/specs/2026-12-06-connections-screen-design.md`.
+
+### Changed (Connections)
+- Settings > Accounts now holds the vault and the AI provider keys; brokers, data sources and logins moved to Connections. Settings > Market data keeps the saved adapter setting, and says what it does: it turns a public feed on at the next start and sets no default source.
+- Only Paper and Zerodha can be chosen as the account for new orders, and choosing Zerodha asks first. Nothing is armed or sent by it.
+- Removing an adapter's saved credentials asks first.
+- The two Zerodha logins are one.
+
 ### Removed (DuckDB)
 
 - The DuckDB adapter in `apex-adapters`, which the app never used. The library it bundled did not compile with the current Microsoft compiler, so the Windows installer could not be built.
