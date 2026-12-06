@@ -6,6 +6,14 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Removed (DuckDB)
+
+- The DuckDB adapter in `apex-adapters`, which the app never used. The library it bundled did not compile with the current Microsoft compiler, so the Windows installer could not be built.
+
+### Added (Windows build check)
+
+- CI builds the app on Windows, so a change that breaks the Windows build is caught before a release.
+
 ### Added (first run)
 - A first-run checklist above the workspace: create the vault, stay on paper or connect a broker, add symbols, open Trade. Each step shows what the app reports, or "Not known" with the reason. It appears when no vault exists yet, never covers anything, starts as one line in a short window, and can be folded, dismissed, and reopened from Settings, General, or the command palette. Nothing in it arms live trading or sends an order.
 

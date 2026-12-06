@@ -36,7 +36,7 @@ Rules that hold throughout:
 | Phase 6: plugin SDK, sandboxed host, signing and catalog | merged | #28 |
 | Phase 6: streams, login sessions, app wiring and install screens, Zerodha port | not started | |
 | Phase 7: capture, replay, catalog, import, retention | merged | #31 |
-| Phase 7: live capture wiring, DuckDB, removing old storage | not started | |
+| Phase 7: live capture wiring, DuckDB query service, removing old storage | not started; the unused DuckDB adapter is removed | |
 | Phase 8: simulator core | merged; Indian fee figures unverified | #30 |
 | Phase 8: app backtests on the simulator, replacing the old backtester (Python `on_bar`; long, flat and, by choice, short) | merged; numbers differ from the old ones | #37 |
 | Phase 8: paper trading on the simulated venue, Python tick access, sweeps and walk-forward in the app, choosing fee schedules | not started | |

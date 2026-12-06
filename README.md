@@ -30,7 +30,7 @@
 
 > **Read this first (December 2026).** Much of this document describes the intended design. Not yet
 > built: lock-free queues, per-adapter circuit breakers, journal replay on restart, Redis and DuckDB
-> in the data path, an adapter registry, Interactive Brokers, Alpaca, Alpha Vantage and FIX, and
+> in the data path (the unused DuckDB adapter has been removed), an adapter registry, Interactive Brokers, Alpaca, Alpha Vantage and FIX, and
 > latency targets are unmeasured. Only Zerodha and paper trading can be used for orders. See
 > [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for what exists,
 > [the audit](docs/audits/2026-12-04/AUDIT.md) for known gaps and
@@ -51,7 +51,7 @@ Key differentiators vs. existing open-source tools:
 
 - Hexagonal (Ports & Adapters) architecture makes adding any new broker or data source a single adapter file
 - Sub-millisecond internal message bus via Rust core; Python scripting layer for strategy authoring
-- Fully local data storage — TimescaleDB for tick/OHLCV, DuckDB for fast analytical queries, Redis for sub-ms hot state
+- Fully local data storage — TimescaleDB for tick/OHLCV, Redis for sub-ms hot state
 - Graph-layer for custom vector/relationship modelling (petgraph + Neo4j-compatible export)
 - Multi-panel, command-driven UI inspired by Bloomberg’s workflow model but built on modern web stack
 
@@ -621,7 +621,6 @@ apex/
 │   │   │   └── paper_trading.rs
 │   │   └── storage/
 │   │       ├── timescale.rs
-│   │       ├── duckdb.rs
 │   │       ├── redis_state.rs
 │   │       └── sqlite_config.rs
 │   └── Cargo.toml
@@ -1089,7 +1088,6 @@ All order placements, modifications, and cancellations logged with nanosecond ti
 - [x] Strategy IDE (Monaco editor integrated with file management, run/stop/save)
 - [x] Strategy SDK base classes (on_init, on_bar, on_tick, on_stop hooks)
 - [x] Backtest engine with full simulation loop (buy/sell/close signals, equity curve, Sharpe ratio, max drawdown, slippage & commission modeling)
-- [x] DuckDB analytical engine (OLAP queries, Parquet I/O, rolling correlations, statistics)
 - [x] Technical indicator library (SMA, EMA, RSI, MACD, Bollinger Bands, ATR, VWAP, Stochastic, StdDev, ROC)
 - [x] Market scanner (price/volume/indicator-based criteria screening)
 - [x] Historical data downloader (Yahoo Finance bulk download with CSV storage)
@@ -1276,7 +1274,6 @@ Observed results from this session:
 ```toml
 [database]
 timescale_url = "postgresql://apex:apex@localhost:5432/apex_market"
-duckdb_path   = "data/analytics.duckdb"
 redis_url     = "redis://127.0.0.1:6379"
 sqlite_path   = "data/apex.db"
 
