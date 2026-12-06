@@ -130,6 +130,25 @@ jobs:
           path: apex-ui/test-results
           retention-days: 7
 
+  windows:
+    name: Windows (build)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: ci-${{ runner.os }}
+
+      # Not every test compiles on Windows yet, so this builds only what the installer ships.
+      - name: build the app
+        run: cargo build -p apex-tauri --release --locked
+
   python:
     name: Python sidecar (pytest)
     runs-on: ubuntu-22.04
