@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import {
-  FolderOpen, LayoutGrid, MessageSquare, PanelLeftClose, PanelLeftOpen, Save, Settings, Square, type LucideIcon,
+  FolderOpen, LayoutGrid, MessageSquare, PanelLeftClose, PanelLeftOpen, Plug, Save, Settings, Square, type LucideIcon,
 } from 'lucide-react';
 import { AREAS } from './areas';
 import type { CenterTab } from './workspaceTabs';
@@ -17,6 +17,7 @@ interface SidebarProps {
   onSaveLayout: () => void;
   onLoadLayout: () => void;
   onSettings: () => void;
+  onConnections: () => void;
   /** A short confirmation to show above the actions. */
   notice?: React.ReactNode;
 }
@@ -48,11 +49,11 @@ const Action: React.FC<{
 );
 
 export const Sidebar: React.FC<SidebarProps> = ({
-  current, onSelect, copilotShown, onToggleCopilot, tiled, onToggleView, onSaveLayout, onLoadLayout, onSettings, notice,
+  current, onSelect, copilotShown, onToggleCopilot, tiled, onToggleView, onSaveLayout, onLoadLayout, onSettings, onConnections, notice,
 }) => {
   const collapsed = useUiStore((s) => s.sidebarCollapsed);
   const set = useUiStore((s) => s.setSidebarCollapsed);
-  const inSettings = useUiStore((s) => s.settingsOpen);
+  const page = useUiStore((s) => s.page);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -74,7 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <nav aria-label="Workspace sections" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2">
         {AREAS.map((area) => {
           const holdsCurrent = area.tabs.some((tab) => tab.id === current);
-          const here = holdsCurrent && !inSettings;
+          const here = holdsCurrent && page === null;
           if (collapsed) {
             return (
               <NavItem
@@ -103,10 +104,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <NavItem
                   key={tab.id}
                   onClick={() => onSelect(tab.id)}
-                  aria-current={current === tab.id && !inSettings ? 'page' : undefined}
+                  aria-current={current === tab.id && page === null ? 'page' : undefined}
                   data-testid={`tab-${tab.id}`}
-                  selected={current === tab.id && !inSettings}
-                  className={current === tab.id && !inSettings ? 'pl-8 font-medium' : 'pl-8'}
+                  selected={current === tab.id && page === null}
+                  className={current === tab.id && page === null ? 'pl-8 font-medium' : 'pl-8'}
                 >
                   <span className="truncate">{tab.label}</span>
                 </NavItem>
@@ -118,12 +119,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       <div className="flex shrink-0 flex-col border-t border-border p-2">
         {!collapsed && notice}
+        <Action icon={Plug} label="Connections" collapsed={collapsed} onClick={onConnections} testId="open-connections" title="Where live data comes from and where orders go" current={page === 'connections'} />
         <div className={collapsed ? 'flex flex-col' : 'grid grid-cols-2'}>
           <Action icon={MessageSquare} label="Copilot" collapsed={collapsed} onClick={onToggleCopilot} testId="copilot-launch" pressed={copilotShown} title={copilotShown ? 'Hide the Copilot (Ctrl+Shift+A)' : 'Show the Copilot (Ctrl+Shift+A)'} />
           <Action icon={tiled ? LayoutGrid : Square} label={tiled ? 'Tiles' : 'Focus'} collapsed={collapsed} onClick={onToggleView} testId="view-mode-toggle" pressed={tiled} title={tiled ? 'Switch to single-panel focus view' : 'Switch to tiled multi-panel view'} />
           <Action icon={Save} label="Save layout" collapsed={collapsed} onClick={onSaveLayout} testId="workspace-save-layout" />
           <Action icon={FolderOpen} label="Load layout" collapsed={collapsed} onClick={onLoadLayout} testId="workspace-load-layout" />
-          <Action icon={Settings} label="Settings" collapsed={collapsed} onClick={onSettings} testId="open-settings" current={inSettings} />
+          <Action icon={Settings} label="Settings" collapsed={collapsed} onClick={onSettings} testId="open-settings" current={page === 'settings'} />
           <Action icon={collapsed ? PanelLeftOpen : PanelLeftClose} label={collapsed ? 'Expand' : 'Collapse'} collapsed={collapsed} onClick={() => set(!collapsed)} testId="sidebar-toggle" title="Toggle the sidebar (Ctrl+B)" />
         </div>
       </div>

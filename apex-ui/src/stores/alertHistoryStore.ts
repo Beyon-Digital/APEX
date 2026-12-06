@@ -41,7 +41,7 @@ export const useAlertHistoryStore = create<AlertHistoryState>()(
       setView: (view) => set({ view }),
       reveal: () => {
         set({ view: 'history' });
-        useUiStore.getState().closeSettings();
+        useUiStore.getState().closePage();
         const workspace = useWorkspaceStore.getState();
         if (workspace.viewMode === 'tiles') workspace.ensureTile('alerts');
         else workspace.setCommandTab('chart');

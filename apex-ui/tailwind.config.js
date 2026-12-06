@@ -56,8 +56,8 @@ export default {
       inset: { palette: '12vh' },
       /** Popovers and the palette sit above panels; a confirmation sits above them. */
       zIndex: { overlay: '90', confirm: '100' },
-      /** The reading column from the design spec. */
-      maxWidth: { reading: '720px' },
+      /** The reading column and the widest app content, from the design spec. */
+      maxWidth: { reading: '720px', content: '1120px' },
       borderColor: { DEFAULT: 'var(--border)' },
       ringColor: { DEFAULT: 'var(--accent)' },
       boxShadow: {

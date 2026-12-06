@@ -162,19 +162,10 @@
     "arbitrary": 10,
     "rawControl": 9
   },
-  "src/components/settings/AdapterManager.tsx": {
-    "arbitrary": 38,
-    "uppercase": 7,
-    "rawControl": 18
-  },
   "src/components/settings/ChatGptCard.tsx": {
     "arbitrary": 16,
     "uppercase": 1,
     "rawControl": 6
-  },
-  "src/components/settings/DataFeedsOverview.tsx": {
-    "arbitrary": 4,
-    "uppercase": 1
   },
   "src/components/settings/ProviderKeyField.tsx": {
     "arbitrary": 7,
@@ -183,9 +174,9 @@
   },
   "src/components/settings/SettingsPage.tsx": {
     "hex": 1,
-    "arbitrary": 58,
-    "uppercase": 3,
-    "rawControl": 29
+    "arbitrary": 41,
+    "uppercase": 1,
+    "rawControl": 22
   },
   "src/components/trading/DataBrowser.tsx": {
     "arbitrary": 11,

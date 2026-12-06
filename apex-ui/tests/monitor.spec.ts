@@ -440,12 +440,12 @@ test.describe('System and adapter health', () => {
     await expect(page.getByTestId('adapter-angel_one')).toContainText('unhealthy');
   });
 
-  test('no adapter reporting is said, with a way to the accounts', async ({ page }) => {
+  test('no adapter reporting is said, with a way to the connections', async ({ page }) => {
     await patch(page, { adapters: [] });
     await start(page);
     await openHealth(page);
     await expect(page.getByTestId('health-no-adapters')).toContainText('No adapter reports its health.');
     await page.getByTestId('health-adapters-action').click();
-    await expect(page.getByTestId('settings-pane-accounts')).toBeVisible();
+    await expect(page.getByTestId('connections-page')).toBeVisible();
   });
 });

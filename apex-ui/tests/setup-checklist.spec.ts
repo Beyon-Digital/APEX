@@ -129,10 +129,10 @@ test.describe('First-run checklist', () => {
     await expect(step(page, 'broker')).toHaveAttribute('data-state', 'done');
   });
 
-  test('connecting a broker goes to the accounts, and a session shows the step done without arming', async ({ page }) => {
+  test('connecting a broker goes to the order connections, and a session shows the step done without arming', async ({ page }) => {
     await firstRun(page);
     await page.getByTestId('setup-broker-connect').click();
-    await expect(page.getByTestId('settings-pane-accounts')).toBeVisible();
+    await expect(page.getByTestId('connections-tab-orders')).toHaveAttribute('data-state', 'active');
     await api(page, 'setBrokerSession', 'zerodha', 'mock-session');
     await expect(step(page, 'broker')).toHaveAttribute('data-state', 'done', { timeout: 10000 });
     await expect(step(page, 'broker')).toContainText('Zerodha Kite is connected');

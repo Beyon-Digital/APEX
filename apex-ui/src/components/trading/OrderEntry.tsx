@@ -267,7 +267,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
             <CircleAlert size={16} strokeWidth={1.5} className="shrink-0 text-danger" aria-hidden="true" />
             <p>
               <span data-testid="order-broker-warning">{session}</span>{' '}
-              <Button variant="ghost" onClick={() => useUiStore.getState().openSettings('accounts')} className="inline h-auto p-0 align-baseline text-xs text-accent underline hover:text-accent-hover">Open settings</Button>
+              <Button variant="ghost" onClick={() => useUiStore.getState().openConnections('orders')} className="inline h-auto p-0 align-baseline text-xs text-accent underline hover:text-accent-hover" data-testid="order-open-connections">Open connections</Button>
             </p>
           </div>
         )}

@@ -475,10 +475,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({ onSelectSymbol, onSwitch
         <span className="sr-only sm:hidden">Commands</span>
       </Button>
       <kbd className="hidden rounded border border-border bg-surface-2 px-1.5 font-mono text-xs text-text-3 md:inline" title="Keyboard shortcuts">?</kbd>
-      <div className="flex items-center gap-2 text-xs text-text-muted font-mono">
+      <Button size="compact" variant="ghost" onClick={() => useUiStore.getState().openConnections('orders')} title="The account new orders use. Open Connections." data-testid="account-chip" className="font-mono text-xs font-normal">
         <span>{brokerBadgeLabel}</span>
-        <span className={`w-2 h-2 rounded-full ${brokerDotClass}`}></span>
-      </div>
+        <span aria-hidden="true" className={`h-2 w-2 rounded-full ${brokerDotClass}`}></span>
+      </Button>
     </div>
   );
 };

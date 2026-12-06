@@ -18,6 +18,17 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 - For a ticker priced by a plugin, a live market order is refused because the plugin's price may not value it, and automations, strategies and the Copilot open no live position. Closing a live position stays possible. Paper trading and alerts do use the plugin's prices.
 - A plugin's quotes are withdrawn when its ticker is unpinned or the plugin is disabled or removed, and are never written to tick or bar storage. The Copilot cannot switch a ticker to a plugin feed.
 
+### Added (Connections)
+- A Connections screen, with its own sidebar entry, for where live data comes from and where orders go. Live data lists every source with the quality the app reports, its state and error, and lets you set it up, turn it on or off, test it or remove it, and choose the source of one watched symbol or of several at once. Orders has the account for new orders, Zerodha's setup and daily login, and why every other broker cannot take orders.
+- It opens from the command palette, the Paper or Live chip, the account name in the command bar, the first-run checklist's broker step, the order ticket's session warning, the watchlist's source menu, Health, and Settings.
+- Design and the backend gaps: `docs/superpowers/specs/2026-12-06-connections-screen-design.md`.
+
+### Changed (Connections)
+- Settings > Accounts now holds the vault and the AI provider keys; brokers, data sources and logins moved to Connections. Settings > Market data keeps the saved adapter setting, and says what it does: it turns a public feed on at the next start and sets no default source.
+- Only Paper and Zerodha can be chosen as the account for new orders, and choosing Zerodha asks first. Nothing is armed or sent by it.
+- Removing an adapter's saved credentials asks first.
+- The two Zerodha logins are one.
+
 ## [0.1.1] - 2026-12-06
 
 The `v0.1.0` installers published on GitHub on 5 December 2026 already contain everything below except the first two entries, which concern Windows.

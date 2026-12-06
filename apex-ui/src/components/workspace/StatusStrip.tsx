@@ -7,6 +7,7 @@ import { useArtifactStore } from '../../stores/artifactStore';
 import { useBrokerStore } from '../../stores/brokerStore';
 import { useMarketStore } from '../../stores/marketStore';
 import { useRiskStore } from '../../stores/riskStore';
+import { useUiStore } from '../../stores/uiStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { NotificationCentre } from '../app/NotificationCentre';
 import { PnlValue } from '../common/PnlValue';
@@ -94,13 +95,17 @@ export const StatusStrip: React.FC = () => {
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-4 overflow-hidden border-b border-border bg-surface px-4 text-xs text-text-2" data-testid="status-strip" aria-label="Trading status">
-      <span
+      <Button
+        size="compact"
+        variant="ghost"
+        onClick={() => useUiStore.getState().openConnections('orders')}
+        title="Where orders go. Open Connections."
         data-testid="trading-mode"
         data-mode={live ? 'live' : 'paper'}
-        className={cn('flex h-8 shrink-0 items-center rounded border px-3 text-sm font-semibold', live ? 'border-danger text-danger' : 'border-border-strong text-text')}
+        className={cn('border font-semibold', live ? 'border-danger text-danger hover:text-danger' : 'border-border-strong text-text')}
       >
         {live ? `Live · ${broker?.display_name}` : 'Paper'}
-      </span>
+      </Button>
       <LiveControls />
       <RiskState />
       {/* A halt needs the room for its reason, so the figures give way on narrower windows. */}
