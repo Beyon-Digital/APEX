@@ -61,7 +61,7 @@ impl AppState {
                 .map_err(|e| e.to_string())?;
             (planned.order().clone(), planned.held(), planned.working())
         };
-        let (estimated_value, warnings) = self.preview_checks(broker_id, &order);
+        let (estimated_value, warnings) = self.checks(broker_id, &order, true);
         let (confirmation_id, expires_in_secs) = if live && Self::confirmable(&warnings) {
             let (id, ttl) = self.live_guard.issue_close_confirmation(broker_id, close);
             (Some(id), ttl)

@@ -258,6 +258,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "apex-plugin-example-coinbase"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "apex-plugin-example-md"
 version = "0.1.0"
 dependencies = [
@@ -335,6 +345,9 @@ dependencies = [
  "apex-journal",
  "apex-model",
  "apex-oms",
+ "apex-plugin",
+ "apex-plugin-api",
+ "apex-plugin-host",
  "apex-refdata",
  "apex-sim",
  "argon2",

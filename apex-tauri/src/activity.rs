@@ -276,6 +276,35 @@ pub fn announces_change(kind: &str, ok: bool, informational: bool) -> bool {
     ok && !informational && matches!(kind, "strategy" | "model" | "automation" | "dataset")
 }
 
+/// Record something that happened on a thread with no hold on the app, such as a plugin's.
+pub fn record_background(
+    data_dir: &Path,
+    action: &str,
+    target_id: &str,
+    summary: &str,
+    ok: bool,
+    details: Option<String>,
+) {
+    let entry = ActivityDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        ts: chrono::Utc::now().to_rfc3339(),
+        actor: "system".into(),
+        action: action.into(),
+        kind: "system".into(),
+        target_id: target_id.into(),
+        summary: summary.into(),
+        ok,
+        details,
+    };
+    let written = match crate::ledger::global() {
+        Some(ledger) => append_to(ledger, &entry),
+        None => append(data_dir, &entry),
+    };
+    if let Err(error) = written {
+        tracing::warn!(%error, action, "could not write activity log");
+    }
+}
+
 /// Record an activity and tell the UI. Never fails the caller: an audit write problem is logged
 /// but must not undo or block the action that was just performed.
 #[allow(clippy::too_many_arguments)]

@@ -106,6 +106,8 @@ pub struct AppState {
     pub paper: Arc<PaperTradingAdapter>,
     brokers: RwLock<HashMap<String, BrokerRuntimeEntry>>,
     pub vault: Arc<Vault>,
+    /// Installed data plugins. They supply data; none can take an order.
+    pub(crate) plugins: crate::plugins::PluginService,
     pub live_guard: LiveTradingGuard,
     /// Set by the kill switch: the automation scheduler does nothing until the
     /// halt is reset explicitly.
@@ -397,6 +399,13 @@ impl AppState {
         shadow.watch_orders(&otm);
         // Pick up fills/cancels on live orders even without a broker push stream.
         OrderTradeManager::start_live_order_sync(otm.clone(), std::time::Duration::from_secs(3));
+        // A live order is never valued from a feed the app does not answer for.
+        {
+            let aggregator = aggregator.clone();
+            otm.set_live_price_source(Arc::new(move |symbol: &str| {
+                aggregator.verified_quote(symbol)
+            }));
+        }
 
         let alerts = Arc::new(AlertEngine::new(bus.clone()));
         let alert_store = Arc::new(
@@ -512,6 +521,15 @@ impl AppState {
 
         let metrics = Arc::new(Metrics::new());
 
+        // After paper matching listens, so that it sees every quote. Plugins compile on their own
+        // threads: a slow or broken one does not hold the start up.
+        let plugins = crate::plugins::PluginService::open(
+            runtime_paths.data_dir(),
+            vault.clone(),
+            aggregator.clone(),
+        );
+        plugins.start().await;
+
         Ok(Self {
             aggregator,
             otm,
@@ -542,6 +560,7 @@ impl AppState {
             paper,
             brokers: RwLock::new(brokers),
             vault,
+            plugins,
             live_guard: LiveTradingGuard::new(config.live.clone()),
             automations_paused: std::sync::atomic::AtomicBool::new(false),
             app: std::sync::OnceLock::new(),
@@ -796,6 +815,21 @@ impl AppState {
                 .audit_refused_order(&order, broker_id, &ctx, "experimental_adapter", reason);
             return Err(SendFailure::NotSent(reason.to_string()));
         }
+        // Nothing that nobody looks at opens a live position in a symbol whose prices come from
+        // a plugin: its numbers may not lead to a live order. Reduce-only closes are not orders
+        // of this kind and stay possible.
+        if matches!(auth, LiveAuth::Unattended) {
+            // Named by id: this refusal can reach the Copilot, which is not given plugin names.
+            if let Some(feed) = self.aggregator.pinned_only_choice(&order.symbol.0) {
+                let reason = format!(
+                    "{} takes its prices from the plugin feed {feed}. Automations, strategies and the Copilot open no live position while it does; nothing was sent",
+                    order.symbol.0
+                );
+                self.otm
+                    .audit_refused_order(&order, broker_id, &ctx, "plugin_priced", &reason);
+                return Err(SendFailure::NotSent(reason));
+            }
+        }
         // The live guard's refusals (not armed, over the cap, unconfirmed, daily limit) come before
         // the order manager sees the order, so they are recorded here: an attempted live trade
         // that was blocked still shows in the trail, with who tried it.
@@ -862,6 +896,12 @@ impl AppState {
         }
     }
 
+    /// The name of the plugin feed the user chose to price `symbol`, if any.
+    pub(crate) fn plugin_pricing(&self, symbol: &str) -> Option<String> {
+        let feed = self.aggregator.pinned_only_choice(symbol)?;
+        Some(self.plugins.feed_label(&feed).unwrap_or(feed))
+    }
+
     /// What a preview says about an order: its estimated value, and for a live broker what
     /// stands in the way of sending it.
     pub(crate) fn preview_checks(
@@ -869,10 +909,25 @@ impl AppState {
         broker_id: &str,
         order: &apex_core::domain::models::NewOrderRequest,
     ) -> (Option<f64>, Vec<String>) {
+        self.checks(broker_id, order, false)
+    }
+
+    /// [`preview_checks`](Self::preview_checks); `closing` for a reduce-only close, which the
+    /// cached price may value whatever its source.
+    pub(crate) fn checks(
+        &self,
+        broker_id: &str,
+        order: &apex_core::domain::models::NewOrderRequest,
+        closing: bool,
+    ) -> (Option<f64>, Vec<String>) {
+        let live = broker_id != "paper";
         let reference = order.price.or(order.stop_price).or_else(|| {
-            self.aggregator
-                .get_cached_quote(&order.symbol.0)
-                .map(|q| q.last)
+            let symbol = &order.symbol.0;
+            match live && !closing {
+                true => self.aggregator.verified_quote(symbol),
+                false => self.aggregator.get_cached_quote(symbol),
+            }
+            .map(|q| q.last)
         });
         let estimated_value = reference.map(|price| price * order.quantity);
 
@@ -894,7 +949,15 @@ impl AppState {
                 warnings.push("Trading is halted by the risk engine.".to_string());
             }
             if estimated_value.is_none() {
-                warnings.push("No live quote; order value cannot be estimated.".to_string());
+                match self.plugin_pricing(&order.symbol.0).filter(|_| !closing) {
+                    // Not a warning that a confirmation may be issued over.
+                    Some(feed) => warnings.push(format!(
+                        "{} takes its prices from {feed}, which never values a live order. Use a limit order, or choose another feed.",
+                        order.symbol.0
+                    )),
+                    None => warnings
+                        .push("No live quote; order value cannot be estimated.".to_string()),
+                }
             }
         }
         (estimated_value, warnings)

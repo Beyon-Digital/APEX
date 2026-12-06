@@ -13,16 +13,7 @@ pub(crate) async fn load_bars(
     timeframe: Option<&str>,
     limit: usize,
 ) -> Result<Vec<OHLCV>, String> {
-    let tf = match timeframe.unwrap_or("d1").to_lowercase().as_str() {
-        "1m" | "m1" => Timeframe::M1,
-        "5m" | "m5" => Timeframe::M5,
-        "15m" | "m15" => Timeframe::M15,
-        "1h" | "h1" => Timeframe::H1,
-        "4h" | "h4" => Timeframe::H4,
-        "1d" | "d1" => Timeframe::D1,
-        "1w" | "w1" => Timeframe::W1,
-        _ => Timeframe::D1,
-    };
+    let tf = parse_timeframe(timeframe);
 
     let now = Utc::now();
 
@@ -135,8 +126,52 @@ pub(crate) async fn stored_bars(
         .map_err(|e| format!("Failed to read stored bars for {symbol}: {e}"))
 }
 
+/// The timeframe a chart asks for.
+fn parse_timeframe(timeframe: Option<&str>) -> Timeframe {
+    match timeframe.unwrap_or("d1").to_lowercase().as_str() {
+        "1m" | "m1" => Timeframe::M1,
+        "5m" | "m5" => Timeframe::M5,
+        "15m" | "m15" => Timeframe::M15,
+        "1h" | "h1" => Timeframe::H1,
+        "4h" | "h4" => Timeframe::H4,
+        "1d" | "d1" => Timeframe::D1,
+        "1w" | "w1" => Timeframe::W1,
+        _ => Timeframe::D1,
+    }
+}
+
+/// The bars a chart and its indicators show. A symbol the user pinned to a plugin that has the
+/// timeframe is drawn from the plugin alone: nothing is stored, and a failure is reported rather
+/// than filled in from elsewhere. Everything else reads [`load_bars`], which never asks a plugin.
+pub(crate) async fn chart_bars(
+    state: &AppState,
+    symbol: &str,
+    timeframe: Option<&str>,
+    limit: usize,
+) -> Result<Vec<OHLCV>, String> {
+    let tf = parse_timeframe(timeframe);
+    let label = timeframe_label(&tf);
+    let Some(plugin) = state.plugins.history_source(symbol, &label) else {
+        return load_bars(state, symbol, timeframe, limit).await;
+    };
+    crate::validation::validate_symbol(symbol)?;
+    let now = Utc::now();
+    let from = now - history_window(&tf, limit);
+    let mut bars = plugin
+        .history(symbol, tf.clone(), from, now)
+        .await
+        .map_err(|e| format!("{} gave no {label} history for {symbol}: {e}", plugin.label))?;
+    bars.retain(|b| {
+        [b.open, b.high, b.low, b.close]
+            .iter()
+            .all(|v| v.is_finite() && *v > 0.0)
+    });
+    let start = bars.len().saturating_sub(limit);
+    Ok(bars.split_off(start))
+}
+
 /// "1d", "1h", ... as the UI spells timeframes.
-fn timeframe_label(tf: &Timeframe) -> String {
+pub(crate) fn timeframe_label(tf: &Timeframe) -> String {
     match tf {
         Timeframe::M1 => "1m".into(),
         Timeframe::M5 => "5m".into(),
@@ -245,7 +280,7 @@ pub async fn get_historical_data(
     limit: Option<usize>,
     state: State<'_, AppState>,
 ) -> Result<Vec<OHLCVDto>, String> {
-    let bars = load_bars(&state, &symbol, timeframe.as_deref(), limit.unwrap_or(500)).await?;
+    let bars = chart_bars(&state, &symbol, timeframe.as_deref(), limit.unwrap_or(500)).await?;
     Ok(bars.iter().map(OHLCVDto::from).collect())
 }
 
