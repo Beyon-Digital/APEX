@@ -77,6 +77,8 @@ pub trait ExecutionPort: Send + Sync {
     ) -> Result<Option<Order>> {
         Ok(None)
     }
+    /// For simulated brokers: drop the quote held for a symbol, whose source was withdrawn.
+    fn forget_quote(&self, _symbol: &Symbol) {}
     /// Latest execution quote, if the adapter maintains one.
     fn latest_quote(&self, _symbol: &Symbol) -> Option<Quote> {
         None

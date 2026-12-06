@@ -22,6 +22,8 @@ pub enum FeedQuality {
     Delayed,
     Live,
     Exchange,
+    /// Whatever an installed plugin sends; the app cannot say how good it is.
+    Plugin,
 }
 
 impl FeedQuality {
@@ -30,6 +32,7 @@ impl FeedQuality {
             FeedQuality::Delayed => "delayed",
             FeedQuality::Live => "live",
             FeedQuality::Exchange => "exchange",
+            FeedQuality::Plugin => "plugin",
         }
     }
 }

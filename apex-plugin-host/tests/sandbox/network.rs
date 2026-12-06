@@ -190,6 +190,30 @@ fn asking_forever_ends_with_the_call() {
 }
 
 #[test]
+fn refused_requests_are_kept_for_the_audit_trail_without_their_query() {
+    let server = echoing();
+    let mut plugin = hostile(server.port);
+    assert!(plugin.take_denials().is_empty());
+    fetch(&mut plugin, &server.url("/orders?token=abcdef123456"));
+    fetch(&mut plugin, "https://example.com/allowed");
+    let denials = plugin.take_denials();
+    assert_eq!(denials.len(), 2, "{denials:?}");
+    assert_eq!(denials[0].method, "GET");
+    assert_eq!(denials[0].target, server.url("/orders"));
+    assert!(denials[0].reason.contains("no permission"), "{denials:?}");
+    assert_eq!(denials[1].target, "https://example.com/allowed");
+    assert!(!format!("{denials:?}").contains("abcdef123456"));
+    // Taken once.
+    assert!(plugin.take_denials().is_empty());
+
+    // Bounded, however often the plugin tries.
+    for _ in 0..80 {
+        fetch(&mut plugin, "https://example.com/allowed");
+    }
+    assert_eq!(plugin.take_denials().len(), 64);
+}
+
+#[test]
 fn a_permitted_name_for_this_machine_resolves_through_the_host() {
     let server = echoing();
     let mut manifest = hostile_manifest(server.port);

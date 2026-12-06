@@ -5,6 +5,7 @@ use crate::bindings::{MarketDataPlugin, MarketDataPluginPre};
 use crate::error::{Failure, Fault, LoadError, PluginError};
 use crate::host::Runtime;
 use crate::market::{self, Bar};
+use crate::net::Denial;
 use crate::sandbox::{lock, Limiter, Sandbox, Shared};
 use apex_md::{Clock, MdEvent, MonotonicClock};
 use apex_plugin_api::{Limits, Manifest};
@@ -114,6 +115,11 @@ impl Plugin {
                 .map_or(0, |i| i.store.data().limiter.used as u64),
             ..self.stats
         }
+    }
+
+    /// The requests refused since the last time they were taken; the oldest are dropped first.
+    pub fn take_denials(&mut self) -> Vec<Denial> {
+        lock(&self.shared).gate.denials.drain(..).collect()
     }
 
     /// The lines logged since the last time they were taken; the oldest are dropped first.

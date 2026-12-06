@@ -16,6 +16,34 @@ use tokio::runtime::Handle;
 const MAX_REQUEST_HEADERS: usize = 32;
 const MAX_REQUEST_HEADER_BYTES: usize = 16 << 10;
 const MINUTE: Duration = Duration::from_secs(60);
+/// The refused requests kept until the caller takes them; the oldest go first.
+const MAX_DENIALS: usize = 64;
+const MAX_TARGET_BYTES: usize = 256;
+
+/// A request that permissions or the rules of the host refused. It carries no query string and no
+/// header, which is where a secret could be.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Denial {
+    pub method: &'static str,
+    /// Scheme, host, port and path of what was asked for.
+    pub target: String,
+    pub reason: String,
+}
+
+fn target_of(url: &str) -> String {
+    let Ok(url) = url::Url::parse(url) else {
+        return "an unreadable URL".into();
+    };
+    let host = url.host_str().unwrap_or_default();
+    let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+    let mut target = format!("{}://{host}{port}{}", url.scheme(), url.path());
+    let mut end = target.len().min(MAX_TARGET_BYTES);
+    while !target.is_char_boundary(end) {
+        end -= 1;
+    }
+    target.truncate(end);
+    target
+}
 
 pub(crate) struct Gate {
     plugin: String,
@@ -31,6 +59,7 @@ pub(crate) struct Gate {
     this_call: u32,
     pub(crate) sent: u64,
     pub(crate) denied: u64,
+    pub(crate) denials: VecDeque<Denial>,
 }
 
 pub(crate) struct GateParts {
@@ -91,6 +120,7 @@ impl Gate {
             this_call: 0,
             sent: 0,
             denied: 0,
+            denials: VecDeque::new(),
         }
     }
 
@@ -150,12 +180,17 @@ impl Gate {
             return Err(http::Error::Timeout);
         }
         self.within_budget(now)?;
+        let method = match request.method {
+            http::Method::Get => "GET",
+            http::Method::Head => "HEAD",
+        };
+        let target = target_of(&request.url);
         let mut redactor = Redactor::default();
         let (head, outgoing) = match self.prepare(request, &mut redactor) {
             Ok(prepared) => prepared,
             Err(error) => {
-                if matches!(error, http::Error::Denied(_)) {
-                    self.denied += 1;
+                if let http::Error::Denied(reason) = &error {
+                    self.refused(method, target, reason.clone());
                 }
                 return Err(error);
             }
@@ -181,8 +216,9 @@ impl Gate {
         .map_err(|error| match error {
             SendError::Timeout => http::Error::Timeout,
             SendError::NoAddress => {
-                self.denied += 1;
-                http::Error::Denied("the name has no public address".into())
+                let reason = "the name has no public address";
+                self.refused(method, target, reason.into());
+                http::Error::Denied(reason.into())
             }
             SendError::Connect => http::Error::Transport("could not connect".into()),
             SendError::Failed => http::Error::Transport("the request failed".into()),
@@ -201,6 +237,18 @@ impl Gate {
                 .collect(),
             body: redactor.clean(response.body),
         })
+    }
+
+    fn refused(&mut self, method: &'static str, target: String, reason: String) {
+        self.denied += 1;
+        if self.denials.len() == MAX_DENIALS {
+            self.denials.pop_front();
+        }
+        self.denials.push_back(Denial {
+            method,
+            target,
+            reason,
+        });
     }
 
     /// Checks the request against the permissions and puts the secrets in.
