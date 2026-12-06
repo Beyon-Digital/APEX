@@ -6,6 +6,18 @@ The format is based on "Keep a Changelog" and this project adheres to [Semantic 
 
 ## [Unreleased]
 
+### Added (data plugins)
+- Signed data plugins can be installed from a `.apexplug` file under Settings, Market data. Before anything is installed the app shows the publisher, the fingerprint of its key, the hash of the file, every host, method and path, which credential may be sent to which host, and the limits; the key has to be trusted explicitly. There is no unsigned path. An update goes through the same screen, marks what it asks for beyond the last grant, and must be signed by the same key.
+- Plugins can be enabled, disabled, reset after faults, given settings and credentials, and removed. Credential values are kept in the vault and released only to the hosts they were entered for. Trust, installs, grants, changes, faults and refused requests are recorded in the audit ledger.
+- Each enabled plugin is a market data feed that serves a ticker only when you choose it for that ticker, from the watchlist's source badge or the plugin's details. It runs on a thread of its own. The chart of such a ticker draws the plugin's history. Removing the ticker from the watchlist returns it to automatic.
+- A second example plugin reading Coinbase's public market data, and `docs/plugins-quickstart.md` with the commands to build, sign and install it.
+- Design, what consumes plugin prices, and what is not covered: `docs/superpowers/specs/2026-12-06-phase6-app-wiring-design.md`.
+
+### Security (data plugins)
+- A plugin cannot place an order: it has no execution adapter, its id is not a registered broker, and the existing checks refuse it.
+- For a ticker priced by a plugin, a live market order is refused because the plugin's price may not value it, and automations, strategies and the Copilot open no live position. Closing a live position stays possible. Paper trading and alerts do use the plugin's prices.
+- A plugin's quotes are withdrawn when its ticker is unpinned or the plugin is disabled or removed, and are never written to tick or bar storage. The Copilot cannot switch a ticker to a plugin feed.
+
 ## [0.1.1] - 2026-12-06
 
 The `v0.1.0` installers published on GitHub on 5 December 2026 already contain everything below except the first two entries, which concern Windows.

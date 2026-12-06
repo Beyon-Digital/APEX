@@ -4,7 +4,7 @@
 
 ## Goal and limits
 
-A public plugin can add a market data source without being trusted. **Nothing in the app uses the new crates yet**: `apex-core`, `apex-adapters`, `apex-tauri` and `apex-ui` are unchanged.
+A public plugin can add a market data source without being trusted. **Nothing in the app used these crates in this increment**: `apex-core`, `apex-adapters`, `apex-tauri` and `apex-ui` were unchanged. [The next increment](2026-12-06-phase6-app-wiring-design.md) installs plugins in the app.
 
 | Crate | Holds |
 |---|---|
