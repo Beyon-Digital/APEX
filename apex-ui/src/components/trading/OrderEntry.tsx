@@ -15,6 +15,7 @@ import { useTicketStore } from '../../stores/ticketStore';
 import { useUiStore } from '../../stores/uiStore';
 import { SymbolField } from '../common/SymbolField';
 import { Button } from '../ui/button';
+import { PluginSourceNote } from '../plugins/PluginSourceNote';
 import { fieldVariants } from '../ui/fieldStyles';
 import { Input } from '../ui/input';
 import { Select } from '../ui/select';
@@ -234,6 +235,8 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
         ))}
       </div>
 
+      <PluginSourceNote symbol={symbol.trim().toUpperCase()} className="mt-2" />
+
       {access.adapter?.execution?.time_in_force.includes('day') && (
         <p className="mt-2 flex justify-between text-xs text-text-3"><span>Time in force</span><span data-testid="order-time-in-force">Day</span></p>
       )}
@@ -264,7 +267,7 @@ export const OrderEntry: React.FC<OrderEntryProps> = ({ defaultSymbol }) => {
             <CircleAlert size={16} strokeWidth={1.5} className="shrink-0 text-danger" aria-hidden="true" />
             <p>
               <span data-testid="order-broker-warning">{session}</span>{' '}
-              <Button variant="ghost" onClick={() => useUiStore.getState().openSettings('accounts')} className="inline h-auto p-0 align-baseline text-xs text-accent underline hover:text-accent-hover">Open settings</Button>
+              <Button variant="ghost" onClick={() => useUiStore.getState().openConnections('orders')} className="inline h-auto p-0 align-baseline text-xs text-accent underline hover:text-accent-hover" data-testid="order-open-connections">Open connections</Button>
             </p>
           </div>
         )}

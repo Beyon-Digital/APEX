@@ -38,6 +38,12 @@ pub trait MarketDataPort: Send + Sync {
     fn releases_on_unsubscribe(&self) -> bool {
         false
     }
+    /// A feed the app does not answer for. It serves a symbol only when the user chose it for
+    /// that symbol, its quotes never value a live order, its ticks are not stored, and they are
+    /// withdrawn when the choice is undone or the feed removed.
+    fn pinned_only(&self) -> bool {
+        false
+    }
     /// Stop background tasks and drop credentials. Called when the adapter is
     /// replaced or removed.
     fn shutdown(&self) {}

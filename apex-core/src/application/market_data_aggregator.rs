@@ -88,6 +88,11 @@ pub struct MarketDataAggregator {
     adapter_generation: Arc<DashMap<String, u64>>,
     generation_counter: Arc<std::sync::atomic::AtomicU64>,
     data_quality_checker: Arc<DataQualityChecker>,
+    /// Registered feeds that serve a symbol only when chosen for it.
+    pinned_only: Arc<DashMap<String, ()>>,
+    /// Held to read while such a feed's tick is applied, and to write while a choice or a
+    /// registration changes, so that no tick of one lands after it was withdrawn.
+    choice_gate: Arc<RwLock<()>>,
 }
 
 impl MarketDataAggregator {
@@ -112,6 +117,8 @@ impl MarketDataAggregator {
             adapter_generation: Arc::new(DashMap::new()),
             generation_counter: Arc::new(std::sync::atomic::AtomicU64::new(1)),
             data_quality_checker: Arc::new(DataQualityChecker::new()),
+            pinned_only: Arc::new(DashMap::new()),
+            choice_gate: Arc::new(RwLock::new(())),
         }
     }
 
@@ -121,6 +128,12 @@ impl MarketDataAggregator {
     pub fn add_adapter(&self, adapter: Arc<dyn MarketDataPort>) {
         info!("Registering market data adapter: {}", adapter.adapter_id());
         let id = adapter.adapter_id().to_string();
+        let _choosing = self.choice_gate.write().expect("choice gate poisoned");
+        if adapter.pinned_only() {
+            self.pinned_only.insert(id.clone(), ());
+        } else {
+            self.pinned_only.remove(&id);
+        }
         let mut adapters = self.adapters.write().expect("adapters lock poisoned");
         adapters.retain(|existing| existing.adapter_id() != id);
         // A replaced adapter starts with a clean subscription slate.
@@ -132,6 +145,7 @@ impl MarketDataAggregator {
 
     /// Remove an adapter by id, returning it so the caller can shut it down.
     pub fn remove_adapter(&self, adapter_id: &str) -> Option<Arc<dyn MarketDataPort>> {
+        let choosing = self.choice_gate.write().expect("choice gate poisoned");
         let mut adapters = self.adapters.write().expect("adapters lock poisoned");
         let index = adapters
             .iter()
@@ -140,6 +154,24 @@ impl MarketDataAggregator {
         self.adapter_generation.remove(adapter_id);
         info!("Removed market data adapter: {adapter_id}");
         let removed = adapters.remove(index);
+        drop(adapters);
+        if self.pinned_only.remove(adapter_id).is_some() {
+            let sources = self
+                .symbol_sources
+                .iter()
+                .filter(|source| source.value() == adapter_id)
+                .map(|source| source.key().clone());
+            let choices = self
+                .provider_overrides
+                .iter()
+                .filter(|choice| choice.value() == adapter_id)
+                .map(|choice| choice.key().clone());
+            let sent: HashSet<String> = sources.chain(choices).collect();
+            for symbol in sent {
+                self.withdraw(&symbol);
+            }
+        }
+        drop(choosing);
         // Stop its background tasks and drop its credentials.
         removed.shutdown();
         Some(removed)
@@ -156,6 +188,18 @@ impl MarketDataAggregator {
 
     /// Pin `symbol` to one feed (by adapter id), or `None` to return to automatic.
     pub fn set_provider_override(&self, symbol: &str, adapter_id: Option<&str>) {
+        let _choosing = self.choice_gate.write().expect("choice gate poisoned");
+        // A change to or from a pinned-only feed starts the symbol afresh: nothing it sent may
+        // outlive the choice, and nothing of another source may be read as part of its quote.
+        let before = self.provider_override(symbol);
+        if before.as_deref() != adapter_id {
+            let involved =
+                |id: Option<&str>| id.is_some_and(|id| self.pinned_only.contains_key(id));
+            let source = self.quote_source(symbol);
+            if involved(before.as_deref()) || involved(adapter_id) || involved(source.as_deref()) {
+                self.withdraw(symbol);
+            }
+        }
         match adapter_id {
             Some(id) => {
                 self.provider_overrides
@@ -167,6 +211,82 @@ impl MarketDataAggregator {
         }
         // Let the new choice take effect right away instead of waiting out the hold.
         self.source_priority.remove(symbol);
+    }
+
+    /// Forgets every quote held for a symbol and tells the readers of the quote topic.
+    fn withdraw(&self, symbol: &str) {
+        let held = self.quote_cache.remove(symbol).is_some()
+            | self.reference_quote_cache.remove(symbol).is_some()
+            | self.symbol_sources.remove(symbol).is_some();
+        self.source_priority.remove(symbol);
+        if held {
+            self.bus.publish(
+                Topic::Quote(symbol.to_string()),
+                BusMessage::QuoteWithdrawn(Symbol(symbol.to_string())),
+            );
+        }
+    }
+
+    /// Returns every symbol pinned to a feed to automatic selection, as when the feed is
+    /// removed for good.
+    pub fn forget_choices(&self, adapter_id: &str) {
+        let chosen: Vec<String> = self
+            .provider_overrides
+            .iter()
+            .filter(|choice| choice.value() == adapter_id)
+            .map(|choice| choice.key().clone())
+            .collect();
+        for symbol in chosen {
+            self.set_provider_override(&symbol, None);
+        }
+    }
+
+    /// The pinned-only feed the user chose for `symbol`, if that feed is registered.
+    pub fn pinned_only_choice(&self, symbol: &str) -> Option<String> {
+        self.provider_override(symbol)
+            .filter(|id| self.pinned_only.contains_key(id))
+    }
+
+    /// The cached quote, unless a pinned-only feed was chosen for the symbol: the price a live
+    /// order may be valued from.
+    pub fn verified_quote(&self, symbol: &str) -> Option<Quote> {
+        let _reading = self.choice_gate.read().expect("choice gate poisoned");
+        match self.pinned_only_choice(symbol) {
+            Some(_) => None,
+            None => self.get_cached_quote(symbol),
+        }
+    }
+
+    /// Takes back from each pinned-only feed the symbols no longer chosen for it.
+    async fn release_unchosen(&self) {
+        let adapters: Vec<Arc<dyn MarketDataPort>> = self
+            .adapters
+            .read()
+            .expect("adapters lock poisoned")
+            .clone();
+        for adapter in adapters.iter().filter(|a| a.pinned_only()) {
+            let id = adapter.adapter_id();
+            let released: Vec<Symbol> = match self.subscribed_symbols.get_mut(id) {
+                Some(mut known) => {
+                    let gone: Vec<String> = known
+                        .iter()
+                        .filter(|symbol| self.provider_override(symbol).as_deref() != Some(id))
+                        .cloned()
+                        .collect();
+                    gone.into_iter()
+                        .filter(|symbol| known.remove(symbol))
+                        .map(Symbol)
+                        .collect()
+                }
+                None => continue,
+            };
+            if released.is_empty() {
+                continue;
+            }
+            if let Err(error) = adapter.unsubscribe(&released).await {
+                warn!(adapter = %id, %error, "Unsubscribe failed");
+            }
+        }
     }
 
     /// The feed pinned for `symbol`, if any.
@@ -307,6 +427,8 @@ impl MarketDataAggregator {
             }
         }
 
+        self.release_unchosen().await;
+
         // Snapshot so the lock is never held across an await point.
         let adapters: Vec<Arc<dyn MarketDataPort>> = self
             .adapters
@@ -319,9 +441,14 @@ impl MarketDataAggregator {
                 continue;
             }
             let adapter_id = adapter.adapter_id().to_string();
+            let chosen_only = adapter.pinned_only();
             let eligible: Vec<Symbol> = symbols
                 .iter()
                 .filter(|s| adapter.supports_symbol(s))
+                .filter(|s| {
+                    !chosen_only
+                        || self.provider_override(&s.0).as_deref() == Some(adapter_id.as_str())
+                })
                 .cloned()
                 .collect();
             if eligible.is_empty() {
@@ -369,7 +496,10 @@ impl MarketDataAggregator {
             let bus = self.bus.clone();
             let quote_cache = self.quote_cache.clone();
             let reference_quote_cache = self.reference_quote_cache.clone();
-            let persist_ticks = self.persist_ticks && self.storage.is_some();
+            // Nothing a feed the app does not answer for sends is kept on disk.
+            let persist_ticks = self.persist_ticks && self.storage.is_some() && !chosen_only;
+            let choice_gate = self.choice_gate.clone();
+            let pinned_only = self.pinned_only.clone();
             let tick_buffer = self.tick_buffer.clone();
             let data_quality_checker = self.data_quality_checker.clone();
             let subscribed_symbols = self.subscribed_symbols.clone();
@@ -395,99 +525,128 @@ impl MarketDataAggregator {
                     let span =
                         info_span!("tick_pipeline", symbol = %symbol_key, source = %adapter_id);
 
-                    // Validate tick with data quality checker
-                    if data_quality_checker.validate_tick(&tick).is_err()
-                        || tick.time > chrono::Utc::now() + chrono::Duration::seconds(5)
-                    {
-                        // Retain a well-formed historical close for the UI only. It
-                        // must not enter the bus, trading cache, or strategy stream.
-                        if tick.time <= chrono::Utc::now()
-                            && data_quality_checker.validate_tick_values(&tick).is_ok()
+                    let tick_clone = {
+                        // A pinned-only feed's tick counts while its symbol is still chosen and
+                        // its registration is the current one. The gate is held until applied.
+                        let _choosing =
+                            chosen_only.then(|| choice_gate.read().expect("choice gate poisoned"));
+                        if chosen_only
+                            && (provider_overrides
+                                .get(&symbol_key)
+                                .is_none_or(|v| v.as_str() != adapter_id)
+                                || adapter_generation.get(&adapter_id).map(|g| *g)
+                                    != Some(my_generation))
                         {
-                            let reference = Quote {
+                            continue;
+                        }
+
+                        // Validate tick with data quality checker
+                        if data_quality_checker.validate_tick(&tick).is_err()
+                            || tick.time > chrono::Utc::now() + chrono::Duration::seconds(5)
+                        {
+                            // Retain a well-formed historical close for the UI only. It
+                            // must not enter the bus, trading cache, or strategy stream.
+                            if tick.time <= chrono::Utc::now()
+                                && data_quality_checker.validate_tick_values(&tick).is_ok()
+                            {
+                                let reference = Quote {
+                                    symbol: tick.symbol.clone(),
+                                    bid: tick.bid,
+                                    ask: tick.ask,
+                                    last: tick.last,
+                                    open: tick.open.unwrap_or(tick.last),
+                                    high: tick.last,
+                                    low: tick.last,
+                                    volume: tick.volume,
+                                    change_pct: tick.change_pct.unwrap_or(0.0),
+                                    vwap: tick.last,
+                                    updated_at: tick.time,
+                                };
+                                // Shown with its source, even when it is only a dated figure.
+                                if chosen_only && !quote_cache.contains_key(&symbol_key) {
+                                    symbol_sources.insert(symbol_key.clone(), adapter_id.clone());
+                                }
+                                let mut entry = reference_quote_cache
+                                    .entry(symbol_key)
+                                    .or_insert_with(|| reference.clone());
+                                if reference.updated_at > entry.updated_at {
+                                    *entry = reference;
+                                }
+                            }
+                            continue;
+                        }
+
+                        // Only a tick that passed validation may take ownership of the symbol,
+                        // otherwise a feed sending garbage could lock out a healthy one.
+                        // The user's chosen feed outranks everything while it is ticking; if
+                        // it goes quiet the normal hold timeout lets another feed fill in.
+                        let chosen = provider_overrides
+                            .get(&symbol_key)
+                            .map(|v| v.as_str() == adapter_id)
+                            .unwrap_or(false);
+                        let effective = if chosen { u8::MAX } else { priority };
+                        if !claim_symbol(&source_priority, &symbol_key, effective) {
+                            continue; // a higher-priority feed is live for this symbol
+                        }
+                        // Nothing of a pinned-only feed's quote is read as part of another
+                        // source's, or the other way round.
+                        let carried = symbol_sources.get(&symbol_key).is_none_or(|before| {
+                            before.as_str() == adapter_id
+                                || !(chosen_only || pinned_only.contains_key(before.as_str()))
+                        });
+                        if symbol_sources
+                            .get(&symbol_key)
+                            .map(|v| v.as_str() != adapter_id)
+                            .unwrap_or(true)
+                        {
+                            symbol_sources.insert(symbol_key.clone(), adapter_id.clone());
+                        }
+
+                        span.in_scope(|| {
+                            // Update quote cache; accumulate day OHLC across ticks so
+                            // WS feeds that only report last-trades still show a real
+                            // open/high/low and the change % reported by poll adapters.
+                            let prev = quote_cache
+                                .get(&symbol_key)
+                                .map(|q| q.clone())
+                                .filter(|_| carried);
+                            let quote = Quote {
                                 symbol: tick.symbol.clone(),
                                 bid: tick.bid,
                                 ask: tick.ask,
                                 last: tick.last,
-                                open: tick.open.unwrap_or(tick.last),
-                                high: tick.last,
-                                low: tick.last,
+                                open: tick
+                                    .open
+                                    .or_else(|| prev.as_ref().map(|p| p.open))
+                                    .unwrap_or(tick.last),
+                                high: prev
+                                    .as_ref()
+                                    .map(|p| p.high.max(tick.last))
+                                    .unwrap_or(tick.last),
+                                low: prev
+                                    .as_ref()
+                                    .map(|p| p.low.min(tick.last))
+                                    .unwrap_or(tick.last),
                                 volume: tick.volume,
-                                change_pct: tick.change_pct.unwrap_or(0.0),
+                                change_pct: tick
+                                    .change_pct
+                                    .or_else(|| prev.as_ref().map(|p| p.change_pct))
+                                    .unwrap_or(0.0),
                                 vwap: tick.last,
                                 updated_at: tick.time,
                             };
-                            let mut entry = reference_quote_cache
-                                .entry(symbol_key)
-                                .or_insert_with(|| reference.clone());
-                            if reference.updated_at > entry.updated_at {
-                                *entry = reference;
-                            }
-                        }
-                        continue;
-                    }
+                            quote_cache.insert(symbol_key.clone(), quote.clone());
 
-                    // Only a tick that passed validation may take ownership of the symbol,
-                    // otherwise a feed sending garbage could lock out a healthy one.
-                    // The user's chosen feed outranks everything while it is ticking; if
-                    // it goes quiet the normal hold timeout lets another feed fill in.
-                    let chosen = provider_overrides
-                        .get(&symbol_key)
-                        .map(|v| v.as_str() == adapter_id)
-                        .unwrap_or(false);
-                    let effective = if chosen { u8::MAX } else { priority };
-                    if !claim_symbol(&source_priority, &symbol_key, effective) {
-                        continue; // a higher-priority feed is live for this symbol
-                    }
-                    if symbol_sources
-                        .get(&symbol_key)
-                        .map(|v| v.as_str() != adapter_id)
-                        .unwrap_or(true)
-                    {
-                        symbol_sources.insert(symbol_key.clone(), adapter_id.clone());
-                    }
+                            // Publish to message bus
+                            bus.publish(
+                                Topic::Tick(symbol_key.clone()),
+                                BusMessage::TickData(tick.clone()),
+                            );
+                            bus.publish(Topic::Quote(symbol_key), BusMessage::QuoteData(quote));
 
-                    let tick_clone = span.in_scope(|| {
-                        // Update quote cache; accumulate day OHLC across ticks so
-                        // WS feeds that only report last-trades still show a real
-                        // open/high/low and the change % reported by poll adapters.
-                        let prev = quote_cache.get(&symbol_key).map(|q| q.clone());
-                        let quote = Quote {
-                            symbol: tick.symbol.clone(),
-                            bid: tick.bid,
-                            ask: tick.ask,
-                            last: tick.last,
-                            open: tick
-                                .open
-                                .or_else(|| prev.as_ref().map(|p| p.open))
-                                .unwrap_or(tick.last),
-                            high: prev
-                                .as_ref()
-                                .map(|p| p.high.max(tick.last))
-                                .unwrap_or(tick.last),
-                            low: prev
-                                .as_ref()
-                                .map(|p| p.low.min(tick.last))
-                                .unwrap_or(tick.last),
-                            volume: tick.volume,
-                            change_pct: tick
-                                .change_pct
-                                .or_else(|| prev.as_ref().map(|p| p.change_pct))
-                                .unwrap_or(0.0),
-                            vwap: tick.last,
-                            updated_at: tick.time,
-                        };
-                        quote_cache.insert(symbol_key.clone(), quote.clone());
-
-                        // Publish to message bus
-                        bus.publish(
-                            Topic::Tick(symbol_key.clone()),
-                            BusMessage::TickData(tick.clone()),
-                        );
-                        bus.publish(Topic::Quote(symbol_key), BusMessage::QuoteData(quote));
-
-                        tick
-                    });
+                            tick
+                        })
+                    };
 
                     // Add to tick buffer for batch write
                     if persist_ticks {
@@ -580,6 +739,9 @@ impl MarketDataAggregator {
         self.quote_cache.len()
     }
 }
+
+#[cfg(test)]
+mod pinned_tests;
 
 #[cfg(test)]
 mod tests {
@@ -768,7 +930,7 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct TickCounter(std::sync::atomic::AtomicUsize);
+    pub(super) struct TickCounter(pub(super) std::sync::atomic::AtomicUsize);
     #[async_trait::async_trait]
     impl StoragePort for TickCounter {
         async fn write_ticks(&self, ticks: &[Tick]) -> Result<()> {

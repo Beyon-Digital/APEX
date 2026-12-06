@@ -28,6 +28,7 @@ pub mod notebook;
 pub mod orderbook;
 pub mod orders;
 pub mod persistent_alerts;
+pub mod plugins;
 pub mod python_runtime;
 pub mod quant;
 pub mod risk;

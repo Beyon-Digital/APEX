@@ -17,6 +17,14 @@ function initiallyCollapsed(): boolean {
 
 export type ShellDialog = 'save-layout' | 'load-layout';
 
+/** Pages shown in place of the workspace. */
+export type ShellPage = 'settings' | 'connections';
+
+export type ConnectionsTab = 'data' | 'orders';
+
+/** A part of a Connections view that a link can ask for. */
+export type ConnectionsPart = 'plugins';
+
 /** Shell state that both the sidebar and the command palette act on. */
 interface UiState {
   dialog: ShellDialog | null;
@@ -27,16 +35,24 @@ interface UiState {
   addSymbolOpened: () => void;
   openPalette: () => void;
   closePalette: () => void;
-  /** Settings is a page that takes the place of the workspace. */
-  settingsOpen: boolean;
+  /** Settings and Connections are pages that take the place of the workspace. */
+  page: ShellPage | null;
   settingsTab: SettingsTab;
+  connectionsTab: ConnectionsTab;
+  /** The part a link asked for, until the view has shown it. */
+  connectionsPart: ConnectionsPart | null;
   sidebarCollapsed: boolean;
   openDialog: (dialog: ShellDialog) => void;
   closeDialog: () => void;
   /** Show settings, at a section if one is named. */
   openSettings: (tab?: SettingsTab) => void;
-  closeSettings: () => void;
+  /** Show where data comes from and orders go, at a view and a part of it if named. */
+  openConnections: (tab?: ConnectionsTab, part?: ConnectionsPart) => void;
+  connectionsPartShown: () => void;
+  /** Back to the workspace. */
+  closePage: () => void;
   setSettingsTab: (tab: SettingsTab) => void;
+  setConnectionsTab: (tab: ConnectionsTab) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
 }
 
@@ -48,14 +64,19 @@ export const useUiStore = create<UiState>((set) => ({
   addSymbolOpened: () => set({ addSymbolAsked: 0 }),
   openPalette: () => set({ paletteOpen: true }),
   closePalette: () => set({ paletteOpen: false }),
-  settingsOpen: false,
+  page: null,
   settingsTab: 'accounts',
+  connectionsTab: 'data',
+  connectionsPart: null,
   sidebarCollapsed: initiallyCollapsed(),
   openDialog: (dialog) => set({ dialog }),
   closeDialog: () => set({ dialog: null }),
-  openSettings: (tab) => set((state) => ({ dialog: null, settingsOpen: true, settingsTab: tab ?? state.settingsTab })),
-  closeSettings: () => set({ settingsOpen: false }),
+  openSettings: (tab) => set((state) => ({ dialog: null, page: 'settings', settingsTab: tab ?? state.settingsTab })),
+  openConnections: (tab, part) => set((state) => ({ dialog: null, page: 'connections', connectionsTab: tab ?? state.connectionsTab, connectionsPart: part ?? null })),
+  connectionsPartShown: () => set({ connectionsPart: null }),
+  closePage: () => set({ page: null, connectionsPart: null }),
   setSettingsTab: (settingsTab) => set({ settingsTab }),
+  setConnectionsTab: (connectionsTab) => set({ connectionsTab }),
   setSidebarCollapsed: (sidebarCollapsed) => {
     try {
       localStorage.setItem(COLLAPSED_KEY, String(sidebarCollapsed));

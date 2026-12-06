@@ -120,8 +120,11 @@ fn config_dto(state: &AppState, adapter_id: &str) -> Result<AdapterConfigDto, St
 }
 
 /// What every adapter can do, for interfaces that would otherwise keep their own id lists.
-fn adapter_capabilities(state: &AppState) -> Vec<AdapterCapabilities> {
-    registry().capabilities(state.automations_cfg.allow_live_shorting)
+pub(crate) fn adapter_capabilities(state: &AppState) -> Vec<AdapterCapabilities> {
+    let mut all = registry().capabilities(state.automations_cfg.allow_live_shorting);
+    // Enabled data plugins: market data only.
+    all.extend(state.plugins.capabilities());
+    all
 }
 
 /// Capabilities of every adapter. Connection state is in `list_broker_connections`.

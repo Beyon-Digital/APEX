@@ -100,12 +100,13 @@ export async function open(page: Page) {
 }
 
 export async function connectZerodha(page: Page) {
-  await page.getByTestId('open-settings').click();
+  await page.getByTestId('open-connections').click();
+  await page.getByTestId('connections-tab-orders').click();
   await page.getByTestId('session-tokens-details').locator('summary').click();
   await page.getByTestId('broker-token-zerodha').fill('session-token');
   await page.getByTestId('broker-connect-zerodha').click();
   await expect(page.getByTestId('broker-card-zerodha')).toContainText(/connected/i, { timeout: 5000 });
-  await page.getByTestId('settings-close-x').click();
+  await page.getByTestId('connections-close').click();
 }
 
 export async function arm(page: Page) {

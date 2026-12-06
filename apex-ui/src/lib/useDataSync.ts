@@ -7,6 +7,7 @@ import { useLiveStore } from '../stores/liveStore';
 import { subscribeSymbols, unsubscribeSymbols, setSymbolProvider, getOpenOrders, getRiskStatus, getAccountBalance, listBrokerConnections, getLiveStatus } from './tauri';
 import { refreshPositions } from './positions';
 import { refreshQuotes } from './quotes';
+import { isPluginFeed } from './feeds';
 
 const POLL_INTERVAL_MS = 3000;
 const PUSHED_QUOTES_REFRESH_MS = 30_000;
@@ -92,7 +93,10 @@ export function useDataSync() {
       });
     }
     for (const symbol of Object.keys(applied)) {
-      if (!(symbol in providerPrefs)) delete applied[symbol];
+      if (symbol in providerPrefs) continue;
+      // A choice of a plugin that is no longer shown must not go on pricing the ticker unseen.
+      if (isPluginFeed(applied[symbol])) setSymbolProvider(symbol, null).catch((err) => console.warn('[DataSync] could not unpin data feed:', err));
+      delete applied[symbol];
     }
   }, [providerPrefs]);
 

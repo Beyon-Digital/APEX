@@ -8,6 +8,7 @@ mod dto;
 mod ledger;
 mod live_guard;
 mod order_audit;
+mod plugins;
 mod quote_batches;
 mod shadow;
 mod state;
@@ -213,6 +214,15 @@ fn main() {
             adapters::set_adapter_enabled,
             adapters::delete_adapter_config,
             adapters::test_adapter_connection,
+            commands::plugins::list_plugins,
+            commands::plugins::inspect_plugin_package,
+            commands::plugins::install_plugin,
+            commands::plugins::set_plugin_enabled,
+            commands::plugins::remove_plugin,
+            commands::plugins::reset_plugin,
+            commands::plugins::save_plugin_settings,
+            commands::plugins::set_plugin_credential,
+            commands::plugins::clear_plugin_credential,
             health::get_system_health,
             activity::list_activity,
             commands::journal::get_journal_status,

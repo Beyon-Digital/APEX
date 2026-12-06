@@ -50,7 +50,7 @@ impl PlannedClose<'_> {
     /// Send it, through the same risk check, audit trail and tracking as any order.
     pub async fn send(self, ctx: AuditContext) -> Result<OrderId> {
         self.otm
-            .submit_locked(self.order.clone(), &self.broker_id, ctx)
+            .submit_locked(self.order.clone(), &self.broker_id, ctx, true)
             .await
     }
 }
@@ -515,6 +515,22 @@ mod tests {
         let broker = Arc::new(Broker::default());
         otm.register_execution("zerodha".into(), broker.clone());
         (Arc::new(otm), broker, risk)
+    }
+
+    /// An exit must stay possible when no verified price exists for the symbol: a close only
+    /// reduces, so the cached price may value it.
+    #[tokio::test]
+    async fn a_live_close_is_still_possible_without_a_verified_price() {
+        let (otm, broker, _) = rig();
+        otm.set_live_price_source(Arc::new(|_: &str| None));
+        broker.holds(vec![row("INFY.NS", "MIS", 10.0)]);
+        otm.plan_close("zerodha", &sell_down(10.0))
+            .await
+            .unwrap()
+            .send(AuditContext::new("user", None))
+            .await
+            .unwrap();
+        assert_eq!(broker.placed().len(), 1);
     }
 
     fn rig() -> (Arc<OrderTradeManager>, Arc<Broker>, Arc<RiskEngine>) {

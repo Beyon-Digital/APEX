@@ -1,4 +1,4 @@
-use super::data::load_bars;
+use super::data::{chart_bars, load_bars};
 use crate::dto::{
     IndicatorResultDto, NamedSeriesDto, QuantStatsDto, RegressionDto, SeriesPointDto,
 };
@@ -9,7 +9,7 @@ use serde_json::Value as Json;
 use std::collections::HashMap;
 use tauri::State;
 
-const MAX_BARS: usize = 1500;
+pub(crate) const MAX_BARS: usize = 1500;
 
 pub(crate) fn periods_per_year(bars: &[OHLCV]) -> f64 {
     // Infer bar cadence from median spacing
@@ -78,7 +78,18 @@ pub async fn compute_indicator(
     params: Option<Json>,
     state: State<'_, AppState>,
 ) -> Result<IndicatorResultDto, String> {
-    let bars = load_bars(&state, &symbol, timeframe.as_deref(), MAX_BARS).await?;
+    // The chart's own bars, so that an overlay is computed from what it is drawn over.
+    let bars = chart_bars(&state, &symbol, timeframe.as_deref(), MAX_BARS).await?;
+    indicator_over(bars, symbol, indicator, params)
+}
+
+/// An indicator over bars the caller chose.
+pub(crate) fn indicator_over(
+    bars: Vec<OHLCV>,
+    symbol: String,
+    indicator: String,
+    params: Option<Json>,
+) -> Result<IndicatorResultDto, String> {
     if bars.len() < 3 {
         return Err(format!(
             "Not enough bars for {} (got {})",

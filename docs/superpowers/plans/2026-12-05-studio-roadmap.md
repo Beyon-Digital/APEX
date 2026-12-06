@@ -34,7 +34,9 @@ Rules that hold throughout:
 | Phase 5: instrument master, market data core, benchmarks | merged; default idle strategy misses the latency target | #25 |
 | Phase 5: adapters moved onto the new core | not started | |
 | Phase 6: plugin SDK, sandboxed host, signing and catalog | merged | #28 |
-| Phase 6: streams, login sessions, app wiring and install screens, Zerodha port | not started | |
+| Phase 6: app wiring and install screens; data plugins as live sources the user chooses per ticker; a public-data example | built on `feat/plugins-in-connections`; not yet tried in the desktop app by hand | |
+| Connections screen: live data sources and order accounts, with data plugins among the sources | built on `feat/plugins-in-connections`; tested in the browser build only | |
+| Phase 6: streams, login sessions, catalog downloads and revocation, instrument search from plugins, Zerodha port | not started | |
 | Phase 7: capture, replay, catalog, import, retention | merged | #31 |
 | Phase 7: live capture wiring, DuckDB query service, removing old storage | not started; the unused DuckDB adapter is removed | |
 | Phase 8: simulator core | merged; Indian fee figures unverified | #30 |

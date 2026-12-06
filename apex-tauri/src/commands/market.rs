@@ -286,6 +286,13 @@ pub async fn get_symbol_feeds(
     symbols: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<SymbolFeedDto>, String> {
+    symbol_feeds_inner(&state, symbols)
+}
+
+pub(crate) fn symbol_feeds_inner(
+    state: &AppState,
+    symbols: Vec<String>,
+) -> Result<Vec<SymbolFeedDto>, String> {
     if symbols.len() > 200 {
         return Err("Too many symbols".into());
     }
@@ -297,8 +304,15 @@ pub async fn get_symbol_feeds(
             .feed_options(&Symbol(symbol.clone()))
             .into_iter()
             .map(|o| {
-                let (name, quality) = describe_feed(&o.adapter_id);
-                let unavailable_reason = if !o.ready {
+                let plugin = state.plugins.feed_label(&o.adapter_id);
+                let plugin_reason = state.plugins.unavailable_reason(&o.adapter_id, &symbol);
+                let (name, quality) = match plugin {
+                    Some(name) => (name, "plugin"),
+                    None => describe_feed(&o.adapter_id),
+                };
+                let unavailable_reason = if plugin_reason.is_some() {
+                    plugin_reason
+                } else if !o.ready {
                     Some("Not connected. Add or unlock it under Settings > Accounts.".to_string())
                 } else if !o.supports {
                     Some("Doesn't cover this symbol.".to_string())
@@ -331,6 +345,14 @@ pub async fn set_symbol_provider(
     symbol: String,
     adapter_id: Option<String>,
     state: State<'_, AppState>,
+) -> Result<(), String> {
+    set_symbol_provider_inner(&state, symbol, adapter_id).await
+}
+
+pub(crate) async fn set_symbol_provider_inner(
+    state: &AppState,
+    symbol: String,
+    adapter_id: Option<String>,
 ) -> Result<(), String> {
     validation::validate_symbol(&symbol)?;
     if let Some(id) = &adapter_id {

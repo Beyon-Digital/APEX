@@ -1,22 +1,25 @@
 import { test, expect } from '@playwright/test';
 
-async function openSettings(page: import('@playwright/test').Page) {
+async function openConnections(page: import('@playwright/test').Page, tab: 'data' | 'orders') {
   await page.goto('/');
   await page.waitForLoadState('networkidle');
-  await page.getByTestId('open-settings').click();
-  await expect(page.getByTestId('adapter-manager')).toBeVisible();
+  await page.getByTestId('open-connections').click();
+  await page.getByTestId(`connections-tab-${tab}`).click();
 }
 
 test.describe('Adapter manager', () => {
   test('lists adapters from their schemas', async ({ page }) => {
-    await openSettings(page);
+    await openConnections(page, 'orders');
     await expect(page.getByTestId('adapter-card-zerodha')).toBeVisible();
+    await page.getByTestId('connections-tab-data').click();
     await expect(page.getByTestId('adapter-card-binance')).toBeVisible();
+    // AI provider keys are not connections for data or orders: they stay in Settings.
+    await page.getByTestId('open-settings').click();
     await expect(page.getByTestId('adapter-card-llm:copilot')).toBeVisible();
   });
 
   test('saving a key stores it without ever showing it again', async ({ page }) => {
-    await openSettings(page);
+    await openConnections(page, 'orders');
     await page.getByTestId('adapter-expand-zerodha').click();
     const key = page.getByTestId('adapter-field-zerodha-api_key');
     await expect(page.getByTestId('adapter-save-zerodha')).toBeDisabled();
@@ -31,19 +34,20 @@ test.describe('Adapter manager', () => {
   });
 
   test('remove clears the stored credentials', async ({ page }) => {
-    await openSettings(page);
+    await openConnections(page, 'data');
     await page.getByTestId('adapter-expand-binance').click();
     await page.getByTestId('adapter-field-binance-api_key').fill('b-key');
     await page.getByTestId('adapter-field-binance-api_secret').fill('b-secret');
     await page.getByTestId('adapter-save-binance').click();
     await expect(page.getByTestId('adapter-notice-binance')).toContainText('Saved');
     await page.getByTestId('adapter-remove-binance').click();
+    await page.getByTestId('confirm-accept').click();
     await expect(page.getByTestId('adapter-notice-binance')).toContainText('removed');
     await expect(page.getByTestId('adapter-field-binance-api_key')).toHaveAttribute('placeholder', /Required/);
   });
 
   test('a locked vault keeps credential fields focusable but read-only, and says how to unlock', async ({ page }) => {
-    await openSettings(page);
+    await openConnections(page, 'orders');
     await page.getByTestId('adapter-expand-zerodha').click();
     await page.getByTestId('vault-lock').click();
     await expect(page.getByTestId('vault-state')).toContainText('locked');
@@ -73,12 +77,13 @@ test.describe('Live trading safeguards', () => {
   test('live orders need arming and an explicit confirmation', async ({ page }) => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');
-    await page.getByTestId('open-settings').click();
+    await page.getByTestId('open-connections').click();
+    await page.getByTestId('connections-tab-orders').click();
     await page.getByTestId('session-tokens-details').locator('summary').click();
     await page.getByTestId('broker-token-zerodha').fill('session-token');
     await page.getByTestId('broker-connect-zerodha').click();
     await expect(page.getByTestId('broker-card-zerodha')).toContainText(/connected/i, { timeout: 5000 });
-    await page.getByRole('button', { name: 'Close settings' }).click();
+    await page.getByRole('button', { name: 'Close connections' }).click();
 
     await page.getByTestId('order-broker-select').selectOption('zerodha');
     await page.getByTestId('order-quantity-input').fill('1');
@@ -148,6 +153,7 @@ test.describe('Settings layout', () => {
     await page.getByTestId('open-settings').click();
     await page.getByTestId('settings-tab-data').click();
     await expect(page.getByTestId('settings-market-data-adapter')).toBeVisible();
+    await page.getByTestId('settings-open-connections').click();
     await expect(page.getByTestId('data-feed-yahoo')).toContainText('delayed');
     await expect(page.getByTestId('data-feed-zerodha_kite')).toContainText('Not connected');
   });
@@ -219,12 +225,13 @@ test.describe('Live safeguards in the real layout', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
     await page.waitForLoadState('networkidle');
-    await page.getByTestId('open-settings').click();
+    await page.getByTestId('open-connections').click();
+    await page.getByTestId('connections-tab-orders').click();
     await page.getByTestId('session-tokens-details').locator('summary').click();
     await page.getByTestId('broker-token-zerodha').fill('session-token');
     await page.getByTestId('broker-connect-zerodha').click();
     await expect(page.getByTestId('broker-card-zerodha')).toContainText(/connected/i, { timeout: 5000 });
-    await page.getByTestId('settings-close-x').click();
+    await page.getByTestId('connections-close').click();
     await page.getByTestId('live-arm-toggle').click();
     await page.getByTestId('confirm-accept').click();
     await page.getByTestId('order-broker-select').selectOption('zerodha');

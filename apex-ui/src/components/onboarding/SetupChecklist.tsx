@@ -127,7 +127,7 @@ const Checklist: React.FC = () => {
         <>
           {brokerNow.state === 'unknown' && <Button size="compact" onClick={() => void connections.refresh()} data-testid="setup-broker-retry">Try again</Button>}
           {(onLive || !paperChosen) && <Button size="compact" onClick={stayOnPaper} data-testid="setup-broker-paper">{onLive ? 'Switch to paper' : 'Stay on paper'}</Button>}
-          <Button size="compact" variant="ghost" onClick={() => useUiStore.getState().openSettings('accounts')} data-testid="setup-broker-connect">Connect broker</Button>
+          <Button size="compact" variant="ghost" onClick={() => useUiStore.getState().openConnections('orders')} data-testid="setup-broker-connect">Connect broker</Button>
         </>
       ),
     },

@@ -111,7 +111,7 @@ export const CommandPalette: React.FC = () => {
         label: `Show ${panel.title.toLowerCase()}`,
         keywords: 'tile add',
         run: () => {
-          ui().closeSettings();
+          ui().closePage();
           workspace().ensureTile(panel.id);
         },
       })), ...PANEL_DEFS.filter((panel) => MULTI_PANELS.includes(panel.id)).map((panel) => ({
@@ -119,7 +119,7 @@ export const CommandPalette: React.FC = () => {
         label: `Add another ${panel.title.toLowerCase()}`,
         keywords: 'tile second compare',
         run: () => {
-          ui().closeSettings();
+          ui().closePage();
           workspace().addInstance(panel.id, selectedSymbol());
         },
       }))]
@@ -139,6 +139,15 @@ export const CommandPalette: React.FC = () => {
       { id: 'save-layout', label: 'Save layout', keywords: 'workspace', run: () => ui().openDialog('save-layout') },
       { id: 'load-layout', label: 'Load layout', keywords: 'workspace open', run: () => ui().openDialog('load-layout') },
       { id: 'setup', label: 'Show setup checklist', keywords: 'first run onboarding getting started vault', run: () => useSetupStore.getState().show() },
+    ],
+  };
+
+  const connections: Group = {
+    heading: 'Connections',
+    entries: [
+      { id: 'connections-data', label: 'Connections: live data', keywords: 'live data source feed adapter quote symbol market', hint: 'Sources', run: () => ui().openConnections('data') },
+      { id: 'connections-plugins', label: 'Connections: data plugins', keywords: 'install plugin apexplug signed custom adapter data source', hint: 'Sources', run: () => ui().openConnections('data', 'plugins') },
+      { id: 'connections-orders', label: 'Connections: orders and Zerodha login', keywords: 'broker account order execution zerodha login daily token credentials vault adapter', hint: 'Accounts', run: () => ui().openConnections('orders') },
     ],
   };
 
@@ -166,7 +175,7 @@ export const CommandPalette: React.FC = () => {
     })),
   };
 
-  const fixed = matching([...places, panels, actions, settings], query);
+  const fixed = matching([...places, panels, actions, connections, settings], query);
   // A ticker typed exactly comes before anything that merely contains those letters.
   const exact = matchSymbol(query, symbols.options.map((option) => option.symbol));
   const groups = found.entries.length === 0 ? fixed : exact ? [found, ...fixed] : [...fixed, found];

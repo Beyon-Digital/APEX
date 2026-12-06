@@ -36,5 +36,6 @@ pub use credentials::{CredentialStore, MemoryCredentials, NoCredentials, Secret}
 pub use error::{Failure, Fault, HostError, LoadError, PluginError};
 pub use host::Host;
 pub use market::Bar;
+pub use net::Denial;
 pub use plugin::{LogLevel, LogLine, Plugin, Stats};
 pub use policy::HostPolicy;

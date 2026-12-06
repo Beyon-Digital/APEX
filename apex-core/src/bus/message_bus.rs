@@ -32,6 +32,9 @@ pub enum Topic {
 pub enum BusMessage {
     TickData(Tick),
     QuoteData(Quote),
+    /// The quote of a symbol no longer stands: nothing may act on it. On the symbol's quote
+    /// topic, behind the quotes that preceded it.
+    QuoteWithdrawn(Symbol),
     OrderData(Order),
     PositionData(Position),
     News(crate::domain::models::NewsItem),

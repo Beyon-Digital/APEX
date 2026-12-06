@@ -1,7 +1,8 @@
-import type { QuoteDto, OrderDto, PositionDto, NewOrderRequestDto, RiskStatusDto, MLModelDto, MLTrainingRequestDto, MLTrainingResultDto, SystemHealthDto, AdapterHealthDto, AlertRuleDto, StrategyFileDto, StrategyRecordDto, StrategyExecutionResultDto, StrategyBacktestRequestDto, StrategyBacktestResultDto, AccountBalanceDto, BrokerConnectionDto, AppSettingsDto, AppSettingsUpdateDto, NotebookCellExecutionDto, NotebookDocumentDto, NotebookRunRequestDto, NotebookSummaryDto, OHLCVDto, NewsItemDto, NewsFeedDto, OrderBookDto, GraphDto, ScanOutputDto, ScanRequestDto, CopilotMessageDto, CopilotReplyDto, IndicatorResultDto, QuantStatsDto, RegressionDto, ModelSignalDto, AutomationDto, CreateAutomationDto, AutomationPreviewDto, StrategySessionInfoDto, ChatGptStatusDto, ChatGptModelDto, SymbolFeedDto, VaultStatusDto, AdapterSchemaDto, AdapterConfigDto, SaveAdapterConfigRequest, AdapterTestResultDto, EnvImportResultDto, LiveStatusDto, OrderPreviewDto, ClosePositionRequestDto, ClosePreviewDto, KillSwitchResultDto, SymbolSearchResultDto, AdapterCapabilities, ActivityDto, BuildDatasetRequestDto, DatasetInfoDto, DatasetPreviewDto, FeatureDefDto, ModelDetailDto, ModelSignalHistoryDto, ExpressionCheckDto, SymbolDataDto, AlgorithmDto, EstimatorFileDto, RecipeDto, RecipeCheckDto, BuildingBlocksDto, VersionedKind, VersionDto, VersionContentDto, VersionedObjectDto, LedgerVerifyDto, LedgerStatusDto, OrderEventDto, OrderSourceDto, AlertDto } from './types';
+import type { QuoteDto, OrderDto, PositionDto, NewOrderRequestDto, RiskStatusDto, MLModelDto, MLTrainingRequestDto, MLTrainingResultDto, SystemHealthDto, AdapterHealthDto, AlertRuleDto, StrategyFileDto, StrategyRecordDto, StrategyExecutionResultDto, StrategyBacktestRequestDto, StrategyBacktestResultDto, AccountBalanceDto, BrokerConnectionDto, AppSettingsDto, AppSettingsUpdateDto, NotebookCellExecutionDto, NotebookDocumentDto, NotebookRunRequestDto, NotebookSummaryDto, OHLCVDto, NewsItemDto, NewsFeedDto, OrderBookDto, GraphDto, ScanOutputDto, ScanRequestDto, CopilotMessageDto, CopilotReplyDto, IndicatorResultDto, QuantStatsDto, RegressionDto, ModelSignalDto, AutomationDto, CreateAutomationDto, AutomationPreviewDto, StrategySessionInfoDto, ChatGptStatusDto, ChatGptModelDto, SymbolFeedDto, VaultStatusDto, AdapterSchemaDto, AdapterConfigDto, SaveAdapterConfigRequest, AdapterTestResultDto, EnvImportResultDto, LiveStatusDto, OrderPreviewDto, ClosePositionRequestDto, ClosePreviewDto, KillSwitchResultDto, SymbolSearchResultDto, AdapterCapabilities, ActivityDto, BuildDatasetRequestDto, DatasetInfoDto, DatasetPreviewDto, FeatureDefDto, ModelDetailDto, ModelSignalHistoryDto, ExpressionCheckDto, SymbolDataDto, AlgorithmDto, EstimatorFileDto, RecipeDto, RecipeCheckDto, BuildingBlocksDto, VersionedKind, VersionDto, VersionContentDto, VersionedObjectDto, LedgerVerifyDto, LedgerStatusDto, OrderEventDto, OrderSourceDto, AlertDto, PluginListDto, PluginPreviewDto, PluginInstallRequestDto, PluginViewDto } from './types';
 import { mockApproveTools, mockPythonReply, mockPythonRuns } from './mockCopilot';
 import { handleMlMock, mockEstimatorSource, recordMockActivity } from './mockMl';
 import { handleRunMock, setMockSessions } from './mockRun';
+import { handlePluginMock, mockPluginCapabilities, mockPluginFeedOptions, mockPluginPricing, patchMockPlugin } from './mockPlugins';
 import { handleStrategyMock, mockStrategySource, setMockBacktest, writeStrategyAsCopilot, type MockBacktestPatch } from './mockStrategy';
 import { isSecretKey, ledgerHead, ledgerOrderEvent, ledgerPut, ledgerTombstone, redactConfig, redactUserinfo, REDACTED, registerLedgerApplier } from './mockLedger';
 
@@ -172,6 +173,25 @@ const MOCK_ADAPTER_SCHEMAS: AdapterSchemaDto[] = [
     { key: 'api_key', label: 'API key', kind: 'secret', required: true, help: 'From the Kite Connect developer console.' },
     { key: 'api_secret', label: 'API secret', kind: 'secret', required: true, help: 'Used once per login to exchange the request token.' },
     { key: 'redirect_url', label: 'Redirect URL', kind: 'text', required: false, help: 'Must match the redirect URL registered on your Kite Connect app.' },
+  ] },
+  { adapter_id: 'angel_one', display_name: 'Angel One', category: 'broker', description: 'SmartAPI access to Indian markets.', fields: [
+    { key: 'api_key', label: 'API key', kind: 'secret', required: true, help: '' },
+    { key: 'client_code', label: 'Client code', kind: 'text', required: true, help: 'Your Angel One login id.' },
+  ] },
+  { adapter_id: 'groww', display_name: 'Groww', category: 'broker', description: 'Groww trading API.', fields: [
+    { key: 'api_key', label: 'API key', kind: 'secret', required: true, help: '' },
+  ] },
+  { adapter_id: 'robinhood', display_name: 'Robinhood', category: 'broker', description: 'US equities and crypto.', fields: [
+    { key: 'client_id', label: 'Client id', kind: 'secret', required: false, help: 'Required for order execution; market data only needs an access token.' },
+  ] },
+  { adapter_id: 'coinbase', display_name: 'Coinbase Pro', category: 'broker', description: 'Crypto trading and market data.', fields: [
+    { key: 'api_key', label: 'API key', kind: 'secret', required: false, help: 'Required for order execution.' },
+    { key: 'api_secret', label: 'API secret', kind: 'secret', required: false, help: '' },
+    { key: 'passphrase', label: 'Passphrase', kind: 'secret', required: false, help: '' },
+    { key: 'market_data_feed', label: 'Stream public market data', kind: 'toggle', required: false, help: 'Opens a live Coinbase price feed for matching watchlist symbols.' },
+  ] },
+  { adapter_id: 'polymarket', display_name: 'Polymarket', category: 'data', description: 'Prediction-market data (experimental).', fields: [
+    { key: 'market_data_feed', label: 'Stream public market data', kind: 'toggle', required: false, help: 'Opens a live Polymarket price feed for matching watchlist symbols.' },
   ] },
   { adapter_id: 'binance', display_name: 'Binance', category: 'broker', description: 'Crypto spot trading and market data.', fields: [
     { key: 'api_key', label: 'API key', kind: 'secret', required: false, help: 'Required for order execution.' },
@@ -610,7 +630,13 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
       throw new Error(fault.error);
     }
   }
-  if (cmd === 'list_adapter_capabilities') return mockCapabilities() as any;
+  if (cmd === 'list_adapter_capabilities') return [...mockCapabilities(), ...mockPluginCapabilities()] as any;
+  const pluginResult = await handlePluginMock(cmd, args, {
+    vault: () => mockVaultStatus,
+    unpin: (feedId) => [...mockFeedPrefs].filter(([, feed]) => feed === feedId).forEach(([symbol]) => mockFeedPrefs.delete(symbol)),
+    pinned: (feedId) => [...mockFeedPrefs].filter(([, feed]) => feed === feedId).map(([symbol]) => symbol),
+  });
+  if (pluginResult) return pluginResult.value as any;
   const mlResult = handleMlMock(cmd, args, () => mockAutomations);
   if (mlResult !== undefined) return mlResult as any;
   const runResult = handleRunMock(cmd, args, mockLive.armed && !mockLive.halted);
@@ -700,23 +726,26 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   }
   if (cmd === 'get_symbol_feeds') {
     const symbols = (args?.symbols as string[] | undefined) ?? [];
+    // As the desktop app does, the Kite feed is ready once Zerodha has a session.
+    const kite = Boolean(mockBrokerConnections.find((c) => c.broker_id === 'zerodha')?.authenticated);
     return symbols.map((symbol) => {
       const indian = symbol.endsWith('.NS') || symbol.endsWith('.BO');
       const preferred = mockFeedPrefs.get(symbol) ?? null;
-      return {
-        symbol,
-        active: preferred ?? 'yahoo',
-        preferred,
-        options: [
-          { adapter_id: 'yahoo', name: 'Yahoo Finance', quality: 'delayed', supports: true, ready: true, unavailable_reason: null },
-          { adapter_id: 'zerodha_kite', name: 'Zerodha Kite', quality: 'live', supports: indian, ready: false,
-            unavailable_reason: 'Not connected. Add or unlock it under Settings > Accounts.' },
-        ],
-      };
+      const options = [
+        { adapter_id: 'yahoo', name: 'Yahoo Finance', quality: 'delayed', supports: true, ready: true, unavailable_reason: null },
+        { adapter_id: 'zerodha_kite', name: 'Zerodha Kite', quality: 'live', supports: indian, ready: kite,
+          unavailable_reason: !kite ? 'Not connected. Add or unlock it under Settings > Accounts.' : indian ? null : "Doesn't cover this symbol." },
+        ...mockPluginFeedOptions(symbol),
+      ];
+      // A plugin that is disabled, stopped or does not know the symbol sends nothing: another feed serves it.
+      const silent = preferred?.startsWith('plugin:') && !options.some((o) => o.adapter_id === preferred && o.supports && o.ready);
+      return { symbol, active: preferred && !silent ? preferred : 'yahoo', preferred, options };
     }) as any;
   }
   if (cmd === 'set_symbol_provider') {
     const symbol = args?.symbol as string;
+    const asked = args?.adapterId;
+    if (typeof asked === 'string' && asked.startsWith('plugin:') && !mockPluginFeedOptions(symbol).some((o) => o.adapter_id === asked)) throw new Error(`Unknown data feed: ${asked}`);
     if (typeof args?.adapterId === 'string') mockFeedPrefs.set(symbol, args.adapterId);
     else mockFeedPrefs.delete(symbol);
     return undefined as any;
@@ -859,13 +888,15 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
     if (blocked) throw new Error(blocked);
     const live = req.broker_id !== 'paper';
     const warnings = mockWarnings(req.broker_id, req.quantity);
-    const ref = req.price ?? req.stop_price ?? 150.2;
+    const plugin = live ? mockPluginPricing(mockFeedPrefs.get(req.symbol)) : null;
+    const ref = req.price ?? req.stop_price ?? (plugin ? null : 150.2);
+    if (ref === null) warnings.push(`${req.symbol} takes its prices from ${plugin}, which never values a live order. Use a limit order, or choose another feed.`);
     let confirmation: string | null = null;
     if (live && warnings.length === 0) {
       confirmation = Math.random().toString(36).slice(2);
       mockConfirmations.set(confirmation, { order: mockFingerprint(req), expiresAt: Date.now() + mockConfirmationTtlSecs * 1000 });
     }
-    return { broker_id: req.broker_id, live, estimated_value: ref * req.quantity, confirmation_id: confirmation, expires_in_secs: confirmation ? mockConfirmationTtlSecs : 0, warnings } as any;
+    return { broker_id: req.broker_id, live, estimated_value: ref === null ? null : ref * req.quantity, confirmation_id: confirmation, expires_in_secs: confirmation ? mockConfirmationTtlSecs : 0, warnings } as any;
   }
   if (cmd === 'preview_close_position') {
     const req = args?.request as ClosePositionRequestDto;
@@ -891,6 +922,12 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   if (cmd === 'get_quote') {
     const sym = (args as any).symbol;
     return { symbol: sym, bid: 150, ask: 150.5, last: 150.2, open: 149, high: 151, low: 148, volume: 1000, change_pct: 0.5, vwap: 150, updated_at: new Date().toISOString() } as any;
+  }
+  if (cmd === 'place_order') {
+    // A plugin's price never values a live order.
+    const req = args?.request as NewOrderRequestDto;
+    const plugin = req.broker_id !== 'paper' ? mockPluginPricing(mockFeedPrefs.get(req.symbol)) : null;
+    if (plugin && req.order_type.toLowerCase() === 'market') throw new Error(`No live quote for ${req.symbol}; cannot verify the order against risk limits. The price shown for it may not value a live order: use a limit order`);
   }
   if (cmd === 'place_order' || cmd === 'close_position') {
     const close = cmd === 'close_position' ? (args?.request as ClosePositionRequestDto) : null;
@@ -1595,6 +1632,23 @@ export async function openExternalUrl(url: string): Promise<void> {
   return invoke<void>('open_external_url', { url });
 }
 
+// Data plugins: market data only; none of these can place an order.
+export async function listPlugins(): Promise<PluginListDto> { return invoke<PluginListDto>('list_plugins'); }
+export async function inspectPluginPackage(packageBase64: string): Promise<PluginPreviewDto> { return invoke<PluginPreviewDto>('inspect_plugin_package', { package: packageBase64 }); }
+export async function installPlugin(request: PluginInstallRequestDto): Promise<PluginViewDto> { return invoke<PluginViewDto>('install_plugin', { request }); }
+export async function setPluginEnabled(pluginId: string, enabled: boolean): Promise<PluginViewDto> { return invoke<PluginViewDto>('set_plugin_enabled', { pluginId, enabled }); }
+export async function removePlugin(pluginId: string): Promise<void> { return invoke<void>('remove_plugin', { pluginId }); }
+export async function resetPlugin(pluginId: string): Promise<PluginViewDto> { return invoke<PluginViewDto>('reset_plugin', { pluginId }); }
+export async function savePluginSettings(pluginId: string, pollSeconds: number, settings: Record<string, string>): Promise<PluginViewDto> {
+  return invoke<PluginViewDto>('save_plugin_settings', { pluginId, pollSeconds, settings });
+}
+export async function setPluginCredential(pluginId: string, handle: string, values: Record<string, string>): Promise<void> {
+  return invoke<void>('set_plugin_credential', { pluginId, handle, values });
+}
+export async function clearPluginCredential(pluginId: string, handle: string): Promise<void> {
+  return invoke<void>('clear_plugin_credential', { pluginId, handle });
+}
+
 // Per-ticker data feed choice
 export async function getSymbolFeeds(symbols: string[]): Promise<SymbolFeedDto[]> { return invoke<SymbolFeedDto[]>('get_symbol_feeds', { symbols }); }
 export async function setSymbolProvider(symbol: string, adapterId: string | null): Promise<void> {
@@ -1644,9 +1698,15 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
   hooks.placeOrderAs = (tag: string | null, overrides: Partial<NewOrderRequestDto> = {}) =>
     invoke<string>('place_order', { request: { symbol: 'RELIANCE.NS', side: 'BUY', order_type: 'Market', quantity: 1, price: null, stop_price: null, broker_id: 'paper', tag, ...overrides }, confirmationId: null });
   hooks.setMockPositions = (positions: PositionDto[]) => { mockPositions.splice(0, mockPositions.length, ...positions); };
+  // Plugin specs: say what a plugin's thread would have reported, or break the list.
+  hooks.patchMockPlugin = patchMockPlugin;
   // Alert and order book specs: fire an alert as the engine does, and change what the book answers.
   hooks.fireAlert = (ruleId: string, message: string, severity = 'Warning') => mockAlertListeners.forEach((listener) => listener({ rule_id: ruleId, message, severity }));
   hooks.setMockOrderBook = (patch: Partial<OrderBookDto> | null) => { mockBookPatch = patch; };
+  // Connection specs: change what one broker connection says, such as before it is set up.
+  hooks.setBrokerConnection = (brokerId: string, patch: Partial<BrokerConnectionDto>) => {
+    mockBrokerConnections = mockBrokerConnections.map((c) => (c.broker_id === brokerId ? { ...c, ...patch } : c));
+  };
   // Run specs: replace the strategy sessions and the automation rules.
   hooks.setMockSessions = setMockSessions;
   hooks.setMockAutomations = (rules: AutomationDto[]) => { mockAutomations = rules.map((r) => ({ ...r })); };

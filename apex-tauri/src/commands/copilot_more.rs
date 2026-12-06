@@ -672,17 +672,13 @@ pub async fn exec(name: &str, args: &Value, state: &AppState) -> Option<Result<V
 }
 
 async fn indicator(args: &Value, state: &AppState) -> Result<Value, String> {
-    let handle = app(state)?;
-    let result = quant::compute_indicator(
-        req_str(args, "symbol")?.to_string(),
-        req_str(args, "indicator")?.to_string(),
-        args.get("timeframe")
-            .and_then(|v| v.as_str())
-            .map(String::from),
-        args.get("params").cloned().filter(|v| v.is_object()),
-        handle.state::<AppState>(),
-    )
-    .await?;
+    let symbol = req_str(args, "symbol")?.to_string();
+    let name = req_str(args, "indicator")?.to_string();
+    // Built-in history, never a plugin's: what the copilot reads stays the app's own.
+    let timeframe = args.get("timeframe").and_then(|v| v.as_str());
+    let bars = super::data::load_bars(state, &symbol, timeframe, quant::MAX_BARS).await?;
+    let params = args.get("params").cloned().filter(|v| v.is_object());
+    let result = quant::indicator_over(bars, symbol, name, params)?;
     let mut out = to_value(&result)?;
     if let Some(series) = out.get_mut("series").and_then(|s| s.as_array_mut()) {
         for s in series.iter_mut() {
@@ -804,7 +800,31 @@ async fn system_health(state: &AppState) -> Result<Value, String> {
 async fn symbol_feeds(args: &Value, state: &AppState) -> Result<Value, String> {
     let handle = app(state)?;
     let feeds = market::get_symbol_feeds(symbols_arg(args)?, handle.state::<AppState>()).await?;
-    Ok(json!({"symbols": to_value(&feeds)?}))
+    Ok(json!({"symbols": to_value(&without_plugin_words(feeds))?}))
+}
+
+/// A plugin's name is its author's words, which the model is not given: it sees the feed's id.
+pub(crate) fn without_plugin_words(
+    mut feeds: Vec<crate::dto::SymbolFeedDto>,
+) -> Vec<crate::dto::SymbolFeedDto> {
+    for option in feeds.iter_mut().flat_map(|f| f.options.iter_mut()) {
+        if option.adapter_id.starts_with(crate::plugins::FEED_PREFIX) {
+            option.name = option.adapter_id.clone();
+        }
+    }
+    feeds
+}
+
+/// Whether the copilot may choose this feed. Plugin data is trusted for a ticker only on the
+/// user's own say.
+pub(crate) fn refuse_plugin_feed(adapter: Option<&str>) -> Result<(), String> {
+    match adapter {
+        Some(id) if id.starts_with(crate::plugins::FEED_PREFIX) => Err(
+            "Only you can switch a ticker to a plugin feed: choose it from the SRC menu in the Watchlist."
+                .into(),
+        ),
+        _ => Ok(()),
+    }
 }
 
 async fn set_provider(args: &Value, state: &AppState) -> Result<Value, String> {
@@ -816,6 +836,7 @@ async fn set_provider(args: &Value, state: &AppState) -> Result<Value, String> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(String::from);
+    refuse_plugin_feed(adapter.as_deref())?;
     market::set_symbol_provider(symbol.clone(), adapter.clone(), handle.state::<AppState>())
         .await?;
     Ok(

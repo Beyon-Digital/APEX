@@ -766,11 +766,13 @@ pub fn system_prompt(
         .iter()
         .take(20)
         .map(|e| {
+            let source = state.aggregator.pinned_only_choice(e.key());
             format!(
-                "{} last={:.2} chg={:+.2}%",
+                "{} last={:.2} chg={:+.2}%{}",
                 e.key(),
                 e.value().last,
-                e.value().change_pct
+                e.value().change_pct,
+                source.map_or_else(String::new, |feed| format!(" (priced by {feed})"))
             )
         })
         .collect();

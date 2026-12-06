@@ -161,6 +161,8 @@ pub struct OrderTradeManager {
     closing: DashMap<String, Arc<tokio::sync::Mutex<()>>>,
     /// Latest quotes, used to price live market orders for risk checks.
     quote_cache: RwLock<Option<Arc<DashMap<String, Quote>>>>,
+    /// Where a price that may value a live order is read; the quote cache when not set.
+    live_prices: RwLock<Option<LivePrices>>,
     /// Fill quantity and average price already accounted for, per order.
     fill_seen: DashMap<String, (f64, f64)>,
     /// Signed position and average cost per (broker, symbol), for brokers that
@@ -292,6 +294,17 @@ fn is_stale_report(status: &OrderStatus, filled: f64, incoming: &Order) -> bool 
 /// Live market orders are valued from a quote no older than this.
 const MAX_QUOTE_AGE_SECS: i64 = 120;
 
+/// The quote of a symbol that may value a live order, if there is one.
+pub type LivePrices = Arc<dyn Fn(&str) -> Option<Quote> + Send + Sync>;
+
+fn recent_price(quote: Option<Quote>) -> Option<f64> {
+    quote
+        .filter(|q| {
+            q.last > 0.0 && (chrono::Utc::now() - q.updated_at).num_seconds() <= MAX_QUOTE_AGE_SECS
+        })
+        .map(|q| q.last)
+}
+
 impl OrderTradeManager {
     /// Create a new Order & Trade Manager
     pub fn new(risk_engine: Arc<RiskEngine>, bus: Arc<MessageBus>) -> Self {
@@ -309,6 +322,7 @@ impl OrderTradeManager {
             order_products: DashMap::new(),
             closing: DashMap::new(),
             quote_cache: RwLock::new(None),
+            live_prices: RwLock::new(None),
             fill_seen: DashMap::new(),
             cost_basis: std::sync::Mutex::new(HashMap::new()),
             audit: RwLock::new(None),
@@ -465,18 +479,35 @@ impl OrderTradeManager {
         *self.quote_cache.write().expect("quote cache lock poisoned") = Some(cache);
     }
 
+    /// Narrow the quotes a live order may be valued from, for example to leave out those of a
+    /// feed the app does not answer for. A close, which only reduces, still falls back to the
+    /// cached quote, so that an exit is never trapped.
+    pub fn set_live_price_source(&self, source: LivePrices) {
+        *self.live_prices.write().expect("live prices lock poisoned") = Some(source);
+    }
+
     /// Last price from a recent quote. A stale quote is not used to value a live order.
     fn reference_price(&self, symbol: &Symbol) -> Option<f64> {
-        self.quote_cache
+        recent_price(
+            self.quote_cache
+                .read()
+                .expect("quote cache lock poisoned")
+                .as_ref()
+                .and_then(|cache| cache.get(&symbol.0).map(|q| q.clone())),
+        )
+    }
+
+    /// [`reference_price`](Self::reference_price) for a live order.
+    fn live_reference_price(&self, symbol: &Symbol) -> Option<f64> {
+        let source = self
+            .live_prices
             .read()
-            .expect("quote cache lock poisoned")
-            .as_ref()
-            .and_then(|cache| cache.get(&symbol.0).map(|q| q.clone()))
-            .filter(|q| {
-                q.last > 0.0
-                    && (chrono::Utc::now() - q.updated_at).num_seconds() <= MAX_QUOTE_AGE_SECS
-            })
-            .map(|q| q.last)
+            .expect("live prices lock poisoned")
+            .clone();
+        match source {
+            Some(source) => recent_price(source(&symbol.0)),
+            None => self.reference_price(symbol),
+        }
     }
 
     /// Register (or replace) an execution adapter. Safe to call at runtime.
@@ -530,16 +561,17 @@ impl OrderTradeManager {
         } else {
             None
         };
-        self.submit_locked(request, broker_id, ctx).await
+        self.submit_locked(request, broker_id, ctx, false).await
     }
 
     /// [`submit_order_with`](Self::submit_order_with) for a caller that already holds
-    /// `paper_operations` when the broker is paper.
+    /// `paper_operations` when the broker is paper. `closing` is true for a reduce-only close.
     async fn submit_locked(
         &self,
         request: NewOrderRequest,
         broker_id: &str,
         ctx: AuditContext,
+        closing: bool,
     ) -> Result<OrderId> {
         let adapter = self.adapter(broker_id)?;
         let request_id = uuid::Uuid::new_v4().to_string();
@@ -579,7 +611,11 @@ impl OrderTradeManager {
             // price (a tiny price would hide a huge order from max_order_value; Zerodha
             // ignores the price on MARKET anyway). Take the higher of the two. Other
             // order types keep their own price, falling back to the stop or the quote.
-            let reference = self.reference_price(&request.symbol);
+            let verified = self.live_reference_price(&request.symbol);
+            let reference = match verified {
+                None if closing => self.reference_price(&request.symbol),
+                found => found,
+            };
             let valued = if request.order_type == OrderType::Market {
                 reference.map(|quote| quote.max(request.price.unwrap_or(0.0)))
             } else {
@@ -588,10 +624,15 @@ impl OrderTradeManager {
             match valued {
                 Some(price) => risk_request.price = Some(price),
                 None => {
-                    let message = format!(
+                    let mut message = format!(
                         "No live quote for {}; cannot verify the order against risk limits",
                         request.symbol.0
                     );
+                    if self.reference_price(&request.symbol).is_some() {
+                        message.push_str(
+                            ". The price shown for it may not value a live order: use a limit order",
+                        );
+                    }
                     self.audit_rejected(broker_id, &ctx, &request_id, "pre_risk", &message);
                     return Err(anyhow!(message));
                 }
@@ -1202,7 +1243,10 @@ impl OrderTradeManager {
                     .or(existing.price)
                     .or(params.stop_price)
                     .or(existing.stop_price)
-                    .or_else(|| self.reference_price(&existing.symbol))
+                    .or_else(|| match broker_id {
+                        "paper" => self.reference_price(&existing.symbol),
+                        _ => self.live_reference_price(&existing.symbol),
+                    })
                     .ok_or_else(|| {
                         anyhow!(
                             "No price available to check the modified order against risk limits"
@@ -1248,13 +1292,25 @@ impl OrderTradeManager {
         let mut quotes = otm.bus.subscribe_lossless(Topic::Quote("*".into()));
         tokio::spawn(async move {
             while let Some(message) = quotes.recv().await {
-                if let BusMessage::QuoteData(quote) = message {
-                    if let Err(error) = otm.process_paper_quote(&quote).await {
-                        warn!(%error, "Paper quote processing failed");
+                match message {
+                    BusMessage::QuoteData(quote) => {
+                        if let Err(error) = otm.process_paper_quote(&quote).await {
+                            warn!(%error, "Paper quote processing failed");
+                        }
                     }
+                    BusMessage::QuoteWithdrawn(symbol) => otm.forget_paper_quote(&symbol).await,
+                    _ => {}
                 }
             }
         });
+    }
+
+    /// Drop the paper account's quote of a symbol, so that nothing fills or is marked at it.
+    async fn forget_paper_quote(&self, symbol: &Symbol) {
+        let _guard = self.paper_operations.lock().await;
+        if let Ok(adapter) = self.adapter("paper") {
+            adapter.forget_quote(symbol);
+        }
     }
 
     /// Match resting paper orders against a fresh quote, serializing fills and
@@ -1879,6 +1935,8 @@ mod tests {
         unclear: std::sync::Mutex<Option<String>>,
         /// The order the broker can find by tag.
         tagged: std::sync::Mutex<Option<(String, Order)>>,
+        /// Symbols whose quote it was told to forget.
+        forgotten: std::sync::Mutex<Vec<String>>,
     }
 
     impl MockLive {
@@ -1890,12 +1948,16 @@ mod tests {
                 gate: std::sync::Mutex::new(None),
                 unclear: std::sync::Mutex::new(None),
                 tagged: std::sync::Mutex::new(None),
+                forgotten: std::sync::Mutex::new(Vec::new()),
             })
         }
     }
 
     #[async_trait::async_trait]
     impl ExecutionPort for MockLive {
+        fn forget_quote(&self, symbol: &Symbol) {
+            self.forgotten.lock().unwrap().push(symbol.0.clone());
+        }
         async fn place_order(&self, order: &NewOrderRequest) -> Result<OrderId> {
             self.placed.lock().unwrap().push(order.clone());
             let gate = self.gate.lock().unwrap().clone();
@@ -2048,6 +2110,72 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("Risk check failed"));
+    }
+
+    /// A live order is valued only from a source the app answers for, whatever else is cached.
+    #[tokio::test]
+    async fn a_live_order_is_not_valued_without_a_verified_price() {
+        let (otm, broker, _) = live_otm();
+        let cache = Arc::new(DashMap::new());
+        cache.insert(
+            "RELIANCE.NS".to_string(),
+            cached_quote("RELIANCE.NS", 100.0),
+        );
+        otm.set_quote_cache(cache);
+        otm.set_live_price_source(Arc::new(|_: &str| None));
+        let error = otm
+            .submit_order(market_buy("RELIANCE.NS"), "live")
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("No live quote"), "{error}");
+        assert!(error.contains("limit order"), "{error}");
+        assert!(broker.placed.lock().unwrap().is_empty());
+
+        // A limit order is valued at its own price.
+        *broker.status.lock().unwrap() = Some(live_order(OrderStatus::Open, 0.0));
+        let mut limit = market_buy("RELIANCE.NS");
+        limit.order_type = OrderType::Limit;
+        limit.price = Some(100.0);
+        otm.submit_order(limit, "live").await.unwrap();
+        assert_eq!(broker.placed.lock().unwrap().len(), 1);
+    }
+
+    /// The paper account hears of a withdrawn quote in order, behind the quotes before it.
+    #[tokio::test]
+    async fn a_withdrawn_quote_is_forgotten_by_the_paper_account() {
+        let bus = Arc::new(MessageBus::new());
+        let risk = Arc::new(RiskEngine::new(RiskConfig::default()));
+        let otm = Arc::new(OrderTradeManager::new(risk, bus.clone()));
+        let paper = MockLive::new();
+        otm.register_execution("paper".into(), paper.clone());
+        OrderTradeManager::start_paper_matching(otm);
+        bus.publish(
+            Topic::Quote("AAA".into()),
+            BusMessage::QuoteData(cached_quote("AAA", 100.0)),
+        );
+        bus.publish(
+            Topic::Quote("AAA".into()),
+            BusMessage::QuoteWithdrawn(Symbol("AAA".into())),
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        assert_eq!(*paper.forgotten.lock().unwrap(), ["AAA"]);
+    }
+
+    fn cached_quote(symbol: &str, last: f64) -> Quote {
+        Quote {
+            symbol: Symbol(symbol.into()),
+            bid: last,
+            ask: last,
+            last,
+            open: last,
+            high: last,
+            low: last,
+            volume: 1,
+            change_pct: 0.0,
+            vwap: last,
+            updated_at: chrono::Utc::now(),
+        }
     }
 
     #[tokio::test]

@@ -979,10 +979,16 @@ pub(super) async fn exec_tool(
         "get_quote" => {
             let sym = arg_str(args, "symbol")?.to_uppercase();
             match state.aggregator.get_cached_quote(&sym) {
-                Some(q) => Ok(json!({
-                    "symbol": sym, "last": q.last, "change_pct": q.change_pct,
-                    "volume": q.volume, "high": q.high, "low": q.low,
-                })),
+                Some(q) => {
+                    let mut quote = json!({
+                        "symbol": sym, "last": q.last, "change_pct": q.change_pct,
+                        "volume": q.volume, "high": q.high, "low": q.low,
+                    });
+                    if let Some(feed) = state.aggregator.pinned_only_choice(&sym) {
+                        quote["priced_by_plugin"] = json!(feed);
+                    }
+                    Ok(quote)
+                }
                 None => Err(format!(
                     "no cached quote for {sym} — add it to the watchlist"
                 )),

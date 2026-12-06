@@ -39,8 +39,8 @@ const Adapters: React.FC<{ adapters: AdapterHealthDto[] }> = ({ adapters }) => (
     {adapters.length === 0 ? (
       <EmptyState
         message="No adapter reports its health."
-        actionLabel="Open accounts"
-        onAction={() => useUiStore.getState().openSettings('accounts')}
+        actionLabel="Open connections"
+        onAction={() => useUiStore.getState().openConnections('data')}
         testId="health-no-adapters"
         actionTestId="health-adapters-action"
         className="px-0"

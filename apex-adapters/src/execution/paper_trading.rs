@@ -666,6 +666,10 @@ impl ExecutionPort for PaperTradingAdapter {
         })
     }
 
+    fn forget_quote(&self, symbol: &Symbol) {
+        self.quote_cache.remove(&symbol.0);
+    }
+
     async fn eligible_orders(&self, quote: &Quote) -> Result<Vec<(Order, f64)>> {
         if !Self::fresh_quote(quote) {
             return Ok(Vec::new());
@@ -948,6 +952,29 @@ mod tests {
             adapter.get_order_status(&id).await.unwrap().status,
             OrderStatus::Cancelled
         );
+    }
+
+    /// A quote whose source was withdrawn must fill nothing afterwards.
+    #[tokio::test]
+    async fn a_forgotten_quote_fills_nothing() {
+        let adapter = PaperTradingAdapter::new();
+        adapter.update_quote(&create_test_quote("AAPL", 150.0));
+        adapter.forget_quote(&Symbol("AAPL".into()));
+        assert!(adapter.latest_quote(&Symbol("AAPL".into())).is_none());
+        let error = adapter
+            .place_order(&NewOrderRequest {
+                symbol: Symbol("AAPL".into()),
+                side: OrderSide::Buy,
+                order_type: OrderType::Market,
+                quantity: 1.0,
+                price: None,
+                stop_price: None,
+                tag: None,
+                broker_params: None,
+            })
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("No quote"), "{error}");
     }
 
     #[tokio::test]

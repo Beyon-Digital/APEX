@@ -1,12 +1,12 @@
-import React, { useState } from 'react';
-import { setSymbolProvider } from '../../lib/tauri';
+import React, { useRef, useState } from 'react';
+import { pinFeed } from '../../lib/pinFeed';
 import type { SymbolFeedDto } from '../../lib/types';
-import { useMarketStore } from '../../stores/marketStore';
+import { useUiStore } from '../../stores/uiStore';
 import { feedShortName } from '../../lib/feeds';
 import { cn } from '../../lib/cn';
 import { useRowTabIndex } from '../app/rowTabIndex';
 import { Button } from '../ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '../ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '../ui/dropdown-menu';
 
 const AUTOMATIC = 'auto';
 
@@ -23,14 +23,14 @@ interface FeedPickerProps {
 export const FeedPicker: React.FC<FeedPickerProps> = ({ symbol, feed, onChanged }) => {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const setPref = useMarketStore((s) => s.setProviderPref);
+  /** Leaving for Connections: focus stays with the page that opens. */
+  const leaving = useRef(false);
   const tabIndex = useRowTabIndex();
 
   const choose = async (adapterId: string | null) => {
     setError(null);
     try {
-      await setSymbolProvider(symbol, adapterId);
-      setPref(symbol, adapterId);
+      await pinFeed(symbol, adapterId, feed?.preferred);
       setOpen(false);
       onChanged();
     } catch (err) {
@@ -58,7 +58,12 @@ export const FeedPicker: React.FC<FeedPickerProps> = ({ symbol, feed, onChanged 
           {feedShortName(active)}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64" data-testid="feed-menu">
+      <DropdownMenuContent
+        align="end"
+        className="w-64"
+        data-testid="feed-menu"
+        onCloseAutoFocus={(e) => { if (leaving.current) e.preventDefault(); leaving.current = false; }}
+      >
         <DropdownMenuLabel>Data for {symbol}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={pinned ?? AUTOMATIC}>
           {/* The menu stays until the choice has been taken. */}
@@ -91,7 +96,9 @@ export const FeedPicker: React.FC<FeedPickerProps> = ({ symbol, feed, onChanged 
           })}
         </DropdownMenuRadioGroup>
         {error && <p className="px-2 py-1 text-sm text-danger" role="alert">{error}</p>}
-        <p className="px-2 py-1 text-xs text-text-3">Add more feeds under Settings &gt; Accounts.</p>
+        <DropdownMenuItem onSelect={() => { leaving.current = true; useUiStore.getState().openConnections('data'); }} data-testid="feed-manage">
+          Manage data sources
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
