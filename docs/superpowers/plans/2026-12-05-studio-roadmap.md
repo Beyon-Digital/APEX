@@ -51,7 +51,6 @@ Rules that hold throughout:
 - Live order approvals in the Copilot have no backend expiry.
 - `modify_order` can still enlarge a resting exit; there is no cancel-all command.
 - In Agent mode, restoring a model version is not treated as live even if a switched-on live rule names it.
-- A data plugin's error text is its feed's health message, which the Copilot's system health tool can read; it should be a fixed sentence.
 
 ## Needs the owner
 
